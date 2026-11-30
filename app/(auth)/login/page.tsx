@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { CheckIcon } from "lucide-react";
@@ -86,6 +87,13 @@ export default function LoginPage() {
           </CardHeader>
           <CardContent>
             <LoginForm />
+            <p className="mt-5 text-center text-xs text-muted-foreground">
+              By continuing, you acknowledge our{" "}
+              <Link href="/privacy-policy" className="font-medium text-foreground underline underline-offset-4 hover:text-[#d21628]">
+                Privacy Policy
+              </Link>
+              .
+            </p>
           </CardContent>
         </Card>
       </section>
