@@ -8,7 +8,8 @@ import { getEnv } from "@/lib/env";
 import { roleLabel } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { canUseBot } from "../access";
-import { getChatClient } from "../index";
+import { BOT_ROLE_CAPS, roleRefusal } from "../bot-roles";
+import { botRoleOfChat, getChatClient } from "../index";
 import type { ZaloSettings } from "../settings";
 import { logIssue } from "./issues";
 import { runAssistantTurn } from "./loop";
@@ -29,8 +30,10 @@ const AGENT_HELP = [
   '• "Tạo ảnh cho khách Minh theo mẫu khách từng ưng": em xem lịch sử, đề xuất rồi làm khi anh/chị đồng ý.',
   '• Gửi logo kèm "làm catalog cho logo này, khách Anh Nam, thương hiệu Gió": em để AI chọn chất liệu hợp logo.',
   '• "Ảnh 2 số 3 và 5 làm móc khóa": thiết kế từ catalog vừa gửi (số theo số in trên ảnh).',
+  '• "Báo giá ảnh 2 số 3, logo rộng 5 cm, 1000 cái", "tính giá mẫu vừa thiết kế, cao 3 cm" hoặc "tính giá logo Gió bằng ZY-12, rộng 4,5 cm"; xong nhắn "lưu báo giá" để lưu.',
   '• "Khách Lascote từng làm gì?", "gửi lại mẫu lần trước", "xong chưa?", "còn bao nhiêu lượt?".',
   '• Hỏi kỹ thuật: "mẫu dày 0.3 mm khắc được không?".',
+  '• Kịch bản chăm sóc (nhắn riêng cho em): "lên kịch bản nhóm Gió 2 ngày, chủ đề Giáng sinh", rồi "sửa B2 ngắn hơn", "bỏ B5", "đăng B1 ngay".',
 ].join("\n");
 
 export type AgentInput = {
@@ -124,6 +127,12 @@ export async function runForStaff(
   access: ZaloBotAccess = "FULL",
 ): Promise<void> {
   const { s, chat, isGroup } = input;
+  // Vai trò của bot đang ở cuộc chat này (D138). Bot "Chỉ gửi tin" không nhận lệnh nào: trả lời ngay, khỏi hỏi AI.
+  const bot = await botRoleOfChat(chat.chatId, s.envBotRole);
+  if (BOT_ROLE_CAPS[bot.role].length === 0) {
+    await say(roleRefusal(bot.name, bot.role, ""));
+    return;
+  }
   const [sheets, lastCatalog, logoMsg, group, settings, thread] = await Promise.all([
     db.sheet.findMany({ where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], select: { name: true } }),
     lastCatalogTask(chat.chatId),
@@ -136,7 +145,7 @@ export async function runForStaff(
   // tên nhóm do quản trị viên đặt (nhóm mới nhận ra có tên tạm "Nhóm mới (...)" thì coi như chưa đặt)
   const groupName = group && !/^Nhóm mới/.test(group.name) ? group.name.replace(/\s+/g, " ").trim().slice(0, 150) || null : null;
 
-  const ctx: ToolCtx = { user, access, staff, chat, isGroup, settings: s, thread, groupName, logoMsg, lastCatalog, say };
+  const ctx: ToolCtx = { user, access, botRole: bot.role, botName: bot.name, staff, chat, isGroup, settings: s, thread, groupName, logoMsg, lastCatalog, say };
   const client = isGroup ? null : await getChatClient(chat.chatId); // "đang soạn tin" chỉ có ở chat riêng
   try {
     await runAssistantTurn({

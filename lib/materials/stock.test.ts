@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decimalToNumber, describeStock, formatDong, mmToCmText, roundPrice, stockToForm } from "./stock";
+import { decimalToNumber, describeRollStock, describeStock, formatDong, mmToCmText, rollPriceText, roundPrice, stockToForm } from "./stock";
 import { cmToMm } from "./stock-input";
 
 describe("đổi đơn vị cm <-> mm", () => {
@@ -35,26 +35,44 @@ describe("đổi đơn vị cm <-> mm", () => {
 describe("tình trạng thông số tấm", () => {
   const full = { stockWidthMm: 600, stockHeightMm: 400, stockPrice: 1500000, edgeMarginMm: 5 };
 
-  it("đủ khi có rộng, cao, giá tấm, lề; có kích thước dạng '60 x 40 cm'", () => {
+  it("đủ khi có rộng, cao, giá tấm; có kích thước dạng '60 x 40 cm'", () => {
     expect(describeStock(full)).toEqual({ complete: true, missing: [], sizeText: "60 x 40 cm" });
   });
 
-  it("lề bằng 0 là có dữ liệu (không phải thiếu)", () => {
+  it("lề trống không còn là thiếu (dùng lề mặc định chung)", () => {
     expect(describeStock({ ...full, edgeMarginMm: 0 }).complete).toBe(true);
+    expect(describeStock({ ...full, edgeMarginMm: null }).complete).toBe(true);
   });
 
-  it("thiếu một trong bốn thì báo thiếu và nêu đúng cái thiếu", () => {
+  it("thiếu một trong ba thì báo thiếu và nêu đúng cái thiếu", () => {
     expect(describeStock({ ...full, stockPrice: null })).toMatchObject({ complete: false, missing: ["giá tấm"], sizeText: "60 x 40 cm" });
-    expect(describeStock({ ...full, edgeMarginMm: null }).missing).toEqual(["lề tấm"]);
     expect(describeStock({ stockWidthMm: null, stockHeightMm: null, stockPrice: null, edgeMarginMm: null })).toEqual({
       complete: false,
-      missing: ["rộng tấm", "cao tấm", "giá tấm", "lề tấm"],
+      missing: ["rộng tấm", "cao tấm", "giá tấm"],
       sizeText: null,
     });
   });
 
   it("chỉ có một cạnh thì chưa có kích thước", () => {
     expect(describeStock({ ...full, stockHeightMm: null }).sizeText).toBeNull();
+  });
+});
+
+describe("tình trạng báo giá của vật liệu cuộn", () => {
+  it("chưa có khổ nào: thiếu khổ và giá", () => {
+    expect(describeRollStock([])).toEqual({ complete: false, missing: ["khổ cuộn và giá 1 mét"], sizeText: null });
+    expect(rollPriceText([])).toBeNull();
+  });
+  it("có khổ nhưng chưa có giá: nêu đúng khổ còn thiếu giá, khổ hiện bằng cm", () => {
+    const widths = [
+      { widthMm: 670, pricePerMeter: null },
+      { widthMm: 450, pricePerMeter: 100000 },
+    ];
+    expect(describeRollStock(widths)).toEqual({ complete: false, missing: ["giá 1 mét khổ 67 cm"], sizeText: "Cuộn 45, 67 cm" });
+    expect(rollPriceText(widths)).toBe("45 cm: 100.000 đ/m · 67 cm: chưa có giá");
+  });
+  it("mọi khổ đều có giá thì đủ", () => {
+    expect(describeRollStock([{ widthMm: 455, pricePerMeter: 90000 }])).toEqual({ complete: true, missing: [], sizeText: "Cuộn 45,5 cm" });
   });
 });
 

@@ -53,7 +53,7 @@ export async function importMaterialsCsvAction(_prev: ImportState, formData: For
 
   let result;
   try {
-    // user.id để ghi lịch sử thay đổi khi CSV đổi thông số tấm (qua saveMaterialStock)
+    // user.id để ghi lịch sử thay đổi khi CSV đổi thông số báo giá (qua saveMaterialStock và saveMaterialPricing)
     result = await runMaterialsImport(await file.text(), mode, dryRun, user.id);
   } catch (e) {
     console.error("importMaterialsCsvAction lỗi:", e);

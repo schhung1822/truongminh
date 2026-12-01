@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { parseQuoteConfig, starterComplexityTable, STARTER_MINUTE_RATES } from "@/lib/quoting/config";
 import type { MachineParams, MaterialStock, QuoteConfig } from "@/lib/quoting/types";
 import { changeLine, formatChangeLog } from "./history-format";
-import { configChecks, machineMissing, machineState, materialMissing } from "./status";
+import { configChecks, machineMissing, machineState, materialMissing, missingKind, rateChecks } from "./status";
 
 /* ---------- Lịch sử thay đổi ---------- */
 
@@ -77,6 +78,36 @@ describe("formatChangeLog", () => {
   it("lần đầu lưu: cụm % khắc từ rỗng sang toàn null thì không có dòng thừa", () => {
     expect(formatChangeLog("QUOTE_SETTINGS", { engraveLevels: {} }, { engraveLevels: { IT: null, VUA: null, NHIEU: null } })).toEqual([]);
   });
+  it("vật liệu: dạng, hao hụt, công đoạn, khổ cuộn", () => {
+    const out = formatChangeLog(
+      "MATERIAL_STOCK",
+      { stockForm: "SHEET", wastePct: null, processes: null, rollWidths: [] },
+      { stockForm: "ROLL", wastePct: 5, processes: "CUT", rollWidths: [{ widthMm: 450, pricePerMeter: 100000 }, { widthMm: 670, pricePerMeter: null }] },
+    );
+    expect(out.map((c) => `${c.label}: ${c.before} → ${c.after}`)).toEqual([
+      "Dạng vật liệu: Tấm → Cuộn",
+      "Hao hụt vật liệu: Chưa có dữ liệu → 5 %",
+      "Công đoạn: Theo công nghệ của chất liệu → Cắt laser",
+      "Khổ cuộn và giá 1 mét: Chưa có khổ nào → 45 cm: 100.000 đ/m; 67 cm: chưa có giá",
+    ]);
+    expect(formatChangeLog("MATERIAL_STOCK", { processes: "ENGRAVE,CUT" }, { processes: "" })[0]).toMatchObject({ before: "Khắc laser + Cắt laser", after: "Không có công đoạn máy" });
+  });
+  it("đơn giá phút và bảng mức phức tạp", () => {
+    expect(formatChangeLog("MINUTE_RATE", { pricePerMinute: 190000 }, { pricePerMinute: 200000 })).toEqual([{ field: "pricePerMinute", label: "Đơn giá 1 phút", before: "190.000 đ/phút", after: "200.000 đ/phút" }]);
+    expect(formatChangeLog("COMPLEXITY_TIME", { secondsPerPiece: null }, { secondsPerPiece: 0.84 })).toEqual([{ field: "secondsPerPiece", label: "Giây mỗi cái", before: "Trống (phải đo)", after: "0,84 giây" }]);
+  });
+  it("cấu hình mới: % điều chỉnh, dung sai, giờ làm", () => {
+    const out = formatChangeLog("QUOTE_SETTINGS", { adjustTiers: [], priceTolerancePct: null, workStartMinute: null, workDays: null }, { adjustTiers: [{ fromQty: 1000, toQty: null, pct: -10 }], priceTolerancePct: 15, workStartMinute: 450, workDays: [1, 2, 3, 4, 5] });
+    expect(out.map((c) => `${c.label}: ${c.before} → ${c.after}`)).toEqual([
+      "% điều chỉnh theo số lượng: Không điều chỉnh → từ 1.000: -10%",
+      "Dung sai giữ giá: Mặc định → 15 %",
+      "Giờ bắt đầu làm: Mặc định → 7:30",
+      "Ngày làm việc: Mặc định → T2 T3 T4 T5 T6",
+    ]);
+    // kích thước lưu mm, hiện cm
+    const size = formatChangeLog("QUOTE_SETTINGS", { commonRollWidthsMm: null, sizeClassMaxMm: null, machineWorkWidthMm: 500 }, { commonRollWidthsMm: [450, 670, 1000], sizeClassMaxMm: 120, machineWorkWidthMm: 600 });
+    expect(size.map((c) => `${c.label}: ${c.before} → ${c.after}`)).toEqual(["Khổ cuộn phổ biến: Mặc định → 45 cm, 67 cm, 100 cm", "Ngưỡng logo: Mặc định → 12 cm", "Bề ngang vùng làm việc của máy: 50 cm → 60 cm"]);
+  });
   it("trường lạ vẫn hiện (không mất thông tin)", () => {
     const out = formatChangeLog("MATERIAL_STOCK", { foo: 1 }, { foo: 2 });
     expect(out).toEqual([{ field: "foo", label: "foo", before: "1", after: "2" }]);
@@ -92,7 +123,8 @@ describe("formatChangeLog", () => {
 
 /* ---------- Tình trạng thông số ---------- */
 
-const fullStock: MaterialStock = { stockWidthMm: 600, stockHeightMm: 400, stockPrice: 100000, edgeMarginMm: 5, gapMm: 3, allowRotate: true, technique: "khac-laser" };
+const sheet: MaterialStock = { form: "SHEET", stockWidthMm: 600, stockHeightMm: 400, stockPrice: 100000, rollWidths: [], edgeMarginMm: 5, gapMm: 3, allowRotate: true, wastePct: null, processes: ["ENGRAVE", "CUT"], technique: "khac-laser" };
+const roll: MaterialStock = { ...sheet, form: "ROLL", stockWidthMm: null, stockHeightMm: null, stockPrice: null, rollWidths: [{ widthMm: 450, pricePerMeter: 100000 }], processes: ["CUT"], technique: "cat-laser" };
 const fullMachine: MachineParams = {
   cutSpeedMmPerSec: 20,
   engraveSpeedMm2PerSec: 80,
@@ -103,36 +135,34 @@ const fullMachine: MachineParams = {
   laborCostPerHour: 60000,
   consumableCostPerM2: null,
 };
-const emptyConfig: QuoteConfig = { defaultGapMm: null, lastSheetPolicy: null, marginTiers: [], quantities: [], roundTo: null, engravePct: {} };
-const fullConfig: QuoteConfig = {
-  defaultGapMm: 3,
-  lastSheetPolicy: "WHOLE_SHEET",
-  marginTiers: [{ fromQty: 1, toQty: null, markupPct: 30 }],
-  quantities: [50, 100],
-  roundTo: 100,
-  engravePct: { IT: 10, VUA: 25, NHIEU: 50 },
-};
+const emptyConfig: QuoteConfig = parseQuoteConfig(null);
+const fullConfig: QuoteConfig = { ...emptyConfig, lastSheetPolicy: "WHOLE_SHEET", quantities: [50, 100], roundTo: 100, adjustTiers: [{ fromQty: 1000, toQty: null, pct: -10 }] };
 
 describe("materialMissing", () => {
-  it("đủ thì không thiếu gì", () => {
-    expect(materialMissing(fullStock, emptyConfig)).toEqual([]);
+  it("đủ thì không thiếu gì (tấm và cuộn)", () => {
+    expect(materialMissing(sheet, fullConfig)).toEqual([]);
+    expect(materialMissing(roll, emptyConfig)).toEqual([]);
   });
-  it("trống hết thì thiếu cả sáu mục của tấm (và chỉ phạm vi tấm)", () => {
-    const m = materialMissing({ stockWidthMm: null, stockHeightMm: null, stockPrice: null, edgeMarginMm: null, gapMm: null, allowRotate: true, technique: null }, emptyConfig);
-    expect(m.map((x) => x.code)).toEqual(["stockWidthMm", "stockHeightMm", "stockPrice", "edgeMarginMm", "gapMm", "technique"]);
+  it("tấm trống: thiếu rộng, cao, giá tấm; lề và khe đã có mặc định nên không thiếu", () => {
+    const m = materialMissing({ ...sheet, stockWidthMm: null, stockHeightMm: null, stockPrice: null, edgeMarginMm: null, gapMm: null }, emptyConfig);
+    expect(m.map((x) => x.code)).toEqual(["stockWidthMm", "stockHeightMm", "stockPrice"]);
     expect(m.every((x) => x.scope === "material")).toBe(true);
   });
-  it("khoảng cách mặc định chung đủ thay cho khoảng cách riêng", () => {
-    const stock = { ...fullStock, gapMm: null };
-    expect(materialMissing(stock, emptyConfig).map((x) => x.code)).toEqual(["gapMm"]);
-    expect(materialMissing(stock, { ...emptyConfig, defaultGapMm: 3 })).toEqual([]);
+  it("cuộn: chưa có khổ, hoặc khổ chưa có giá", () => {
+    expect(materialMissing({ ...roll, rollWidths: [] }, emptyConfig).map((x) => x.code)).toEqual(["rollWidths"]);
+    const m = materialMissing({ ...roll, rollWidths: [{ widthMm: 450, pricePerMeter: 100000 }, { widthMm: 670, pricePerMeter: null }] }, emptyConfig);
+    expect(m.map((x) => x.code)).toEqual(["rollPrice:670"]);
+    expect(missingKind(m[0].code)).toBe("rollPrice");
   });
-  it("không báo thông số máy là thiếu của tấm", () => {
-    expect(materialMissing(fullStock, emptyConfig).some((x) => x.scope === "machine")).toBe(false);
+  it("chưa xác định được công đoạn thì báo thiếu", () => {
+    expect(materialMissing({ ...roll, processes: null }, emptyConfig).map((x) => x.code)).toEqual(["processes"]);
+  });
+  it("không báo cấu hình hay đơn giá phút là thiếu của vật liệu", () => {
+    expect(materialMissing(sheet, emptyConfig)).toEqual([]);
   });
 });
 
-describe("machineMissing và machineState", () => {
+describe("machineMissing và machineState (không còn ảnh hưởng giá)", () => {
   it("chưa có dòng máy: none", () => {
     const m = machineMissing("khac-laser", null);
     expect(m.map((x) => x.code)).toEqual(["machine"]);
@@ -147,7 +177,7 @@ describe("machineMissing và machineState", () => {
     expect(m.map((x) => x.code)).toEqual(["engraveSpeedMm2PerSec"]);
     expect(machineState(m)).toBe("partial");
   });
-  it("thiếu thông số bắt buộc: missing; vật tư theo m2 là tùy chọn", () => {
+  it("còn ô trống khác: missing; vật tư theo m2 là tùy chọn", () => {
     const m = machineMissing("khac-laser", { ...fullMachine, cutSpeedMmPerSec: null, laborCostPerHour: null });
     expect(m.map((x) => x.code)).toEqual(["cutSpeedMmPerSec", "laborCostPerHour"]);
     expect(machineState(m)).toBe("missing");
@@ -156,25 +186,46 @@ describe("machineMissing và machineState", () => {
 });
 
 describe("configChecks", () => {
-  it("cấu hình trống: mọi mục thiếu, kể cả khoảng cách mặc định khi còn chất liệu chưa có khoảng cách", () => {
+  it("cấu hình trống: chỉ thiếu làm tròn, mốc số lượng, và chính sách tấm cuối khi có vật liệu tấm", () => {
     const c = configChecks(emptyConfig, 3);
-    expect(c.every((x) => x.state === "missing")).toBe(true);
-    expect(c.map((x) => x.code)).toEqual(["defaultGapMm", "lastSheetPolicy", "roundTo", "quantities", "marginTiers", "engrave:IT", "engrave:VUA", "engrave:NHIEU"]);
-    expect(c[0].detail).toMatch(/3 chất liệu/);
+    expect(c.filter((x) => x.state === "missing").map((x) => x.code)).toEqual(["roundTo", "quantities", "lastSheetPolicy"]);
+    expect(c.find((x) => x.code === "lastSheetPolicy")?.detail).toMatch(/3 vật liệu dạng tấm/);
+    expect(c.find((x) => x.code === "margins")?.detail).toBe("Lề 5 mm, khe 5 mm");
+    expect(c.find((x) => x.code === "sizeClass")?.detail).toBe("Cả hai cạnh không quá 10 cm là logo, lớn hơn là hình to");
+    expect(c.find((x) => x.code === "machineArea")?.detail).toBe("50 x 50 cm (khổ cuộn rộng hơn thì cảnh báo)");
+    expect(c.find((x) => x.code === "commonWidths")?.detail).toBe("45 cm, 67 cm");
+    expect(c.find((x) => x.code === "deadline")?.detail).toMatch(/30 phút trong giờ làm \(8:00 đến 17:30, T2 T3 T4 T5 T6 T7\)/);
   });
-  it("không cần khoảng cách mặc định khi mọi chất liệu đã có khoảng cách riêng", () => {
-    expect(configChecks(emptyConfig, 0)[0].state).toBe("ok");
+  it("chỉ có vật liệu cuộn thì không cần chính sách tấm cuối", () => {
+    expect(configChecks(emptyConfig, 0).find((x) => x.code === "lastSheetPolicy")?.state).toBe("ok");
   });
   it("cấu hình đủ", () => {
     const c = configChecks(fullConfig, 5);
     expect(c.every((x) => x.state === "ok")).toBe(true);
     expect(c.find((x) => x.code === "quantities")?.detail).toBe("50, 100");
-    expect(c.find((x) => x.code === "marginTiers")?.detail).toBe("1 bậc");
+    expect(c.find((x) => x.code === "adjustTiers")?.detail).toBe("1 bậc");
+    expect(configChecks(emptyConfig, 0).find((x) => x.code === "adjustTiers")?.detail).toBe("Không điều chỉnh (0%)");
   });
-  it("mốc số lượng chưa có bậc lãi phủ tới thì báo thiếu", () => {
-    const c = configChecks({ ...fullConfig, marginTiers: [{ fromQty: 1, toQty: 99, markupPct: 30 }] }, 0);
-    const tiers = c.find((x) => x.code === "marginTiers");
-    expect(tiers?.state).toBe("missing");
-    expect(tiers?.detail).toMatch(/100/);
+});
+
+describe("rateChecks", () => {
+  it("số khởi điểm của xưởng: đủ đơn giá phút, nhóm hình to để trống (luôn đo) không bị coi là thiếu", () => {
+    const c = rateChecks(STARTER_MINUTE_RATES, starterComplexityTable(), ["CUT"]);
+    expect(c.map((x) => [x.code, x.state])).toEqual([
+      ["rate:CUT:LOGO", "ok"],
+      ["rate:CUT:HINH_TO", "ok"],
+      ["table:CUT:LOGO", "ok"],
+      ["table:CUT:HINH_TO", "ok"],
+    ]);
+    expect(c[0].detail).toBe("190.000 đ/phút");
+    expect(c[3].detail).toMatch(/4\/4 mức để trống/);
+  });
+  it("thiếu đơn giá phút thì chặn; ô mức của nhóm logo để trống thì chỉ nhắc", () => {
+    const c = rateChecks({ CUT: { LOGO: null, HINH_TO: 95000 } }, { CUT: { LOGO: { VUA: 1 } } }, ["CUT"]);
+    expect(c.find((x) => x.code === "rate:CUT:LOGO")?.state).toBe("missing");
+    expect(c.find((x) => x.code === "table:CUT:LOGO")).toMatchObject({ state: "warn", detail: expect.stringMatching(/3\/4 mức để trống/) });
+  });
+  it("chỉ kiểm tra công đoạn đang dùng", () => {
+    expect(rateChecks({}, {}, [])).toEqual([]);
   });
 });

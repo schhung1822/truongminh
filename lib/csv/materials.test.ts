@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MATERIAL_CSV_COLUMNS, parseCsv, parseMaterialsCsv } from "./materials";
+import { csvHeaderOf, MATERIAL_CSV_COLUMNS, parseCsv, parseMaterialsCsv, parseRollPriceHeader, rollPriceHeader } from "./materials";
 
 describe("parseCsv", () => {
   it("đọc ô có dấu phẩy và ngoặc kép bên trong", () => {
@@ -110,5 +110,57 @@ describe("parseMaterialsCsv: thông số tấm (mm, đồng)", () => {
       expect(r.columns).not.toContain(c);
       expect(c in r.rows[0].values).toBe(false);
     }
+  });
+});
+
+describe("parseMaterialsCsv: giá 1 mét theo khổ cuộn", () => {
+  it("tên cột xuất ra ghi khổ bằng cm (lưu mm)", () => {
+    expect(rollPriceHeader(450)).toBe("giaMet_kho45cm");
+    expect(rollPriceHeader(670)).toBe("giaMet_kho67cm");
+    expect(rollPriceHeader(455)).toBe("giaMet_kho45.5cm");
+    expect(rollPriceHeader(1000)).toBe("giaMet_kho100cm");
+  });
+
+  it("nhận nhiều cách viết tên cột; số trong tên cột là khổ tính bằng cm", () => {
+    expect(parseRollPriceHeader("giaMet_kho45cm")).toBe(450);
+    expect(parseRollPriceHeader("Giá 1 mét khổ 67 cm")).toBe(670);
+    expect(parseRollPriceHeader("giá mét 45,5cm")).toBe(455);
+    expect(parseRollPriceHeader("giaMet_kho45.5cm")).toBe(455);
+    expect(parseRollPriceHeader("Giá mét dài khổ 100 cm (đ/m)")).toBe(1000);
+    expect(parseRollPriceHeader("rollPrice45")).toBe(450);
+    for (const h of ["stockPrice", "Giá một tấm", "giaMet", "giaMet_kho0cm", "code", "gapMm", "45"]) expect(parseRollPriceHeader(h), h).toBeNull();
+    // đi một vòng: tên cột xuất ra đọc lại đúng khổ
+    for (const w of [450, 670, 455, 1000, 1270]) expect(parseRollPriceHeader(rollPriceHeader(w))).toBe(w);
+  });
+
+  it("ô giá: trống = giữ nguyên, [xoa] = null, khóa theo khổ tính bằng mm", () => {
+    const r = parseMaterialsCsv("code,giaMet_kho45cm,giaMet_kho67cm\nA,100000,\nB,[XOA],150.000\nC,,\n");
+    expect(r.errors).toEqual([]);
+    expect(r.rollWidthsMm).toEqual([450, 670]);
+    expect(r.rows[0]).toEqual({ line: 2, values: { code: "A" }, rollPrices: { "450": "100000" } });
+    expect(r.rows[1].rollPrices).toEqual({ "450": null, "670": "150.000" });
+    expect("rollPrices" in r.rows[2]).toBe(false);
+    expect(r.columns).toEqual(["code"]); // cột giá mét không nằm trong danh sách cột cố định
+  });
+
+  it("hai cột cùng một khổ: báo ở dòng tiêu đề, dùng cột đầu tiên", () => {
+    const r = parseMaterialsCsv("code,giaMet_kho45cm,Giá 1 mét khổ 45 cm\nA,1,2\n");
+    expect(r.errors).toEqual([{ line: 1, message: "Cột giá 1 mét của khổ 45 cm bị lặp, chỉ dùng cột đầu tiên." }]);
+    expect(r.rows[0].rollPrices).toEqual({ "450": "1" });
+    expect(r.rollWidthsMm).toEqual([450]);
+  });
+
+  it("cột hao hụt: xuất ra tên tiếng Việt, đọc được cả hai tên", () => {
+    expect(csvHeaderOf("wastePct")).toBe("haoHut_phanTram");
+    expect(csvHeaderOf("code")).toBe("code");
+    expect(parseMaterialsCsv("code,haoHut_phanTram\nA,5\n").rows[0].values).toEqual({ code: "A", wastePct: "5" });
+    expect(parseMaterialsCsv("code,wastePct\nA,5\n").rows[0].values).toEqual({ code: "A", wastePct: "5" });
+    expect(parseMaterialsCsv("Mã;Hao hụt (%)\nA;2,5\n").rows[0].values).toEqual({ code: "A", wastePct: "2,5" });
+  });
+
+  it("file không có cột giá mét thì không có khổ nào", () => {
+    const r = parseMaterialsCsv("code,name\nA,Một\n");
+    expect(r.rollWidthsMm).toEqual([]);
+    expect(r.rows[0]).toEqual({ line: 2, values: { code: "A", name: "Một" } });
   });
 });

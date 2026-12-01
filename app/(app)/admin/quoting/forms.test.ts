@@ -1,11 +1,28 @@
 import { describe, expect, it } from "vitest";
+import { parseQuoteConfig, starterComplexityTable, STARTER_MINUTE_RATES } from "@/lib/quoting/config";
 import { machineProfileSchema } from "@/lib/quoting/schemas";
 import type { QuoteConfig } from "@/lib/quoting/types";
 import { CALIBRATION_KEYS, isCalibrationKey, mergeCalibration, roundSuggestion } from "./calibration-form";
 import { MACHINE_FIELDS, emptyMachineRaw, machineRawToInput, machineToRaw, sameMachineRaw } from "./machine-form";
-import { checkTierRows, configToRaw, parseQuantityList, settingsRawToInput, uncoveredQuantities, type SettingsRaw } from "./settings-input";
+import {
+  commonWidthRows,
+  complexityRawToInput,
+  complexityToRaw,
+  inlinePriceText,
+  inlineWidthRows,
+  inlineWidths,
+  pricingRawToInput,
+  pricingToRaw,
+  processMode,
+  processesText,
+  ratesRawToInput,
+  ratesToRaw,
+  rollSummary,
+  type PricingRaw,
+} from "./pricing-form";
+import { checkTierRows, clockToMinute, configToRaw, parseQuantityList, parseWidthList, settingsRawToInput, type SettingsRaw } from "./settings-input";
 import { sameRaw, stockRawToInput, stockToRaw, type StockRaw } from "./stock-form";
-import { defaultsToRaw, emptyTimeRaw, timeRawToInput, type TimeRaw } from "./time-form";
+import { emptySampleRaw, measureRowsToEntries, previewSecPerPiece, sampleRawToInput } from "./time-form";
 
 /* ---------- Tấm vật liệu ---------- */
 
@@ -88,45 +105,46 @@ describe("machine-form", () => {
 /* ---------- Cấu hình giá ---------- */
 
 describe("settings-input", () => {
-  const empty: SettingsRaw = { defaultGapMm: "", lastSheetPolicy: "", roundTo: "", quantities: "", engrave: { IT: "", VUA: "", NHIEU: "" }, tiers: [] };
+  const defaults = configToRaw(parseQuoteConfig(null));
   const full: SettingsRaw = {
+    ...defaults,
     defaultGapMm: "3",
     lastSheetPolicy: "PRO_RATA",
     roundTo: "100",
     quantities: "50, 100, 200, 500, 1000",
-    engrave: { IT: "10", VUA: "25,5", NHIEU: "50" },
     tiers: [
-      { fromQty: "1", toQty: "99", markupPct: "40" },
-      { fromQty: "100", toQty: "499", markupPct: "30" },
-      { fromQty: "500", toQty: "", markupPct: "20" },
+      { fromQty: "100", toQty: "499", pct: "-3" },
+      { fromQty: "1.000", toQty: "", pct: "-10" },
     ],
   };
 
-  it("lần đầu mọi ô trống, không tự điền giá trị nào", () => {
-    const empty0: QuoteConfig = { defaultGapMm: null, lastSheetPolicy: null, marginTiers: [], quantities: [], roundTo: null, engravePct: {} };
-    expect(configToRaw(empty0)).toEqual(empty);
+  it("lần đầu: mục có mặc định hiện sẵn số của xưởng, mục không có mặc định để trống", () => {
+    expect(defaults).toEqual({
+      defaultGapMm: "5",
+      defaultEdgeMarginMm: "5",
+      lastSheetPolicy: "",
+      roundTo: "",
+      quantities: "",
+      commonWidthsCm: "45; 67",
+      sizeClassMaxCm: "10",
+      priceTolerancePct: "10",
+      measureDeadlineMinutes: "30",
+      machineWorkWidthCm: "50",
+      machineWorkHeightCm: "50",
+      workStart: "8:00",
+      workEnd: "17:30",
+      workDays: [1, 2, 3, 4, 5, 6],
+      tiers: [],
+    });
   });
   it("cấu hình đang lưu → ô nhập và ngược lại", () => {
-    const cfg: QuoteConfig = {
-      defaultGapMm: 3,
-      lastSheetPolicy: "PRO_RATA",
-      marginTiers: [
-        { fromQty: 1, toQty: 99, markupPct: 40 },
-        { fromQty: 100, toQty: null, markupPct: 30.5 },
-      ],
-      quantities: [50, 100],
-      roundTo: 100,
-      engravePct: { IT: 10, VUA: null },
-    };
+    const cfg: QuoteConfig = { ...parseQuoteConfig(null), lastSheetPolicy: "PRO_RATA", roundTo: 10, quantities: [50, 100], adjustTiers: [{ fromQty: 1000, toQty: null, pct: -10.5 }] };
     const raw = configToRaw(cfg);
     expect(raw.quantities).toBe("50, 100");
-    expect(raw.tiers).toEqual([
-      { fromQty: "1", toQty: "99", markupPct: "40" },
-      { fromQty: "100", toQty: "", markupPct: "30,5" },
-    ]);
-    expect(raw.engrave).toEqual({ IT: "10", VUA: "", NHIEU: "" });
+    expect(raw.tiers).toEqual([{ fromQty: "1000", toQty: "", pct: "-10,5" }]);
     const back = settingsRawToInput(raw);
-    expect("ok" in back && back.input.marginTiers).toEqual(cfg.marginTiers);
+    expect("ok" in back && back.input.adjustTiers).toEqual(cfg.adjustTiers);
+    expect("ok" in back && back.input.workStartMinute).toBe(480);
   });
 
   it("parseQuantityList", () => {
@@ -138,16 +156,40 @@ describe("settings-input", () => {
     expect("error" in parseQuantityList("2,5x")).toBe(true);
   });
 
+  it("khổ cuộn phổ biến gõ bằng cm: chấm phẩy hoặc dấu cách ngăn cách, dấu phẩy là phần lẻ", () => {
+    expect(parseWidthList("45; 67")).toEqual({ ok: true, valuesMm: [450, 670] });
+    expect(parseWidthList("45, 67")).toEqual({ ok: true, valuesMm: [450, 670] }); // phẩy rồi cách vẫn là hai khổ
+    expect(parseWidthList("45,5 67 100 45,5")).toEqual({ ok: true, valuesMm: [455, 670, 1000] }); // bỏ trùng, giữ thứ tự gõ
+    expect(parseWidthList("")).toEqual({ ok: true, valuesMm: [] });
+    expect("error" in parseWidthList("45; abc")).toBe(true);
+    expect("error" in parseWidthList("0")).toBe(true);
+  });
+
+  it("giờ làm: đọc nhiều cách gõ", () => {
+    expect(clockToMinute("8:00")).toBe(480);
+    expect(clockToMinute("17h30")).toBe(1050);
+    expect(clockToMinute("8")).toBe(480);
+    expect(clockToMinute("")).toBeNull();
+    expect(clockToMinute("25:00")).toBe("invalid");
+    expect(clockToMinute("8:75")).toBe("invalid");
+    expect(clockToMinute("sáng")).toBe("invalid");
+  });
+
   describe("checkTierRows (lỗi đúng dòng)", () => {
-    const t = (fromQty: string, toQty: string, markupPct: string) => ({ fromQty, toQty, markupPct });
-    it("bảng hợp lệ", () => {
+    const t = (fromQty: string, toQty: string, pct: string) => ({ fromQty, toQty, pct });
+    it("bảng hợp lệ, % âm là giảm giá", () => {
       const r = checkTierRows(full.tiers);
       expect(r.ok).toBe(true);
-      expect(r.tiers).toHaveLength(3);
-      expect(r.tiers[2]).toEqual({ fromQty: 500, toQty: null, markupPct: 20 });
+      expect(r.tiers).toEqual([
+        { fromQty: 100, toQty: 499, pct: -3 },
+        { fromQty: 1000, toQty: null, pct: -10 },
+      ]);
+    });
+    it("được để hở giữa các bậc (số lượng ở khoảng hở không điều chỉnh)", () => {
+      expect(checkTierRows([t("1", "40", "5"), t("50", "99", "0")]).ok).toBe(true);
     });
     it("dòng trống hoàn toàn bị bỏ qua", () => {
-      const r = checkTierRows([t("1", "", "40"), t("", "", "")]);
+      const r = checkTierRows([t("1", "", "-5"), t("", "", "")]);
       expect(r.ok).toBe(true);
       expect(r.tiers).toHaveLength(1);
     });
@@ -156,72 +198,78 @@ describe("settings-input", () => {
       expect(checkTierRows([t("0", "10", "5")]).rowErrors[0]).toMatch(/Từ SL/);
       expect(checkTierRows([t("1", "x", "5")]).rowErrors[0]).toMatch(/Đến SL/);
       expect(checkTierRows([t("10", "5", "5")]).rowErrors[0]).toMatch(/lớn hơn hoặc bằng/);
-      expect(checkTierRows([t("1", "10", "")]).rowErrors[0]).toMatch(/lãi/);
+      expect(checkTierRows([t("1", "10", "")]).rowErrors[0]).toMatch(/Chưa nhập % điều chỉnh/);
       expect(checkTierRows([t("1", "10", "abc")]).rowErrors[0]).toMatch(/không phải số/);
-      expect(checkTierRows([t("1", "10", "1001")]).rowErrors[0]).toMatch(/0 đến 1000/);
+      expect(checkTierRows([t("1", "10", "-100")]).rowErrors[0]).toMatch(/lớn hơn -100/);
+      expect(checkTierRows([t("1", "10", "1001")]).rowErrors[0]).toMatch(/không quá 1000/);
     });
     it("chồng bậc: báo ở dòng chồng", () => {
-      const r = checkTierRows([t("1", "50", "40"), t("40", "99", "30")]);
+      const r = checkTierRows([t("1", "50", "0"), t("40", "99", "-5")]);
       expect(r.ok).toBe(false);
       expect(r.rowErrors[0]).toBeNull();
       expect(r.rowErrors[1]).toMatch(/Chồng/);
     });
-    it("hở bậc: báo đúng dòng dù các dòng không theo thứ tự", () => {
-      const r = checkTierRows([t("50", "99", "30"), t("1", "40", "40")]);
-      expect(r.ok).toBe(false);
-      expect(r.rowErrors[0]).toMatch(/Hở bậc/);
-      expect(r.rowErrors[0]).toMatch(/41/);
-      expect(r.rowErrors[1]).toBeNull();
-    });
     it("chỉ dòng cuối được để trống Đến SL", () => {
-      const r = checkTierRows([t("1", "", "40"), t("50", "", "30")]);
+      const r = checkTierRows([t("1", "", "0"), t("50", "", "-5")]);
       expect(r.ok).toBe(false);
       expect(r.rowErrors[0]).toMatch(/dòng cuối/);
       expect(r.rowErrors[1]).toBeNull();
     });
-    it("bảng sắp xếp lại được: dòng đầu không cần là bậc thấp nhất", () => {
-      const r = checkTierRows([t("50", "", "30"), t("1", "49", "40")]);
-      expect(r.ok).toBe(true);
-      expect(r.tiers.map((x) => x.fromQty)).toEqual([50, 1]);
-    });
-  });
-
-  it("uncoveredQuantities", () => {
-    const tiers = [
-      { fromQty: 1, toQty: 99, markupPct: 40 },
-      { fromQty: 100, toQty: 1000, markupPct: 30 },
-    ];
-    expect(uncoveredQuantities([50, 100, 2000], tiers)).toEqual([2000]);
-    expect(uncoveredQuantities([50], [])).toEqual([]);
   });
 
   describe("settingsRawToInput", () => {
-    it("ô trống hết vẫn hợp lệ (lưu được trạng thái chưa có dữ liệu)", () => {
-      expect(settingsRawToInput(empty)).toEqual({
-        ok: true,
-        input: { defaultGapMm: null, lastSheetPolicy: null, marginTiers: [], displayQuantities: [], roundTo: null, engraveLevels: { IT: null, VUA: null, NHIEU: null } },
-      });
-    });
-    it("form đầy đủ", () => {
-      const r = settingsRawToInput(full);
+    it("xóa trống mọi ô vẫn hợp lệ: các mục có mặc định quay về mặc định (null)", () => {
+      const blank: SettingsRaw = { ...defaults, defaultGapMm: "", defaultEdgeMarginMm: "", commonWidthsCm: "", sizeClassMaxCm: "", priceTolerancePct: "", measureDeadlineMinutes: "", machineWorkWidthCm: "", machineWorkHeightCm: "", workStart: "", workEnd: "" };
+      const r = settingsRawToInput(blank);
       expect(r).toEqual({
         ok: true,
         input: {
-          defaultGapMm: 3,
-          lastSheetPolicy: "PRO_RATA",
-          marginTiers: [
-            { fromQty: 1, toQty: 99, markupPct: 40 },
-            { fromQty: 100, toQty: 499, markupPct: 30 },
-            { fromQty: 500, toQty: null, markupPct: 20 },
-          ],
-          displayQuantities: [50, 100, 200, 500, 1000],
-          roundTo: 100,
-          engraveLevels: { IT: 10, VUA: 25.5, NHIEU: 50 },
+          defaultGapMm: null,
+          defaultEdgeMarginMm: null,
+          lastSheetPolicy: null,
+          adjustTiers: [],
+          displayQuantities: [],
+          roundTo: null,
+          sizeClassMaxMm: null,
+          priceTolerancePct: null,
+          measureDeadlineMinutes: null,
+          machineWorkWidthMm: null,
+          machineWorkHeightMm: null,
+          workStartMinute: null,
+          workEndMinute: null,
+          workDays: [1, 2, 3, 4, 5, 6],
+          commonRollWidthsMm: null,
         },
       });
     });
-    it("lỗi bậc lãi trả kèm lỗi từng dòng", () => {
-      const r = settingsRawToInput({ ...full, tiers: [full.tiers[0], { fromQty: "50", toQty: "200", markupPct: "30" }] });
+    it("kích thước gõ bằng cm, lưu bằng mm", () => {
+      const r = settingsRawToInput({ ...full, commonWidthsCm: "45; 67; 100", sizeClassMaxCm: "12", machineWorkWidthCm: "60", machineWorkHeightCm: "90" });
+      if (!("ok" in r)) throw new Error(r.error);
+      expect(r.input).toMatchObject({ commonRollWidthsMm: [450, 670, 1000], sizeClassMaxMm: 120, machineWorkWidthMm: 600, machineWorkHeightMm: 900 });
+    });
+    it("form đầy đủ", () => {
+      const r = settingsRawToInput(full);
+      if (!("ok" in r)) throw new Error(r.error);
+      expect(r.input).toMatchObject({
+        defaultGapMm: 3,
+        defaultEdgeMarginMm: 5,
+        lastSheetPolicy: "PRO_RATA",
+        adjustTiers: [
+          { fromQty: 100, toQty: 499, pct: -3 },
+          { fromQty: 1000, toQty: null, pct: -10 },
+        ],
+        displayQuantities: [50, 100, 200, 500, 1000],
+        roundTo: 100,
+        priceTolerancePct: 10,
+        workStartMinute: 480,
+        workEndMinute: 1050,
+        commonRollWidthsMm: [450, 670],
+        sizeClassMaxMm: 100,
+        machineWorkWidthMm: 500,
+      });
+    });
+    it("lỗi bậc điều chỉnh trả kèm lỗi từng dòng", () => {
+      const r = settingsRawToInput({ ...full, tiers: [full.tiers[0], { fromQty: "200", toQty: "900", pct: "-5" }] });
       expect("error" in r).toBe(true);
       if ("error" in r) {
         expect(r.error).toMatch(/dòng 2/);
@@ -233,42 +281,161 @@ describe("settings-input", () => {
       expect("error" in settingsRawToInput({ ...full, defaultGapMm: "-1" })).toBe(true);
       expect("error" in settingsRawToInput({ ...full, roundTo: "0,5" })).toBe(true);
       expect("error" in settingsRawToInput({ ...full, quantities: "50, x" })).toBe(true);
-      const e = settingsRawToInput({ ...full, engrave: { IT: "150", VUA: "", NHIEU: "" } });
-      expect("error" in e && e.error).toMatch(/tối đa 100/);
+      expect("error" in settingsRawToInput({ ...full, sizeClassMaxCm: "0" })).toBe(true);
+      expect("error" in settingsRawToInput({ ...full, commonWidthsCm: "45; x" })).toBe(true);
+      expect("error" in settingsRawToInput({ ...full, priceTolerancePct: "150" })).toBe(true);
+      expect("error" in settingsRawToInput({ ...full, workStart: "18:00", workEnd: "8:00" })).toBe(true);
+      expect("error" in settingsRawToInput({ ...full, workDays: [] })).toBe(true);
       expect("error" in settingsRawToInput({ ...full, lastSheetPolicy: "KHAC" as never })).toBe(true);
     });
   });
 });
 
-/* ---------- Thời gian máy thực tế ---------- */
+/* ---------- Vật liệu: dạng, khổ cuộn, hao hụt, công đoạn ---------- */
+
+describe("pricing-form: vật liệu", () => {
+  const roll: PricingRaw = { stockForm: "ROLL", wastePct: "5", processMode: "CUT", widths: [{ widthCm: "67", pricePerMeter: "150.000" }, { widthCm: "45", pricePerMeter: "100.000" }] };
+
+  it("vật liệu cuộn: khổ gõ bằng cm (45, 67), lưu mm, kèm giá 1 mét", () => {
+    expect(pricingRawToInput(roll)).toEqual({
+      ok: true,
+      input: { stockForm: "ROLL", wastePct: 5, processes: ["CUT"], rollWidths: [{ widthMm: 670, pricePerMeter: 150000 }, { widthMm: 450, pricePerMeter: 100000 }] },
+    });
+  });
+  it("khổ chưa có giá vẫn lưu được (bộ tính giá sẽ báo thiếu); dòng trống bị bỏ", () => {
+    const r = pricingRawToInput({ ...roll, widths: [{ widthCm: "45", pricePerMeter: "" }, { widthCm: "", pricePerMeter: "" }] });
+    expect("ok" in r && r.input.rollWidths).toEqual([{ widthMm: 450, pricePerMeter: null }]);
+    const half = pricingRawToInput({ ...roll, widths: [{ widthCm: "45,5", pricePerMeter: "90.000" }] });
+    expect("ok" in half && half.input.rollWidths).toEqual([{ widthMm: 455, pricePerMeter: 90000 }]);
+  });
+  it("chế độ công đoạn", () => {
+    const of = (processMode: PricingRaw["processMode"]) => {
+      const r = pricingRawToInput({ ...roll, processMode });
+      return "ok" in r ? r.input.processes : "lỗi";
+    };
+    expect(of("AUTO")).toBeNull(); // theo công nghệ của chất liệu
+    expect(of("ENGRAVE_CUT")).toEqual(["ENGRAVE", "CUT"]);
+    expect(of("NONE")).toEqual([]);
+    expect([processMode(null), processMode([]), processMode(["CUT"]), processMode(["CUT", "ENGRAVE"]), processMode(["ENGRAVE"])]).toEqual(["AUTO", "NONE", "CUT", "ENGRAVE_CUT", "ENGRAVE"]);
+  });
+  it("báo lỗi rõ", () => {
+    expect(pricingRawToInput({ ...roll, wastePct: "abc" })).toEqual({ error: "Hao hụt (%) không phải số hợp lệ." });
+    expect("error" in pricingRawToInput({ ...roll, wastePct: "-1" })).toBe(true);
+    expect(pricingRawToInput({ ...roll, widths: [{ widthCm: "", pricePerMeter: "100.000" }] })).toEqual({ error: "Khổ thứ 1: chưa nhập khổ (cm)." });
+    expect(pricingRawToInput({ ...roll, widths: [{ widthCm: "45", pricePerMeter: "x" }] })).toEqual({ error: "Khổ 45 cm: giá 1 mét không phải số hợp lệ." });
+    expect("error" in pricingRawToInput({ ...roll, widths: [{ widthCm: "45", pricePerMeter: "0" }] })).toBe(true);
+    expect("error" in pricingRawToInput({ ...roll, widths: [{ widthCm: "0", pricePerMeter: "1" }] })).toBe(true);
+    expect(pricingRawToInput({ ...roll, widths: [{ widthCm: "45", pricePerMeter: "1" }, { widthCm: "45", pricePerMeter: "2" }] })).toEqual({ error: "Khổ 45 cm bị nhập hai lần." });
+  });
+  it("giá trị đang lưu → ô nhập và ngược lại", () => {
+    const raw = pricingToRaw({ form: "ROLL", wastePct: null, processesSet: null, rollWidths: [{ widthMm: 450, pricePerMeter: 100000 }, { widthMm: 670, pricePerMeter: null }] });
+    expect(raw).toEqual({ stockForm: "ROLL", wastePct: "", processMode: "AUTO", widths: [{ widthCm: "45", pricePerMeter: "100.000" }, { widthCm: "67", pricePerMeter: "" }] });
+    expect(pricingRawToInput(raw)).toEqual({ ok: true, input: { stockForm: "ROLL", wastePct: null, processes: null, rollWidths: [{ widthMm: 450, pricePerMeter: 100000 }, { widthMm: 670, pricePerMeter: null }] } });
+  });
+  it("tóm tắt để hiện trong bảng", () => {
+    expect(rollSummary([])).toBe("Chưa có khổ nào");
+    expect(rollSummary([{ widthMm: 450, pricePerMeter: 100000 }, { widthMm: 670, pricePerMeter: null }])).toBe("45 cm: 100.000 đ/m · 67 cm: chưa có giá");
+    expect([processesText(null), processesText([]), processesText(["CUT"]), processesText(["ENGRAVE", "CUT"])]).toEqual(["chưa rõ", "không có công đoạn máy", "cắt", "khắc + cắt"]);
+  });
+});
+
+describe("pricing-form: nhập giá 1 mét ngay trên bảng vật liệu", () => {
+  const common = [450, 670];
+
+  it("vật liệu chưa có khổ nào: hiện các khổ phổ biến; chỉ khổ đã gõ giá mới được lưu", () => {
+    const shown = inlineWidths([], common);
+    expect(shown).toEqual({ explicit: false, widths: [{ widthMm: 450, pricePerMeter: null }, { widthMm: 670, pricePerMeter: null }] });
+    expect(inlinePriceText(shown.widths)).toEqual({ "450": "", "670": "" });
+    expect(inlineWidthRows(shown, { "450": "100.000", "670": "" })).toEqual([{ widthCm: "45", pricePerMeter: "100.000" }]);
+    expect(inlineWidthRows(shown, { "450": "", "670": "" })).toEqual([]);
+    expect(commonWidthRows(common)).toEqual([{ widthCm: "45", pricePerMeter: "" }, { widthCm: "67", pricePerMeter: "" }]);
+  });
+
+  it("vật liệu đã có khổ riêng: giữ đủ các khổ, xóa trống ô giá nghĩa là chưa có giá", () => {
+    const shown = inlineWidths([{ widthMm: 450, pricePerMeter: 100000 }, { widthMm: 1000, pricePerMeter: null }], common);
+    expect(shown.explicit).toBe(true);
+    expect(inlinePriceText(shown.widths)).toEqual({ "450": "100.000", "1000": "" });
+    expect(inlineWidthRows(shown, { "450": "", "1000": "250.000" })).toEqual([{ widthCm: "45", pricePerMeter: "" }, { widthCm: "100", pricePerMeter: "250.000" }]);
+  });
+
+  it("đi một vòng: giá gõ trên bảng thành dữ liệu lưu được", () => {
+    const shown = inlineWidths([], common);
+    const r = pricingRawToInput({ stockForm: "ROLL", wastePct: "", processMode: "AUTO", widths: inlineWidthRows(shown, { "450": "100000", "670": "150.000" }) });
+    expect(r).toEqual({ ok: true, input: { stockForm: "ROLL", wastePct: null, processes: null, rollWidths: [{ widthMm: 450, pricePerMeter: 100000 }, { widthMm: 670, pricePerMeter: 150000 }] } });
+  });
+});
+
+describe("pricing-form: đơn giá phút và bảng mức phức tạp", () => {
+  it("đơn giá phút đi một vòng", () => {
+    const raw = ratesToRaw(STARTER_MINUTE_RATES);
+    expect(raw).toEqual({ "ENGRAVE:LOGO": "45.000", "ENGRAVE:HINH_TO": "40.000", "CUT:LOGO": "190.000", "CUT:HINH_TO": "95.000" });
+    const back = ratesRawToInput(raw);
+    if (!("ok" in back)) throw new Error(back.error);
+    expect(back.input).toHaveLength(4);
+    expect(back.input.find((r) => r.process === "CUT" && r.sizeClass === "LOGO")?.pricePerMinute).toBe(190000);
+  });
+  it("ô trống là chưa có; số sai báo đúng ô", () => {
+    const back = ratesRawToInput({ "CUT:LOGO": "" });
+    expect("ok" in back && back.input.every((r) => r.pricePerMinute === null)).toBe(true);
+    const bad = ratesRawToInput({ "CUT:LOGO": "abc" });
+    expect("error" in bad && bad.error).toMatch(/Cắt laser, Logo/);
+    expect("error" in ratesRawToInput({ "CUT:LOGO": "0" })).toBe(true);
+  });
+  it("bảng mức phức tạp: nhóm hình to để trống nghĩa là phải đo", () => {
+    const raw = complexityToRaw(starterComplexityTable());
+    expect(raw["CUT:LOGO:DON_GIAN"]).toBe("0,5");
+    expect(raw["CUT:LOGO:RAT_PHUC_TAP"]).toBe("4");
+    expect(raw["CUT:HINH_TO:VUA"]).toBe("");
+    const back = complexityRawToInput(raw);
+    if (!("ok" in back)) throw new Error(back.error);
+    expect(back.input).toHaveLength(16);
+    expect(back.input.find((r) => r.process === "ENGRAVE" && r.sizeClass === "LOGO" && r.level === "PHUC_TAP")?.secondsPerPiece).toBe(2);
+    expect(back.input.filter((r) => r.sizeClass === "HINH_TO").every((r) => r.secondsPerPiece === null)).toBe(true);
+    const bad = complexityRawToInput({ ...raw, "CUT:LOGO:VUA": "-1" });
+    expect("error" in bad).toBe(true);
+  });
+});
+
+/* ---------- Số đo thời gian máy ---------- */
 
 describe("time-form", () => {
-  const ok: TimeRaw = { description: "Khách A, mica 3mm", technique: "khac-laser", totalCutMm: "12.500", engraveAreaMm2: "", sheets: "2", actualMinutes: "35,5", quoteId: "abc123" };
-  it("đơn hợp lệ", () => {
-    expect(timeRawToInput(ok)).toEqual({ ok: true, input: { description: "Khách A, mica 3mm", technique: "khac-laser", totalCutMm: 12500, engraveAreaMm2: 0, sheets: 2, actualMinutes: 35.5, quoteId: "abc123" } });
+  it("tổng giây và số cái của từng công đoạn", () => {
+    expect(measureRowsToEntries([{ process: "CUT", totalSeconds: "8,4", pieces: "10" }])).toEqual({ ok: true, entries: [{ process: "CUT", totalSeconds: 8.4, pieces: 10 }] });
   });
-  it("mã báo giá trống là null", () => {
-    const r = timeRawToInput({ ...ok, quoteId: "" });
-    expect("ok" in r && r.input.quoteId).toBeNull();
+  it("công đoạn để trống cả hai ô thì bỏ qua; trống hết thì báo", () => {
+    const r = measureRowsToEntries([
+      { process: "ENGRAVE", totalSeconds: "", pieces: "" },
+      { process: "CUT", totalSeconds: "60", pieces: "10" },
+    ]);
+    expect("ok" in r && r.entries.map((e) => e.process)).toEqual(["CUT"]);
+    expect(measureRowsToEntries([{ process: "CUT", totalSeconds: "", pieces: "" }])).toEqual({ error: "Chưa nhập số đo của công đoạn nào." });
+    expect("error" in measureRowsToEntries([{ process: "CUT", totalSeconds: "", pieces: "" }], { requireAll: true })).toBe(true);
   });
-  it("chặn dữ liệu thiếu hoặc vô lý", () => {
-    expect("error" in timeRawToInput({ ...ok, description: " " })).toBe(true);
-    expect("error" in timeRawToInput({ ...ok, technique: "" })).toBe(true);
-    expect("error" in timeRawToInput({ ...ok, totalCutMm: "", engraveAreaMm2: "" })).toBe(true);
-    expect("error" in timeRawToInput({ ...ok, totalCutMm: "-5" })).toBe(true);
-    expect("error" in timeRawToInput({ ...ok, sheets: "0" })).toBe(true);
-    expect("error" in timeRawToInput({ ...ok, sheets: "1,5" })).toBe(true);
-    expect("error" in timeRawToInput({ ...ok, sheets: "" })).toBe(true);
-    expect("error" in timeRawToInput({ ...ok, actualMinutes: "0" })).toBe(true);
-    expect("error" in timeRawToInput({ ...ok, actualMinutes: "abc" })).toBe(true);
-    expect("error" in timeRawToInput({ ...ok, engraveAreaMm2: "xyz" })).toBe(true);
+  it("chặn số vô lý, nói rõ công đoạn nào", () => {
+    const bad = (totalSeconds: string, pieces: string) => measureRowsToEntries([{ process: "CUT", totalSeconds, pieces }]);
+    expect(bad("8,4", "0")).toEqual({ error: "Cắt laser: số cái phải là số nguyên lớn hơn 0." });
+    expect("error" in bad("8,4", "2,5")).toBe(true);
+    expect(bad("0", "10")).toEqual({ error: "Cắt laser: tổng số giây phải lớn hơn 0." });
+    expect("error" in bad("abc", "10")).toBe(true);
+    expect(bad("8,4", "")).toEqual({ error: "Cắt laser: chưa nhập số cái." });
+    expect("error" in measureRowsToEntries([{ process: "LA", totalSeconds: "1", pieces: "1" }])).toBe(true);
+    const twice = measureRowsToEntries([{ process: "CUT", totalSeconds: "1", pieces: "1" }, { process: "CUT", totalSeconds: "2", pieces: "1" }]);
+    expect("error" in twice && twice.error).toMatch(/nhập hai lần/);
   });
-  it("form trống ban đầu", () => {
-    expect(Object.values(emptyTimeRaw()).every((v) => v === "")).toBe(true);
+  it("xem trước giây mỗi cái", () => {
+    expect(previewSecPerPiece("8,4", "10")).toBe(0.84);
+    expect(previewSecPerPiece("60", "10")).toBe(6);
+    expect(previewSecPerPiece("", "10")).toBeNull();
+    expect(previewSecPerPiece("8,4", "0")).toBeNull();
   });
-  it("điền sẵn từ báo giá, làm tròn 1 chữ số", () => {
-    const raw = defaultsToRaw({ technique: "khac-laser", totalCutMm: 1234.56, engraveAreaMm2: 0, sheets: 3, description: "A · M01 · 100 cái" });
-    expect(raw).toEqual({ technique: "khac-laser", description: "A · M01 · 100 cái", totalCutMm: "1234,6", engraveAreaMm2: "0", sheets: "3" });
+  it("mẫu đo không gắn báo giá: kích thước nhập bằng cm", () => {
+    const ok = { ...emptySampleRaw(), description: "Logo ABC", widthCm: "5", heightCm: "4,8", totalSeconds: "8,4" };
+    expect(sampleRawToInput(ok)).toEqual({ ok: true, input: { description: "Logo ABC", process: "CUT", widthMm: 50, heightMm: 48, complexity: "VUA", totalSeconds: 8.4, pieces: 10, source: "QUICK" } });
+    expect("error" in sampleRawToInput({ ...ok, description: " " })).toBe(true);
+    expect("error" in sampleRawToInput({ ...ok, widthCm: "0" })).toBe(true);
+    expect("error" in sampleRawToInput({ ...ok, heightCm: "" })).toBe(true);
+    expect("error" in sampleRawToInput({ ...ok, complexity: "KHAC" })).toBe(true);
+    expect("error" in sampleRawToInput({ ...ok, pieces: "0" })).toBe(true);
   });
 });
 

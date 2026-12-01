@@ -1,33 +1,70 @@
-import { markupFor } from "@/lib/quoting/config";
 import { findMissing } from "@/lib/quoting/missing";
-import type { MachineParams, MaterialStock, MissingParam, QuoteConfig } from "@/lib/quoting/types";
+import {
+  COMPLEXITY_LEVELS,
+  PROCESS_LABEL,
+  SIZE_CLASSES,
+  SIZE_CLASS_LABEL,
+  type ComplexityTable,
+  type MachineParams,
+  type MaterialStock,
+  type MinuteRates,
+  type MissingParam,
+  type Process,
+  type QuoteConfig,
+} from "@/lib/quoting/types";
+import { rollWidthText } from "@/lib/quoting/roll";
 import { groupDigits } from "./format";
 
 /**
- * Kiểm tra "đã đủ thông số để báo giá chưa" cho trang Tình trạng thông số và cột Còn thiếu của bảng tấm. Thuần, có test.
+ * Kiểm tra "đã đủ thông số để báo giá chưa" cho trang Tình trạng thông số và cột Còn thiếu của bảng vật liệu. Thuần, có test.
  * Dùng findMissing của lib/quoting để luôn khớp với bộ tính giá; các hàm dưới chỉ lọc kết quả theo phạm vi.
- * Các giá trị "giả" truyền vào findMissing chỉ để nó không kêu thiếu phần mà ta không hỏi; không hiển thị và không lưu đâu cả.
  */
 
-const EMPTY_CONFIG: QuoteConfig = { defaultGapMm: null, lastSheetPolicy: null, marginTiers: [], quantities: [], roundTo: null, engravePct: {} };
-
-/** Thông số còn thiếu của phần TẤM (rộng, cao, giá, lề, khoảng cách, công nghệ). */
+/** Thông số còn thiếu của VẬT LIỆU: tấm (rộng, cao, giá tấm) hoặc cuộn (khổ, giá 1 mét), và công đoạn. */
 export function materialMissing(stock: MaterialStock, config: QuoteConfig): MissingParam[] {
-  return findMissing({ material: stock, machine: null, config, engraveLevel: "KHONG_KHAC", quantities: [] }).filter((m) => m.scope === "material");
+  return findMissing({ material: stock, config, rates: {}, sizeClass: null, quantities: [1] }).filter((m) => m.scope === "material");
 }
 
-/** Thông số còn thiếu của MÁY cho một công nghệ (kể cả tốc độ khắc). Có mã "machine" nghĩa là chưa có dòng nào cho công nghệ đó. */
-export function machineMissing(technique: string, profile: MachineParams | null): MissingParam[] {
-  const dummy: MaterialStock = { stockWidthMm: 1, stockHeightMm: 1, stockPrice: 1, edgeMarginMm: 0, gapMm: 0, allowRotate: true, technique };
-  return findMissing({ material: dummy, machine: profile, config: EMPTY_CONFIG, engraveLevel: "IT", quantities: [] }).filter((m) => m.scope === "machine");
+/** Mã thiếu gọn để lọc và hiển thị: "rollPrice:450" → "rollPrice". */
+export const missingKind = (code: string): string => code.split(":")[0];
+
+/** Nhãn ngắn của thông số vật liệu còn thiếu (hiện trong bảng). */
+export const MATERIAL_MISSING_SHORT: Record<string, string> = {
+  stockWidthMm: "rộng tấm",
+  stockHeightMm: "cao tấm",
+  stockPrice: "giá tấm",
+  rollWidths: "khổ cuộn",
+  rollPrice: "giá 1 mét",
+  processes: "công đoạn",
+};
+
+/** Mã thiếu dùng để lọc bảng vật liệu (thứ tự hiển thị trong ô chọn). */
+export const MATERIAL_MISSING_CODES = ["stockWidthMm", "stockHeightMm", "stockPrice", "rollWidths", "rollPrice", "processes"] as const;
+
+/* ---------- Thông số máy (không còn ảnh hưởng giá từ D135, giữ để báo cáo) ---------- */
+
+export type MachineMissing = { code: string; label: string };
+
+const MACHINE_REQUIRED: [keyof MachineParams, string][] = [
+  ["cutSpeedMmPerSec", "Tốc độ cắt (mm/giây)"],
+  ["setupMinutesPerJob", "Thời gian cài đặt mỗi đơn (phút)"],
+  ["sheetChangeMinutes", "Thời gian đổi tấm (phút)"],
+  ["machineCostPerHour", "Chi phí máy mỗi giờ"],
+  ["laborSecondsPerPiece", "Công mỗi sản phẩm (giây)"],
+  ["laborCostPerHour", "Chi phí công mỗi giờ"],
+  ["engraveSpeedMm2PerSec", "Tốc độ khắc (mm2/giây)"],
+];
+
+/** Ô còn trống của dòng thông số máy. Có mã "machine" nghĩa là chưa có dòng nào cho công nghệ đó. Vật tư theo m2 là tùy chọn. */
+export function machineMissing(technique: string, profile: MachineParams | null): MachineMissing[] {
+  if (!profile) return [{ code: "machine", label: `Thông số máy cho công nghệ "${technique}"` }];
+  return MACHINE_REQUIRED.filter(([key]) => profile[key] === null || profile[key] === undefined).map(([code, label]) => ({ code, label }));
 }
 
-/**
- * ok: đủ. partial: đủ để báo giá chỉ cắt, thiếu tốc độ khắc. missing: thiếu thông số bắt buộc. none: chưa có dòng thông số máy nào.
- */
+/** ok: đủ. partial: chỉ thiếu tốc độ khắc. missing: còn ô trống khác. none: chưa có dòng thông số máy nào. */
 export type MachineState = "ok" | "partial" | "missing" | "none";
 
-export function machineState(missing: MissingParam[]): MachineState {
+export function machineState(missing: MachineMissing[]): MachineState {
   if (missing.length === 0) return "ok";
   if (missing.some((m) => m.code === "machine")) return "none";
   if (missing.every((m) => m.code === "engraveSpeedMm2PerSec")) return "partial";
@@ -37,73 +74,75 @@ export function machineState(missing: MissingParam[]): MachineState {
 export const MACHINE_STATE_LABEL: Record<MachineState, string> = {
   ok: "Đủ",
   partial: "Thiếu tốc độ khắc",
-  missing: "Còn thiếu",
+  missing: "Còn ô trống",
   none: "Chưa có dữ liệu",
 };
 
-/** Nhãn ngắn của thông số tấm còn thiếu (hiện trong bảng). */
-export const MATERIAL_MISSING_SHORT: Record<string, string> = {
-  stockWidthMm: "rộng tấm",
-  stockHeightMm: "cao tấm",
-  stockPrice: "giá tấm",
-  edgeMarginMm: "lề tấm",
-  gapMm: "khoảng cách",
-  technique: "công nghệ",
-};
+/* ---------- Cấu hình chung, đơn giá phút, bảng mức phức tạp ---------- */
 
-/** Mã thiếu dùng để lọc bảng tấm (thứ tự hiển thị trong ô chọn). */
-export const MATERIAL_MISSING_CODES = ["stockWidthMm", "stockHeightMm", "stockPrice", "edgeMarginMm", "gapMm", "technique"] as const;
-
-export type CheckState = "ok" | "missing";
+/** ok: đủ. warn: tính được giá nhưng cần lưu ý. missing: thiếu thì chưa ra giá. */
+export type CheckState = "ok" | "warn" | "missing";
 export type ConfigCheck = { code: string; label: string; state: CheckState; detail: string };
 
-/**
- * Kiểm tra cấu hình chung. `materialsWithoutGap` = số chất liệu đang bật chưa có khoảng cách riêng
- * (khoảng cách mặc định chỉ bắt buộc khi còn chất liệu như vậy).
- */
-export function configChecks(config: QuoteConfig, materialsWithoutGap: number): ConfigCheck[] {
+const hhmm = (minute: number) => `${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, "0")}`;
+const DAY_NAMES = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+
+/** Kiểm tra cấu hình chung. `sheetMaterials` = số vật liệu dạng tấm đang bật (chính sách tấm cuối chỉ bắt buộc khi có vật liệu tấm). */
+export function configChecks(config: QuoteConfig, sheetMaterials: number): ConfigCheck[] {
   const out: ConfigCheck[] = [];
-
-  if (config.defaultGapMm !== null) out.push({ code: "defaultGapMm", label: "Khoảng cách mặc định giữa logo", state: "ok", detail: `${groupDigits(config.defaultGapMm)} mm` });
-  else if (materialsWithoutGap === 0) out.push({ code: "defaultGapMm", label: "Khoảng cách mặc định giữa logo", state: "ok", detail: "Chưa đặt, nhưng mọi chất liệu đang bật đã có khoảng cách riêng." });
-  else out.push({ code: "defaultGapMm", label: "Khoảng cách mặc định giữa logo", state: "missing", detail: `Chưa đặt; còn ${materialsWithoutGap} chất liệu chưa có khoảng cách riêng.` });
-
-  out.push(
-    config.lastSheetPolicy === null
-      ? { code: "lastSheetPolicy", label: "Chính sách tính tấm cuối", state: "missing", detail: "Chưa chọn." }
-      : { code: "lastSheetPolicy", label: "Chính sách tính tấm cuối", state: "ok", detail: config.lastSheetPolicy === "WHOLE_SHEET" ? "Tính cả tấm cuối" : "Tính theo phần dùng của tấm cuối" },
-  );
-
   out.push(
     config.roundTo === null
       ? { code: "roundTo", label: "Làm tròn đơn giá", state: "missing", detail: "Chưa đặt." }
-      : { code: "roundTo", label: "Làm tròn đơn giá", state: "ok", detail: `Tới ${groupDigits(config.roundTo)} đ` },
+      : { code: "roundTo", label: "Làm tròn đơn giá", state: "ok", detail: `Làm tròn lên tới ${groupDigits(config.roundTo)} đ` },
   );
-
   out.push(
     config.quantities.length === 0
       ? { code: "quantities", label: "Các mốc số lượng hiển thị", state: "missing", detail: "Chưa nhập mốc nào." }
       : { code: "quantities", label: "Các mốc số lượng hiển thị", state: "ok", detail: config.quantities.map((q) => groupDigits(q)).join(", ") },
   );
-
-  if (config.marginTiers.length === 0) {
-    out.push({ code: "marginTiers", label: "Bảng lãi cộng thêm trên giá vốn", state: "missing", detail: "Chưa có bậc nào." });
+  if (config.lastSheetPolicy !== null) {
+    out.push({ code: "lastSheetPolicy", label: "Chính sách tính tấm cuối", state: "ok", detail: config.lastSheetPolicy === "WHOLE_SHEET" ? "Tính cả tấm cuối" : "Tính theo phần dùng của tấm cuối" });
+  } else if (sheetMaterials > 0) {
+    out.push({ code: "lastSheetPolicy", label: "Chính sách tính tấm cuối", state: "missing", detail: `Chưa chọn; còn ${sheetMaterials} vật liệu dạng tấm cần mục này.` });
   } else {
-    const uncovered = config.quantities.filter((q) => markupFor(config.marginTiers, q) === null);
-    out.push(
-      uncovered.length > 0
-        ? { code: "marginTiers", label: "Bảng lãi cộng thêm trên giá vốn", state: "missing", detail: `Chưa có bậc lãi cho số lượng: ${uncovered.map((q) => groupDigits(q)).join(", ")}.` }
-        : { code: "marginTiers", label: "Bảng lãi cộng thêm trên giá vốn", state: "ok", detail: `${config.marginTiers.length} bậc` },
-    );
+    out.push({ code: "lastSheetPolicy", label: "Chính sách tính tấm cuối", state: "ok", detail: "Chưa chọn, nhưng không có vật liệu dạng tấm nào đang bật." });
   }
+  out.push({ code: "margins", label: "Lề và khe mặc định", state: "ok", detail: `Lề ${groupDigits(config.defaultEdgeMarginMm)} mm, khe ${groupDigits(config.defaultGapMm)} mm` });
+  out.push({ code: "sizeClass", label: "Ngưỡng logo", state: "ok", detail: `Cả hai cạnh không quá ${rollWidthText(config.sizeClassMaxMm)} là logo, lớn hơn là hình to` });
+  out.push({ code: "tolerance", label: "Giữ giá đã gửi", state: "ok", detail: `Khi giá sau đo chênh không quá ±${groupDigits(config.priceTolerancePct)}%` });
+  out.push({
+    code: "deadline",
+    label: "Hạn đo",
+    state: "ok",
+    detail: `${groupDigits(config.measureDeadlineMinutes)} phút trong giờ làm (${hhmm(config.workStartMinute)} đến ${hhmm(config.workEndMinute)}, ${config.workDays.map((d) => DAY_NAMES[d]).join(" ")})`,
+  });
+  out.push({ code: "machineArea", label: "Vùng làm việc của máy laser", state: "ok", detail: `${rollWidthText(config.machineWorkWidthMm).replace(" cm", "")} x ${rollWidthText(config.machineWorkHeightMm)} (khổ cuộn rộng hơn thì cảnh báo)` });
+  out.push({ code: "commonWidths", label: "Khổ cuộn phổ biến", state: "ok", detail: config.commonRollWidthsMm.map((w) => rollWidthText(w)).join(", ") });
+  out.push({ code: "adjustTiers", label: "% điều chỉnh theo số lượng", state: "ok", detail: config.adjustTiers.length === 0 ? "Không điều chỉnh (0%)" : `${config.adjustTiers.length} bậc` });
+  return out;
+}
 
-  for (const [level, name] of [["IT", "Khắc ít"], ["VUA", "Khắc vừa"], ["NHIEU", "Khắc nhiều"]] as const) {
-    const v = config.engravePct[level];
-    out.push(
-      v === null || v === undefined
-        ? { code: `engrave:${level}`, label: `% diện tích khắc, mức "${name}"`, state: "missing", detail: "Chưa nhập." }
-        : { code: `engrave:${level}`, label: `% diện tích khắc, mức "${name}"`, state: "ok", detail: `${groupDigits(v)}% diện tích logo` },
-    );
+/**
+ * Kiểm tra đơn giá phút và bảng mức phức tạp cho các công đoạn mà vật liệu đang bật có dùng.
+ * Thiếu đơn giá phút thì chưa ra giá. Ô bảng mức để trống không chặn: logo ở mức đó sẽ "chờ đo" cho tới khi thợ nhập số đo.
+ */
+export function rateChecks(rates: MinuteRates, table: ComplexityTable, processes: readonly Process[]): ConfigCheck[] {
+  const out: ConfigCheck[] = [];
+  for (const p of processes) {
+    for (const s of SIZE_CLASSES) {
+      const v = rates[p]?.[s];
+      const label = `Đơn giá 1 phút: ${PROCESS_LABEL[p]}, nhóm ${SIZE_CLASS_LABEL[s]}`;
+      out.push(v ? { code: `rate:${p}:${s}`, label, state: "ok", detail: `${groupDigits(v)} đ/phút` } : { code: `rate:${p}:${s}`, label, state: "missing", detail: "Chưa có." });
+    }
+    for (const s of SIZE_CLASSES) {
+      const empty = COMPLEXITY_LEVELS.filter((l) => !table[p]?.[s]?.[l]).length;
+      const label = `Bảng mức phức tạp: ${PROCESS_LABEL[p]}, nhóm ${SIZE_CLASS_LABEL[s]}`;
+      out.push(
+        empty === 0
+          ? { code: `table:${p}:${s}`, label, state: "ok", detail: "Đủ 4 mức." }
+          : { code: `table:${p}:${s}`, label, state: s === "HINH_TO" ? "ok" : "warn", detail: `${empty}/4 mức để trống: các báo giá ở mức đó phải chờ đo${s === "HINH_TO" ? " (hình to luôn đo)" : ""}.` },
+      );
+    }
   }
   return out;
 }

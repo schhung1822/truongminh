@@ -13,7 +13,7 @@ export default async function NewMaterialPage() {
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-2xl font-semibold">Thêm chất liệu</h1>
-        <p className="text-sm text-muted-foreground">Sau khi tạo, vào trang sửa để nhập thông số tấm (dùng để báo giá).</p>
+        <p className="text-sm text-muted-foreground">Sau khi tạo, vào Thiết lập báo giá &gt; Vật liệu để nhập khổ cuộn và giá 1 mét (dùng để báo giá).</p>
       </div>
       <MaterialForm options={options} />
     </div>

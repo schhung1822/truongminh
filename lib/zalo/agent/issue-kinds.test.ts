@@ -11,7 +11,7 @@ describe("ISSUE_KINDS", () => {
   });
 
   it("lần AI lệch mà trợ lý tự nhắc lại được thì không tính là người ra lệnh thấy lỗi", () => {
-    expect([ISSUE_KINDS.BAD_FORMAT.visible, ISSUE_KINDS.DODGE.visible, ISSUE_KINDS.BAD_ARGS.visible]).toEqual([false, false, false]);
+    expect([ISSUE_KINDS.BAD_FORMAT.visible, ISSUE_KINDS.DODGE.visible, ISSUE_KINDS.BAD_ARGS.visible, ISSUE_KINDS.WRONG_TOOL.visible]).toEqual([false, false, false, false]);
     expect([ISSUE_KINDS.CRASH.visible, ISSUE_KINDS.NOT_UNDERSTOOD.visible, ISSUE_KINDS.DODGE_FALLBACK.visible, ISSUE_KINDS.SEND_FAILED.visible]).toEqual([true, true, true, true]);
   });
 });

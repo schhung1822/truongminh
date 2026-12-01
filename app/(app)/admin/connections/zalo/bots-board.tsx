@@ -11,7 +11,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
+import { BOT_ROLE_DESC, BOT_ROLE_LABEL, BOT_ROLES, type BotRole } from "@/lib/zalo/bot-roles";
 import { usageLevel, ZALO_BASIC_LIMITS } from "@/lib/zalo/limits";
 import { cn } from "@/lib/utils";
 import { StatusPill } from "../status";
@@ -21,6 +23,7 @@ import {
   deleteZaloBotAction,
   registerZaloWebhookAction,
   replaceZaloBotTokenAction,
+  setZaloBotRoleAction,
   updateZaloBotAction,
   type BotActionResult,
 } from "./bot-actions";
@@ -29,6 +32,8 @@ export type BotRow = {
   /** null = bot đặt trong file .env (chỉ xem và kiểm tra, không sửa/xóa ở đây) */
   id: string | null;
   name: string;
+  /** vai trò của bot: quyết định bot nhận nhóm việc nào khi nhân viên ra lệnh (D138) */
+  role: BotRole;
   accountName: string | null;
   tokenHint: string | null;
   isActive: boolean;
@@ -64,7 +69,8 @@ export function BotsBoard({ bots, isHttps }: { bots: BotRow[]; isHttps: boolean 
         <div className="min-w-0 flex-1">
           <CardTitle>Bot Zalo</CardTitle>
           <CardDescription className="mt-1">
-            {bots.length === 0 ? "Chưa kết nối bot nào." : `${bots.length} bot.`} Mỗi bot là một token lấy ở mini app Zalo Bot Creator. Kết nối nhiều bot được: mỗi nhóm và mỗi hội thoại tự gắn với bot đang ở trong đó, tin gửi
+            {bots.length === 0 ? "Chưa kết nối bot nào." : `${bots.length} bot.`} Mỗi bot là một token lấy ở mini app Zalo Bot Creator. Mỗi bot có một vai trò, quyết định bot nhận loại việc nào khi nhân viên ra lệnh; quyền thực tế còn
+            tùy quyền của người ra lệnh. Kết nối nhiều bot được: mỗi nhóm và mỗi hội thoại tự gắn với bot đang ở trong đó, tin gửi
             đi luôn qua đúng bot ấy. Token lưu trong hệ thống ở dạng mã hóa và không hiện lại.
           </CardDescription>
           <CardDescription className="mt-1">
@@ -123,6 +129,14 @@ function BotItem({ bot, isHttps, onReplace }: { bot: BotRow; isHttps: boolean; o
   const [busy, setBusy] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(bot.name);
+  const [role, setRole] = useState<BotRole>(bot.role);
+  const roleId = `bot-role-${bot.id ?? "env"}`;
+
+  function saveRole(next: BotRole) {
+    const prev = role;
+    setRole(next);
+    run("role", () => setZaloBotRoleAction(bot.id, next), (r) => r.error && setRole(prev));
+  }
 
   function run(what: string, fn: () => Promise<BotActionResult>, after?: (r: BotActionResult) => void) {
     setBusy(what);
@@ -193,6 +207,20 @@ function BotItem({ bot, isHttps, onReplace }: { bot: BotRow; isHttps: boolean; o
             Bật
           </label>
         )}
+      </div>
+
+      <div className="flex flex-col gap-1.5 rounded-md border p-3 sm:flex-row sm:items-center sm:gap-3">
+        <Label htmlFor={roleId} className="shrink-0">
+          Vai trò
+        </Label>
+        <NativeSelect id={roleId} value={role} disabled={pending} onChange={(e) => saveRole(e.target.value as BotRole)} className="sm:w-56">
+          {BOT_ROLES.map((r) => (
+            <option key={r} value={r}>
+              {BOT_ROLE_LABEL[r]}
+            </option>
+          ))}
+        </NativeSelect>
+        <p className="min-w-0 flex-1 text-sm text-muted-foreground">{BOT_ROLE_DESC[role]}</p>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">

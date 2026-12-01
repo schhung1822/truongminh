@@ -191,6 +191,10 @@ model Material {
   edgeMarginMm  Float? // lề tấm
   gapMm         Float? // khoảng cách giữa logo; trống = dùng mặc định chung
   allowRotate   Boolean  @default(true)
+  // Báo giá theo nghiệp vụ của xưởng (D135): dạng vật liệu, hao hụt, công đoạn. Khổ cuộn và giá 1 mét nằm ở material_roll_widths.
+  stockForm     String   @default("ROLL") @db.VarChar(10) // ROLL (cuộn decal, mặc định: vật liệu của xưởng là cuộn) | SHEET (tấm)
+  wastePct      Float? // hao hụt vật liệu (%); trống = 0
+  processes     String?  @db.VarChar(40) // "ENGRAVE,CUT" | "CUT" | "" (không có công đoạn máy); trống = suy từ công nghệ
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -199,6 +203,7 @@ model Material {
   selectedIn      SessionSelectedMaterial[]
   generatedImages GeneratedImage[]
   quotes          Quote[]
+  rollWidths      MaterialRollWidth[]
 
   @@index([groupName, isActive])
   @@index([baseMaterial])
@@ -208,6 +213,21 @@ model Material {
   @@index([colorCount])
   @@index([needsReview])
   @@map("materials")
+}
+
+// Một khổ cuộn đang dùng của vật liệu dạng cuộn và giá 1 mét dài của khổ đó (D135). Giá trống = chưa có, chưa tính được giá.
+model MaterialRollWidth {
+  id            String   @id @default(cuid())
+  materialId    String
+  widthMm       Float
+  pricePerMeter Decimal? @db.Decimal(14, 2)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  material Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([materialId, widthMm])
+  @@map("material_roll_widths")
 }
 
 // Danh mục giá trị cho các trường phân loại chất liệu (admin thêm/sửa nhãn/tắt). "value" là mã không dấu, không đổi sau khi tạo.
@@ -522,6 +542,9 @@ model ZaloBot {
   accountName      String?   @db.VarChar(150) // tên bot trên Zalo
   canJoinGroups    Boolean?
   isActive         Boolean   @default(true) // tắt = bot không gửi, không nhận
+  // Vai trò của bot (D138): quyết định bot nhận nhóm việc nào của trợ lý. FULL | SALES | CARE | LOOKUP | SILENT, xem lib/zalo/bot-roles.ts.
+  // Bot đặt trong .env không có dòng ở bảng này: vai trò của nó nằm ở cấu hình "zalo.envBotRole".
+  role             String    @default("FULL") @db.VarChar(20)
   lastCheckedAt    DateTime?
   lastError        String?   @db.Text // lỗi của lần kiểm tra / đăng ký webhook gần nhất
   webhookSetAt     DateTime? // lần cuối đăng ký webhook thành công
@@ -956,7 +979,14 @@ enum LastSheetPolicy {
   PRO_RATA // tính theo phần dùng
 }
 
+enum MeasureRequestStatus {
+  OPEN // đang chờ thợ đo
+  DONE // đã nhập số đo
+  CANCELLED // hủy (báo giá bị xóa, không cần đo nữa)
+}
+
 // Thông số máy theo công nghệ (khóa theo giá trị technique của chất liệu). Mọi cột trống = chưa có dữ liệu. CHỈ ADMIN.
+// Từ D135 KHÔNG còn dùng trong công thức giá (giá = vật liệu + phí thời gian máy theo đơn giá phút); giữ dữ liệu cho báo cáo sau.
 model MachineProfile {
   id                    String   @id @default(cuid())
   technique             String   @unique @db.VarChar(60)
@@ -979,21 +1009,75 @@ model QuoteSettings {
   id                String           @id
   defaultGapMm      Float?
   lastSheetPolicy   LastSheetPolicy?
-  marginTiers       Json // [{fromQty, toQty|null, markupPct}]: lãi cộng thêm trên giá vốn theo bậc số lượng
+  marginTiers       Json // KHÔNG còn dùng từ D135 (lãi cộng thêm trên giá vốn của công thức cũ); giữ cột để không mất dữ liệu
   displayQuantities Json // các mốc số lượng hiển thị, ví dụ [50,100,200,500,1000]
-  roundTo           Int? // làm tròn đơn giá tới bội số này (đồng)
-  engraveLevels     Json // {IT, VUA, NHIEU}: % diện tích logo được khắc
+  roundTo           Int? // làm tròn LÊN đơn giá tới bội số này (đồng)
+  engraveLevels     Json // KHÔNG còn dùng từ D135 (% diện tích khắc của công thức cũ); giữ cột để không mất dữ liệu
   configVersion     Int              @default(0) // tăng mỗi lần có thay đổi giá trị ảnh hưởng báo giá
   updatedById       String?
   updatedAt         DateTime         @updatedAt
 
+  // D135. Trống = dùng mặc định của xưởng trong lib/quoting/types.ts (QUOTE_DEFAULTS).
+  defaultEdgeMarginMm    Float? // lề tới mép khi vật liệu không có riêng (mặc định 5)
+  adjustTiers            Json? // [{fromQty, toQty|null, pct}]: % điều chỉnh theo bậc số lượng, áp lên cả vật liệu và phí máy (mặc định 0)
+  sizeClassMaxMm         Float? // cả hai cạnh không vượt số này là "logo", ngược lại "hình to" (mặc định 100)
+  priceTolerancePct      Float? // giữ giá đã gửi khi giá sau đo chênh không quá ±số này (mặc định 10)
+  measureDeadlineMinutes Int? // hạn xử lý yêu cầu đo, tính trong giờ làm (mặc định 30)
+  machineWorkWidthMm     Float? // vùng làm việc máy laser (mặc định 500 x 500); khổ cuộn rộng hơn thì chỉ cảnh báo
+  machineWorkHeightMm    Float?
+  workStartMinute        Int? // giờ làm, phút tính từ 0:00 giờ Việt Nam (mặc định 480 = 8:00)
+  workEndMinute          Int? // (mặc định 1050 = 17:30)
+  workDays               Json? // các ngày làm trong tuần, 0 = Chủ nhật (mặc định [1,2,3,4,5,6])
+  commonRollWidthsMm     Json? // các khổ cuộn phổ biến, mm (mặc định [450, 670]): điền sẵn khi nhập giá 1 mét
+
   @@map("quote_settings")
 }
 
-// Lịch sử thay đổi thông số (tấm, máy, cấu hình giá).
+// Đơn giá 1 phút máy (GIÁ BÁN, đã gồm lãi) theo công đoạn và nhóm kích thước (D135). Trống = chưa có, chưa tính được giá.
+model QuoteMinuteRate {
+  id             String   @id @default(cuid())
+  process        String   @db.VarChar(20) // CUT | ENGRAVE
+  sizeClass      String   @db.VarChar(20) // LOGO | HINH_TO
+  pricePerMinute Decimal? @db.Decimal(14, 2)
+  updatedById    String?
+  updatedAt      DateTime @updatedAt
+
+  @@unique([process, sizeClass])
+  @@map("quote_minute_rates")
+}
+
+// Bảng mức phức tạp: giây/cái theo công đoạn, nhóm kích thước và mức (D135). Trống = bắt buộc đo mới ra giá.
+model QuoteComplexityTime {
+  id              String   @id @default(cuid())
+  process         String   @db.VarChar(20)
+  sizeClass       String   @db.VarChar(20)
+  level           String   @db.VarChar(20) // DON_GIAN | VUA | PHUC_TAP | RAT_PHUC_TAP
+  secondsPerPiece Float?
+  updatedById     String?
+  updatedAt       DateTime @updatedAt
+
+  @@unique([process, sizeClass, level])
+  @@map("quote_complexity_times")
+}
+
+// Ảnh mẫu của từng mức phức tạp, để sale so logo của khách khi chọn mức (D135).
+model QuoteComplexitySample {
+  id          String   @id @default(cuid())
+  level       String   @db.VarChar(20)
+  imagePath   String   @db.VarChar(500)
+  caption     String?  @db.VarChar(200)
+  sortOrder   Int      @default(0)
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([level, sortOrder])
+  @@map("quote_complexity_samples")
+}
+
+// Lịch sử thay đổi thông số (vật liệu, máy, cấu hình giá, đơn giá phút, bảng mức phức tạp).
 model ConfigChangeLog {
   id          String   @id @default(cuid())
-  entity      String   @db.VarChar(40) // MATERIAL_STOCK | MACHINE_PROFILE | QUOTE_SETTINGS
+  entity      String   @db.VarChar(40) // MATERIAL_STOCK | MACHINE_PROFILE | QUOTE_SETTINGS | MINUTE_RATE | COMPLEXITY_TIME
   entityId    String   @db.VarChar(60)
   entityLabel String   @db.VarChar(200)
   before      Json?
@@ -1025,12 +1109,12 @@ model Quote {
   materialId      String
   logoWidthMm     Float
   logoHeightMm    Float
-  engraveLevel    String      @db.VarChar(20)
-  perSheet        Int
+  engraveLevel    String      @db.VarChar(20) // công thức cũ (mức khắc); báo giá lập từ D135 ghi "" và dùng cột complexity
+  perSheet        Int // số logo mỗi tấm; 0 với vật liệu cuộn
   efficiencyPct   Float
-  nestingStrategy String      @db.VarChar(40)
+  nestingStrategy String      @db.VarChar(40) // "roll" với vật liệu cuộn
   nestingLabel    String      @db.VarChar(300)
-  placements      Json // bố cục đã chọn (vị trí từng logo trên tấm)
+  placements      Json // bố cục đã chọn (vị trí từng logo trên tấm); {} với vật liệu cuộn
   status          QuoteStatus @default(DRAFT)
   configVersion   Int // phiên bản thông số lúc tính
   note            String?     @db.Text
@@ -1040,12 +1124,22 @@ model Quote {
   sentAt          DateTime?
   wonAt           DateTime?
 
-  session   ConsultSession?    @relation(fields: [sessionId], references: [id], onDelete: SetNull)
-  logo      Logo               @relation(fields: [logoId], references: [id])
-  material  Material           @relation(fields: [materialId], references: [id])
-  createdBy User               @relation(fields: [createdById], references: [id])
-  lines     QuoteLine[]
-  cost      QuoteCostSnapshot?
+  // D135. Trống ở các báo giá lập theo công thức cũ.
+  stockForm     String  @default("SHEET") @db.VarChar(10) // SHEET | ROLL
+  complexity    String? @db.VarChar(20) // mức phức tạp sale chọn
+  sizeClass     String? @db.VarChar(20) // LOGO | HINH_TO
+  priceStatus   String? @db.VarChar(20) // trạng thái giá chung: TAM_TINH | CHOT | CHO_DO | CAN_BAO_LAI (nặng nhất trong các mốc)
+  processDetail Json? // [{process, secPerPiece, source, minuteRate}]: thời gian và đơn giá phút từng công đoạn lúc báo
+  roundTo       Int? // bước làm tròn lúc báo (để tính lại khi có số đo mà không phụ thuộc cấu hình hiện tại)
+  tolerancePct  Float? // dung sai giữ giá lúc báo
+
+  session         ConsultSession?    @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  logo            Logo               @relation(fields: [logoId], references: [id])
+  material        Material           @relation(fields: [materialId], references: [id])
+  createdBy       User               @relation(fields: [createdById], references: [id])
+  lines           QuoteLine[]
+  cost            QuoteCostSnapshot?
+  measureRequests MeasureRequest[]
 
   @@index([logoId])
   @@index([sessionId])
@@ -1059,10 +1153,24 @@ model QuoteLine {
   id             String @id @default(cuid())
   quoteId        String
   quantity       Int
-  sheetsNeeded   Int
-  machineMinutes Float
-  unitPrice      Int
-  totalPrice     Int
+  sheetsNeeded   Int // 0 với vật liệu cuộn
+  machineMinutes Float // 0 khi chờ đo
+  unitPrice      Int? // trống khi chờ đo (D135)
+  totalPrice     Int?
+
+  // D135. Trống ở các báo giá lập theo công thức cũ.
+  priceStatus       String?  @db.VarChar(20) // TAM_TINH | CHOT | CHO_DO | CAN_BAO_LAI
+  materialAmount    Decimal? @db.Decimal(16, 2) // giá vật liệu của cả lô (để hiển thị)
+  materialExact     String?  @db.VarChar(80) // giá vật liệu chính xác (chuỗi thập phân) để tính lại khi có số đo
+  machineFee        Decimal? @db.Decimal(16, 2)
+  processFees       Json? // [{process, seconds, fee}]
+  adjustPct         Float? // % điều chỉnh theo bậc số lượng lúc báo
+  rollOption        Json? // phương án khổ cuộn đang dùng
+  rollOptions       Json? // mọi phương án khổ lúc báo
+  sentUnitPrice     Int? // đơn giá đã gửi khách (ghi lúc chuyển "Đã gửi khách")
+  measuredUnitPrice Int? // đơn giá tính lại theo số đo
+  diffPct           Float? // (giá sau đo - giá đã gửi) / giá đã gửi x 100
+  manualUnitPrice   Int? // giá sale tính tay theo cách cũ, để so khi chạy song song
 
   quote Quote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
 
@@ -1070,7 +1178,34 @@ model QuoteLine {
   @@map("quote_lines")
 }
 
-// Giá vốn và thông số lúc tính. CHỈ ADMIN: không được tải lên trình duyệt của sale.
+// Yêu cầu đo thời gian máy cho một báo giá (D135, mục 5.3): thợ mở file logo khách gửi, chỉnh đúng kích thước, nhân 10 cái,
+// nạp vào phần mềm máy rồi nhập tổng giây và số cái cho từng công đoạn. Hạn xử lý tính trong giờ làm.
+model MeasureRequest {
+  id            String               @id @default(cuid())
+  quoteId       String
+  logoId        String
+  logoWidthMm   Float
+  logoHeightMm  Float
+  quantity      Int // mốc số lượng lớn nhất của báo giá, để thợ biết quy mô đơn
+  processes     String               @db.VarChar(40) // "ENGRAVE,CUT"
+  reason        String?              @db.VarChar(300)
+  auto          Boolean              @default(false) // hệ thống tự tạo (hình to, rất phức tạp, chờ đo) hay sale bấm
+  status        MeasureRequestStatus @default(OPEN)
+  requestedById String
+  handledById   String?
+  dueAt         DateTime
+  createdAt     DateTime             @default(now())
+  doneAt        DateTime?
+  note          String?              @db.Text
+
+  quote Quote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+
+  @@index([status, dueAt])
+  @@index([quoteId])
+  @@map("quote_measure_requests")
+}
+
+// Thông số lúc tính và chi tiết từng mốc. CHỈ ADMIN: không được tải lên trình duyệt của sale.
 model QuoteCostSnapshot {
   quoteId        String @id
   paramsSnapshot Json
@@ -1081,7 +1216,10 @@ model QuoteCostSnapshot {
   @@map("quote_cost_snapshots")
 }
 
-// Thời gian máy thực tế của các đơn đã làm, để hiệu chỉnh tốc độ cắt/khắc. CHỈ ADMIN.
+// Thời gian máy thực tế. Từ D135 mỗi dòng là MỘT lần đo của MỘT công đoạn (đo nhanh, file thiết kế hoặc sản xuất):
+// giây/cái thật dùng làm giá chốt cho báo giá, làm lịch sử cho lần khách đặt lại, và để hiệu chỉnh bảng mức phức tạp.
+// Các cột totalCutMm, engraveAreaMm2, sheets, actualMinutes giữ từ cách ghi cũ (theo đơn) và vẫn được điền để sau này
+// ước lượng giây/cái từ chu vi và diện tích logo.
 model MachineTimeLog {
   id             String   @id @default(cuid())
   quoteId        String?
@@ -1094,7 +1232,22 @@ model MachineTimeLog {
   createdById    String
   createdAt      DateTime @default(now())
 
+  // D135 (mục 5.5). Trống ở các dòng ghi theo cách cũ.
+  logoId            String?
+  process           String? @db.VarChar(20) // CUT | ENGRAVE
+  logoWidthMm       Float?
+  logoHeightMm      Float?
+  sizeClass         String? @db.VarChar(20)
+  complexity        String? @db.VarChar(20) // mức sale đã chọn lúc báo
+  quotedSecPerPiece Float? // giây/cái đã dùng lúc báo
+  totalSeconds      Float?
+  pieces            Int?
+  secPerPiece       Float? // giây/cái thật = totalSeconds / pieces
+  source            String? @db.VarChar(20) // QUICK | DESIGN_FILE | PRODUCTION
+  measureRequestId  String?
+
   @@index([technique, createdAt])
+  @@index([logoId, process])
   @@map("machine_time_logs")
 }
 

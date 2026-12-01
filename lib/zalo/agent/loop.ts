@@ -19,8 +19,10 @@ import {
   type ThreadMsg,
 } from "./protocol";
 import type { IssueKind } from "./issue-kinds";
+import { CREATE_TOOLS } from "../access";
+import { lastQuoteSummary, PRICE_ONLY_BLOCK, priceOnlyQuestion, quoteAlive, saveIntent } from "./quote-text";
 import { logIssue } from "./issues";
-import { executePlan, runTool, TOOL_NAMES, TOOL_SPECS, type ToolCtx } from "./tools";
+import { promptNotesFor, runTool, TOOL_NAMES, toolSpecsFor, type ToolCtx } from "./tools";
 
 /**
  * Một lượt của trợ lý Zalo (docs/DECISIONS.md D129): nhận một tin của người ra lệnh, cho AI chọn công cụ từng bước cho tới
@@ -77,7 +79,7 @@ export async function runAssistantTurn(input: {
   /** tin của người ra lệnh (đã bỏ @tag) */
   text: string;
   /** bối cảnh để dựng lời dặn; việc đang chờ và bảng mã tham chiếu được điền ở đây theo trạng thái hiện tại của mạch */
-  facts: Omit<PromptFacts, "pending" | "knownRefs">;
+  facts: Omit<PromptFacts, "pending" | "knownRefs" | "lastQuote" | "notes">;
   /** báo "đang soạn tin" trước mỗi lần hỏi AI (không bắt buộc) */
   typing?: () => Promise<void>;
 }): Promise<TurnUsage> {
@@ -110,19 +112,31 @@ export async function runAssistantTurn(input: {
   if (thread.pending) {
     const answer = confirmIntent(input.text);
     if (answer) {
-      const pending = thread.pending;
-      thread.pending = null;
       const tool = answer === "yes" ? "xac_nhan" : "huy";
       turn.push({ r: "a", c: commandJson(tool) });
-      return finish(answer === "yes" ? await executePlan(ctx, pending.exec) : "Dạ, em bỏ việc đó rồi ạ.", { byTool: tool });
+      if (answer === "no") {
+        thread.pending = null;
+        return finish("Dạ, em bỏ việc đó rồi ạ.", { byTool: tool });
+      }
+      // Đồng ý: chạy qua runTool để vai trò của bot và quyền của người ra lệnh vẫn được kiểm (D138), như khi AI ra lệnh xac_nhan
+      const outcome = await runTool(ctx, "xac_nhan", {});
+      return finish("final" in outcome ? outcome.final : "error" in outcome ? outcome.error : "", { byTool: tool });
     }
+  }
+
+  // "lưu báo giá" ngay sau một bảng giá vừa tính: lưu thẳng (qua runTool để vẫn kiểm tra quyền), khỏi hỏi AI.
+  if (quoteAlive(thread.state.quote) && saveIntent(input.text)) {
+    turn.push({ r: "a", c: commandJson("luu_bao_gia") });
+    const outcome = await runTool(ctx, "luu_bao_gia", {});
+    return finish("final" in outcome ? outcome.final : "error" in outcome ? outcome.error : "Em chưa lưu được báo giá này.", { byTool: "luu_bao_gia" });
   }
 
   let formatRemindersLeft = 1;
   let nudgesLeft = 1;
   let lastCall = "";
   for (let step = 0; step < MAX_STEPS; step++) {
-    const system = buildSystemPrompt(TOOL_SPECS, { ...input.facts, pending: thread.pending?.summary ?? null, knownRefs: refLegend(thread.state) });
+    const lastQuote = quoteAlive(thread.state.quote) ? lastQuoteSummary(thread.state.quote) : null;
+    const system = buildSystemPrompt(toolSpecsFor(ctx), { ...input.facts, pending: thread.pending?.summary ?? null, knownRefs: refLegend(thread.state), lastQuote, notes: promptNotesFor(ctx) });
     let raw: string;
     try {
       await input.typing?.();
@@ -170,6 +184,14 @@ export async function runAssistantTurn(input: {
     if (call === lastCall) break; // AI gọi lại y hệt bước vừa rồi: dừng để khỏi lặp vô ích (và khỏi tốn token)
     lastCall = call;
     turn.push({ r: "a", c: call });
+
+    // Tin chỉ hỏi giá mà AI chọn lệnh tạo ảnh (D137): không chạy, báo lại để AI dùng tinh_gia. Lệnh tạo ảnh tốn lượt và tiền
+    // AI, lại có lệnh chạy ngay không hỏi xác nhận, nên không phó mặc việc này cho AI.
+    if (CREATE_TOOLS.has(action.tool) && priceOnlyQuestion(input.text)) {
+      await note("WRONG_TOOL", { tool: action.tool, detail: call });
+      turn.push({ r: "t", c: toolResultMessage(action.tool, { loi: PRICE_ONLY_BLOCK }) });
+      continue;
+    }
 
     const outcome = await runTool(ctx, action.tool, action.args);
     if ("final" in outcome) return finish(outcome.final, { byTool: action.tool });

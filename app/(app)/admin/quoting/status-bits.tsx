@@ -3,11 +3,12 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { MACHINE_STATE_LABEL, type MachineState } from "./status";
 
+// thông số máy không còn ảnh hưởng giá (D135): ô trống chỉ là thông tin, không tô đỏ
 const STATE_CLASS: Record<MachineState, string> = {
   ok: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
-  partial: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300",
-  missing: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300",
-  none: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300",
+  partial: "bg-muted text-muted-foreground",
+  missing: "bg-muted text-muted-foreground",
+  none: "bg-muted text-muted-foreground",
 };
 
 /** Nhãn tình trạng thông số máy của một công nghệ. */

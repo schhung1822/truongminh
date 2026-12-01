@@ -4,7 +4,7 @@ import { MaterialForm } from "@/components/materials/material-form";
 import { requireAdmin } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { loadOptions } from "@/lib/materials/options";
-import { decimalToNumber, stockToForm } from "@/lib/materials/stock";
+import { decimalToNumber, rollPriceText, stockToForm } from "@/lib/materials/stock";
 import { fileUrl } from "@/lib/storage";
 import { MaterialStockForm } from "./stock-form";
 
@@ -14,7 +14,7 @@ export default async function EditMaterialPage({ params }: { params: Promise<{ i
   await requireAdmin();
   const { id } = await params;
   const [m, options] = await Promise.all([
-    db.material.findUnique({ where: { id }, include: { styleTags: { select: { value: true } } } }),
+    db.material.findUnique({ where: { id }, include: { styleTags: { select: { value: true } }, rollWidths: { select: { widthMm: true, pricePerMeter: true } } } }),
     loadOptions(),
   ]);
   if (!m) notFound();
@@ -59,6 +59,7 @@ export default async function EditMaterialPage({ params }: { params: Promise<{ i
         stockSlot={
           <MaterialStockForm
             materialId={m.id}
+            roll={m.stockForm === "SHEET" ? null : { code: m.code, summary: rollPriceText(m.rollWidths.map((w) => ({ widthMm: w.widthMm, pricePerMeter: decimalToNumber(w.pricePerMeter) }))) }}
             initial={stockToForm({
               stockWidthMm: m.stockWidthMm,
               stockHeightMm: m.stockHeightMm,

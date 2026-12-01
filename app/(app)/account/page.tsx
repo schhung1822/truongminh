@@ -58,7 +58,7 @@ export default async function AccountPage() {
         <Card id="zalo" className="scroll-mt-20">
           <CardHeader>
             <CardTitle>Dùng hệ thống qua Zalo</CardTitle>
-            <CardDescription>Ghép tài khoản Zalo của bạn với tài khoản này để nhờ bot tra khách, xem lịch sử, tạo ảnh mẫu ngay trong Zalo. Việc bot làm được tính cho bạn, như khi bạn tự làm trên web.</CardDescription>
+            <CardDescription>Ghép tài khoản Zalo của bạn với tài khoản này để nhờ bot tra khách, xem lịch sử, tạo ảnh mẫu, tính giá ngay trong Zalo. Việc bot làm được tính cho bạn, như khi bạn tự làm trên web.</CardDescription>
           </CardHeader>
           <CardContent>
             <ZaloCard

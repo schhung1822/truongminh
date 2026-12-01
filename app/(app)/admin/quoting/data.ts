@@ -2,10 +2,11 @@ import "server-only";
 import { db } from "@/lib/db";
 import { loadOptions } from "@/lib/materials/options";
 import { optionLabel } from "@/lib/materials/option-types";
-import { getQuoteConfig, listMachineProfiles, materialStockOf, type MachineProfileRow } from "@/lib/quoting/store";
-import type { QuoteConfig } from "@/lib/quoting/types";
+import { parseProcesses } from "@/lib/quoting/config";
+import { getQuoteConfig, listMachineProfiles, loadPricingTables, materialStockOf, type MachineProfileRow } from "@/lib/quoting/store";
+import type { ComplexityTable, MinuteRates, Process, QuoteConfig, RollWidth, StockForm } from "@/lib/quoting/types";
 import type { MachineValues } from "./machine-form";
-import { machineMissing, machineState, materialMissing, type MachineState } from "./status";
+import { machineMissing, machineState, materialMissing, missingKind, type MachineState } from "./status";
 
 /**
  * Nạp dữ liệu cho các trang thiết lập báo giá. Chỉ gọi sau requireAdmin().
@@ -28,10 +29,16 @@ export type MaterialRow = {
   edgeMarginMm: number | null;
   gapMm: number | null;
   allowRotate: boolean;
-  /** mã thông số TẤM còn thiếu (xem MATERIAL_MISSING_SHORT) */
+  /** dạng vật liệu: tấm hoặc cuộn */
+  form: StockForm;
+  wastePct: number | null;
+  /** công đoạn admin đã đặt riêng; null = đang suy từ công nghệ */
+  processesSet: Process[] | null;
+  /** công đoạn đang áp dụng khi tính giá; null = chưa xác định được */
+  processes: Process[] | null;
+  rollWidths: RollWidth[];
+  /** mã thông số vật liệu còn thiếu (xem MATERIAL_MISSING_SHORT) */
   missing: string[];
-  /** tình trạng thông số máy của công nghệ chất liệu; null = chất liệu chưa có công nghệ */
-  machine: MachineState | null;
 };
 
 export type TechniqueInfo = {
@@ -51,6 +58,8 @@ export type TechniqueInfo = {
 
 export type QuotingData = {
   config: QuoteConfig;
+  rates: MinuteRates;
+  table: ComplexityTable;
   configVersion: number;
   /** chuỗi ISO, null nếu chưa từng lưu gì */
   updatedAt: string | null;
@@ -73,8 +82,9 @@ function valuesOf(p: MachineProfileRow | null): MachineValues {
 }
 
 export async function loadQuotingData(): Promise<QuotingData> {
-  const [state, profiles, options, mats] = await Promise.all([
+  const [state, tables, profiles, options, mats] = await Promise.all([
     getQuoteConfig(),
+    loadPricingTables(),
     listMachineProfiles(),
     loadOptions(),
     db.material.findMany({
@@ -95,6 +105,10 @@ export async function loadQuotingData(): Promise<QuotingData> {
         edgeMarginMm: true,
         gapMm: true,
         allowRotate: true,
+        stockForm: true,
+        wastePct: true,
+        processes: true,
+        rollWidths: { select: { widthMm: true, pricePerMeter: true } },
       },
     }),
   ]);
@@ -127,7 +141,6 @@ export async function loadQuotingData(): Promise<QuotingData> {
     };
   });
   techniques.sort((a, b) => Number(b.activeMaterials > 0) - Number(a.activeMaterials > 0) || Number(b.catalogActive) - Number(a.catalogActive) || a.label.localeCompare(b.label, "vi"));
-  const stateBy = new Map(techniques.map((t) => [t.value, t.state]));
 
   const rows: MaterialRow[] = active.map((m) => {
     const stock = materialStockOf(m);
@@ -144,12 +157,16 @@ export async function loadQuotingData(): Promise<QuotingData> {
       edgeMarginMm: stock.edgeMarginMm,
       gapMm: stock.gapMm,
       allowRotate: stock.allowRotate,
-      missing: materialMissing(stock, state.config).map((x) => x.code),
-      machine: m.technique ? (stateBy.get(m.technique) ?? "none") : null,
+      form: stock.form,
+      wastePct: stock.wastePct,
+      processesSet: parseProcesses(m.processes),
+      processes: stock.processes,
+      rollWidths: stock.rollWidths,
+      missing: [...new Set(materialMissing(stock, state.config).map((x) => missingKind(x.code)))],
     };
   });
 
-  return { config: state.config, configVersion: state.configVersion, updatedAt: state.updatedAt ? state.updatedAt.toISOString() : null, techniques, rows, truncated };
+  return { config: state.config, rates: tables.rates, table: tables.table, configVersion: state.configVersion, updatedAt: state.updatedAt ? state.updatedAt.toISOString() : null, techniques, rows, truncated };
 }
 
 /** Nhãn công nghệ theo giá trị (cho các trang cần hiện tên thay vì mã). */

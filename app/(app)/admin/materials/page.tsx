@@ -23,7 +23,7 @@ import { requireAdmin } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { loadOptions } from "@/lib/materials/options";
 import { optionLabel, PHOTO_ISSUES } from "@/lib/materials/option-types";
-import { decimalToNumber, describeStock } from "@/lib/materials/stock";
+import { decimalToNumber, describeRollStock, describeStock } from "@/lib/materials/stock";
 import { getQuotedMaterialIds, getUsedMaterialIds } from "@/lib/materials/usage";
 import { fileUrl } from "@/lib/storage";
 import { cn } from "@/lib/utils";
@@ -80,10 +80,16 @@ export default async function MaterialsPage({ searchParams }: { searchParams: Pr
   const classifyFilters = !!(base || tech || finish || pattern || colors || color || tag);
 
   // "Cần bổ sung" = thiếu ảnh tham chiếu; "Cần xem lại" = đánh dấu needsReview
-  // "Thiếu thông số tấm" = thiếu một trong rộng, cao, giá tấm, lề (khoảng cách trống thì dùng mặc định chung nên không tính)
+  // "Thiếu giá báo giá" (D135): vật liệu cuộn chưa có khổ nào hoặc có khổ chưa có giá 1 mét; vật liệu tấm thiếu rộng, cao hoặc giá tấm.
+  // Lề và khe trống thì dùng mặc định chung nên không tính.
   const todoWhere: Prisma.MaterialWhereInput = { referencePath: null };
   const reviewWhere: Prisma.MaterialWhereInput = { needsReview: true };
-  const stockWhere: Prisma.MaterialWhereInput = { OR: [{ stockWidthMm: null }, { stockHeightMm: null }, { stockPrice: null }, { edgeMarginMm: null }] };
+  const stockWhere: Prisma.MaterialWhereInput = {
+    OR: [
+      { stockForm: "SHEET", OR: [{ stockWidthMm: null }, { stockHeightMm: null }, { stockPrice: null }] },
+      { stockForm: { not: "SHEET" }, OR: [{ rollWidths: { none: {} } }, { rollWidths: { some: { pricePerMeter: null } } }] },
+    ],
+  };
   const and: Prisma.MaterialWhereInput[] = [];
   if (q) and.push({ OR: [{ code: { contains: q } }, { name: { contains: q } }, { printTech: { contains: q } }, { groupName: { contains: q } }] });
   if (status === "stock") and.push(stockWhere);
@@ -110,6 +116,7 @@ export default async function MaterialsPage({ searchParams }: { searchParams: Pr
       include: {
         sheetMaterials: { include: { sheet: { select: { name: true } } } },
         styleTags: { select: { value: true } },
+        rollWidths: { select: { widthMm: true, pricePerMeter: true } },
       },
     }),
     db.material.count({ where }),
@@ -152,7 +159,10 @@ export default async function MaterialsPage({ searchParams }: { searchParams: Pr
       .map((p) => PHOTO_ISSUES.find((x) => x.value === p)?.label ?? p),
     needsReview: m.needsReview,
     reviewNote: m.reviewNote ?? "",
-    stock: describeStock({ stockWidthMm: m.stockWidthMm, stockHeightMm: m.stockHeightMm, stockPrice: decimalToNumber(m.stockPrice), edgeMarginMm: m.edgeMarginMm }),
+    stock:
+      m.stockForm === "SHEET"
+        ? describeStock({ stockWidthMm: m.stockWidthMm, stockHeightMm: m.stockHeightMm, stockPrice: decimalToNumber(m.stockPrice), edgeMarginMm: m.edgeMarginMm })
+        : describeRollStock(m.rollWidths.map((w) => ({ widthMm: w.widthMm, pricePerMeter: decimalToNumber(w.pricePerMeter) }))),
   }));
 
   const pages = Math.max(1, Math.ceil(filteredTotal / PAGE_SIZE));
@@ -162,7 +172,7 @@ export default async function MaterialsPage({ searchParams }: { searchParams: Pr
     { key: "inactive", label: "Đã tắt", value: total - active, icon: <CirclePauseIcon />, tone: "text-zinc-500" },
     { key: "review", label: "Cần xem lại", value: review, icon: <EyeIcon />, tone: "text-amber-600" },
     { key: "todo", label: "Thiếu ảnh", value: todo, icon: <TriangleAlertIcon />, tone: "text-rose-600" },
-    { key: "stock", label: "Thiếu thông số tấm", value: stockMissing, icon: <RulerIcon />, tone: "text-orange-600" },
+    { key: "stock", label: "Thiếu giá báo giá", value: stockMissing, icon: <RulerIcon />, tone: "text-orange-600" },
   ];
 
   return (

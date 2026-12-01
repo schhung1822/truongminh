@@ -228,7 +228,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{q.materialLabel}</span>
                       <span className="block text-xs text-muted-foreground">
-                        Logo {fmtCm(q.logoWidthMm)} cm · {q.perSheet} logo/tấm
+                        Logo {fmtCm(q.logoWidthMm)} cm · {q.form === "ROLL" ? "cuộn" : `${q.perSheet} logo/tấm`}
                         {q.firstUnitPrice !== null ? ` · ${fmtVnd(q.firstUnitPrice)}/cái ở mốc đầu` : ""}
                       </span>
                     </span>

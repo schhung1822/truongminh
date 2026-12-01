@@ -108,6 +108,8 @@ export type PlanPromptInput = {
   media: MediaChoice[];
   /** khối kiến thức CÔNG KHAI đã chọn cho vai CARE_PLANNER (getKnowledgeForAI) */
   knowledge: string;
+  /** yêu cầu riêng của nhân viên cho đợt này (chủ đề, giọng văn, điều cần nhấn), ví dụ khi ra lệnh qua Zalo; trống = không có */
+  brief?: string | null;
 };
 
 export const PLAN_MARKER = "[[KICH_BAN_CHAM_SOC]]";
@@ -150,10 +152,79 @@ export function buildPlanPrompt(i: PlanPromptInput): { system: string; user: str
       ? "Tư liệu có thể đính kèm:\n" + i.media.map((m) => `- ${m.code} (${m.kind === "VIDEO" ? "video" : "ảnh"}): ${m.label}`).join("\n")
       : "Tư liệu có thể đính kèm: không có, chỉ dùng TEXT.",
   );
+  if (i.brief?.trim()) user.push(`YÊU CẦU RIÊNG CỦA NHÂN VIÊN CHO ĐỢT NÀY (làm theo, nhưng vẫn giữ mọi nguyên tắc ở trên, không bịa giá hay khuyến mãi):\n${i.brief.trim().slice(0, 1000)}`);
   if (i.recentPosts.length) user.push("Đã đăng gần đây (đừng lặp):\n" + i.recentPosts.map((p) => `- ${p.replace(/\s+/g, " ").slice(0, 140)}`).join("\n"));
   if (i.recentGroupMessages.length) user.push("Tin nhắn gần đây trong nhóm (để hiểu mối quan tâm):\n" + i.recentGroupMessages.map((p) => `- ${p.replace(/\s+/g, " ").slice(0, 140)}`).join("\n"));
 
   return { system: sys.join("\n"), user: user.join("\n\n") };
+}
+
+/* ---------- Viết hoặc viết lại MỘT bài theo yêu cầu (trợ lý Zalo, D138) ---------- */
+
+export const POST_MARKER = "[[BAI_CHAM_SOC]]";
+
+export type PostPromptInput = {
+  workshopName: string;
+  groupName: string;
+  insight: string;
+  /** khối kiến thức CÔNG KHAI (vai CARE_PLANNER) */
+  knowledge: string;
+  /** điều nhân viên muốn: ý tưởng của bài mới, hoặc cách sửa bài đang có */
+  instruction: string;
+  /** bài đang có cần viết lại; trống = viết bài mới */
+  current?: string | null;
+};
+
+export function buildPostPrompt(i: PostPromptInput): { system: string; user: string } {
+  const system = [
+    `${POST_MARKER} Bạn là chuyên viên chăm sóc khách hàng của ${i.workshopName}. Nhiệm vụ: ${i.current ? "VIẾT LẠI một bài" : "VIẾT một bài"} đăng vào nhóm Zalo khách hàng theo yêu cầu của nhân viên.`,
+    "",
+    "NGUYÊN TẮC:",
+    "- Viết tự nhiên như người thật, thân thiện, tối đa khoảng 600 ký tự, có thể dùng vài emoji, KHÔNG dùng Markdown.",
+    "- Không bịa giá, khuyến mãi, cam kết hay số liệu. Con số nào nhân viên nêu trong yêu cầu thì giữ đúng nguyên văn.",
+    i.current ? "- Giữ ý chính của bài đang có, chỉ đổi theo yêu cầu." : "- Một bài một ý chính; cuối bài có thể mời khách nhắn xưởng để được tư vấn.",
+    '- Chỉ trả về MỘT khối JSON đúng dạng {"text": "nội dung bài"}, không giải thích thêm.',
+    "",
+    i.knowledge.trim() || "KIẾN THỨC CỦA XƯỞNG: chưa có dữ liệu. Chỉ viết những ý chung.",
+  ].join("\n");
+  const user = [
+    `Nhóm: ${i.groupName}`,
+    `Insight về nhóm: ${i.insight.trim() || "(chưa có mô tả)"}`,
+    ...(i.current ? [`BÀI ĐANG CÓ:\n${i.current.trim().slice(0, 3000)}`] : []),
+    `YÊU CẦU CỦA NHÂN VIÊN:\n${i.instruction.trim().slice(0, 1000)}`,
+  ].join("\n\n");
+  return { system, user };
+}
+
+/**
+ * Lấy nội dung bài trong câu trả lời của AI. Model của kie.ai hay bọc thẻ (<escape>, <text ...>) hoặc viết kiểu
+ * {JSON.stringify({text: "..."})} với tên khóa không nháy (D121): thử JSON chuẩn, rồi vớt trường text, cuối cùng coi cả câu
+ * là bài (model quên JSON). Rỗng thì trả null.
+ */
+export function readPostText(raw: string): string | null {
+  let t = raw.replace(/<\/?(?:escape|text|response|answer|output|json)\b[^>]*>/gi, "").trim();
+  const wrapped = /JSON\.stringify\(([\s\S]*)\)/.exec(t);
+  if (wrapped) t = wrapped[1].replace(/,\s*null\s*,\s*\d+\s*$/, "").trim();
+  t = t.replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
+  const clean = (s: string) => s.replace(/\r\n/g, "\n").trim().slice(0, 2000) || null;
+  if (t.startsWith("{")) {
+    try {
+      const o = JSON.parse(t) as { text?: unknown };
+      if (typeof o.text === "string") return clean(o.text);
+    } catch {
+      /* thử vớt bên dưới */
+    }
+    const m = /["']?text["']?\s*:\s*"((?:[^"\\]|\\[\s\S])*)"/.exec(t);
+    if (m) {
+      try {
+        return clean(JSON.parse(`"${m[1]}"`) as string);
+      } catch {
+        return clean(m[1].replace(/\\n/g, "\n").replace(/\\"/g, '"'));
+      }
+    }
+    return null;
+  }
+  return clean(t.replace(/^"([\s\S]*)"$/, "$1"));
 }
 
 /* ---------- Đọc kết quả AI ---------- */
@@ -175,14 +246,29 @@ export type PlannedPost = {
   reason: string | null;
 };
 
-/** Lấy khối JSON trong câu trả lời (có thể nằm trong ```json ... ``` hoặc kèm chữ thừa). */
+/**
+ * Lấy khối JSON trong câu trả lời (có thể nằm trong ```json ... ``` hoặc kèm chữ thừa). Chịu được hai kiểu model của kie.ai
+ * hay viết (D121): bọc thẻ <escape>/<text ...>, và {JSON.stringify({posts:[...]}, null, 2)} với tên khóa không có nháy.
+ */
 export function extractJson(raw: string): unknown {
   const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(raw);
-  const body = fenced ? fenced[1] : raw;
+  let body = (fenced ? fenced[1] : raw).replace(/<\/?(?:escape|text|response|answer|output|json)\b[^>]*>/gi, "");
+  const wrapped = /JSON\.stringify\(([\s\S]*)\)/.exec(body);
+  if (wrapped) body = wrapped[1].replace(/,\s*null\s*,\s*\d+\s*$/, "");
   const start = body.indexOf("{");
   const end = body.lastIndexOf("}");
   if (start < 0 || end <= start) throw new Error("AI không trả về dữ liệu kịch bản.");
-  return JSON.parse(body.slice(start, end + 1));
+  const json = body.slice(start, end + 1);
+  try {
+    return JSON.parse(json);
+  } catch (first) {
+    // tên khóa không nháy: thêm nháy cho các khóa đã biết của kịch bản rồi đọc lại (không đụng tới chữ trong nội dung bài)
+    try {
+      return JSON.parse(json.replace(/([{,]\s*)(posts|date|time|kind|text|media|reason)(\s*:)/g, '$1"$2"$3'));
+    } catch {
+      throw first;
+    }
+  }
 }
 
 /**

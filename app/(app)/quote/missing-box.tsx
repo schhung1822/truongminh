@@ -2,12 +2,12 @@ import { TriangleAlertIcon } from "lucide-react";
 import type { MissingParam, MissingScope } from "@/lib/quoting/types";
 
 const SCOPE_LABEL: Record<MissingScope, string> = {
-  material: "Chất liệu và tấm",
-  machine: "Máy",
+  material: "Vật liệu",
+  rate: "Đơn giá phút",
   config: "Cấu hình giá",
   logo: "Logo",
 };
-const SCOPE_ORDER: MissingScope[] = ["material", "machine", "config", "logo"];
+const SCOPE_ORDER: MissingScope[] = ["material", "rate", "config", "logo"];
 
 /** Danh sách từng mục còn thiếu (nhãn + nơi bổ sung), gom theo nhóm. KHÔNG hiện bất kỳ con số giá nào. */
 export function MissingList({ missing }: { missing: MissingParam[] }) {

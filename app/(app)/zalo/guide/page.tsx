@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireUser } from "@/lib/auth/dal";
 import { BOT_ACCESS_DESC, BOT_ACCESS_LABELS, BOT_ACCESS_LEVELS } from "@/lib/zalo/access";
+import { BOT_ROLE_DESC, BOT_ROLE_LABEL, BOT_ROLES } from "@/lib/zalo/bot-roles";
 import { CAPTION_PLACEHOLDERS } from "@/lib/zalo/caption";
 import { COMMAND_INFO, TOGGLEABLE_COMMANDS } from "@/lib/zalo/commands";
 import { ZALO_BASIC_LIMITS } from "@/lib/zalo/limits";
@@ -197,6 +198,19 @@ export default async function ZaloGuidePage() {
           ))}
         </ul>
         <p>Ngoài mức này, bot làm việc đúng như chính bạn thao tác trên web: sale chỉ thêm logo cho khách mình phụ trách, mỗi ảnh tạo qua bot tính vào hạn mức ngày của bạn. Tài khoản web bị khóa thì bot cũng thôi nhận lệnh.</p>
+        <h3>Vai trò của bot</h3>
+        <p>
+          Bot là người đứng giữa: bạn ra lệnh trong Zalo, bot thao tác trên hệ thống rồi trả kết quả về đúng cuộc chat. Như một người dùng, mỗi bot có một vai trò, quản trị viên đặt ở{" "}
+          <AdminLink admin={admin} href="/admin/connections/zalo">Hệ thống &gt; Kết nối &gt; Zalo</AdminLink>:
+        </p>
+        <ul>
+          {BOT_ROLES.map((r) => (
+            <li key={r}>
+              <b>{BOT_ROLE_LABEL[r]}</b>: {BOT_ROLE_DESC[r]}
+            </li>
+          ))}
+        </ul>
+        <p>Một việc chỉ chạy khi cả ba cùng cho phép: vai trò của bot, quyền dùng bot của bạn, và quyền của tài khoản web của bạn. Nhờ bot một việc ngoài vai trò của nó thì bot nói rõ và bạn chuyển sang bot khác.</p>
         <h3>Các lệnh</h3>
         <ul>
           {TOGGLEABLE_COMMANDS.map((c) => (
@@ -210,7 +224,7 @@ export default async function ZaloGuidePage() {
       </Section>
 
       <Section id="tro-ly" title="Tag bot ra lệnh trong nhóm" desc={admin ? "Bật ở Cài đặt Zalo > Trợ lý AI > Trợ lý nhận lệnh; quyền của từng người ở Nhân viên và quyền." : "Bạn cần ghép nối Zalo với tài khoản web của mình trước khi dùng (mục phía trên)."}>
-        <p>Sale đã ghép nối Zalo với tài khoản web của mình tag bot trong nhóm khách (hoặc nhắn riêng cho bot) rồi nói việc cần làm bằng lời thường, không cần nhớ cú pháp. Bot tự tra khách, xem lịch sử, tạo ảnh, hỏi lại khi thiếu thông tin, rồi gửi kết quả về đúng cuộc chat đó. Khách trong nhóm tag bot không ra lệnh được.</p>
+        <p>Sale đã ghép nối Zalo với tài khoản web của mình tag bot trong nhóm khách (hoặc nhắn riêng cho bot) rồi nói việc cần làm bằng lời thường, không cần nhớ cú pháp. Bot tự tra khách, xem lịch sử, tạo ảnh, tính giá, hỏi lại khi thiếu thông tin, rồi gửi kết quả về đúng cuộc chat đó. Khách trong nhóm tag bot không ra lệnh được.</p>
         <h3>Tạo ảnh cho một khách theo mẫu khách từng ưng</h3>
         <Steps>
           <li>Nhắn, ví dụ: <Code>@Bot tạo ảnh cho khách Lascote theo mẫu khách từng ưng</Code> (gõ tên khách hoặc tên thương hiệu, không cần dấu).</li>
@@ -230,12 +244,33 @@ export default async function ZaloGuidePage() {
           <li>Theo mã chất liệu, không cần catalog trước: <Code>@Bot làm bảng tên cho Lascote bằng ZY-12 và SU-BAC</Code>.</li>
           <li>Mỗi lần tối đa 10 chất liệu. Lần nào tốn từ 12 lượt trở lên bot hỏi xác nhận trước.</li>
         </ul>
+        <h3>Tính giá và lưu báo giá</h3>
+        <ul>
+          <li>Sau khi bot gửi catalog, hỏi theo số in trên ảnh: <Code>@Bot tính giá hình 1 số 3, chiều cao logo 3 cm, chiều rộng 5 cm</Code> hoặc <Code>@Bot báo giá ảnh 2 số 3, logo rộng 5 cm, 1000 cái</Code>.</li>
+          <li>Sau khi bot thiết kế xong, không cần nhắc lại chất liệu: <Code>@Bot tính giá mẫu vừa thiết kế, logo rộng 5 cm</Code>. Bot lấy đúng các chất liệu của lần thiết kế gần nhất trong cuộc chat (trong vòng 24 giờ).</li>
+          <li>Theo mã chất liệu, không cần catalog trước: <Code>@Bot tính giá logo Lascote bằng ZY-12, rộng 4,5 cm</Code>. Mỗi lần tối đa 3 chất liệu.</li>
+          <li>Kích thước logo: nói bề ngang hoặc chiều cao, một trong hai là đủ (bot tính chiều còn lại theo tỉ lệ logo), hoặc nói cả hai. Chưa nói kích thước thì bot hỏi lại. Không nói số lượng thì bot tính theo các mốc chuẩn của xưởng. Không nói mức phức tạp thì bot lấy mức Vừa; muốn mức khác thì nói thêm, ví dụ <Code>logo phức tạp</Code>.</li>
+          <li>Bot dùng đúng bộ tính giá của mục Báo giá sản xuất (giá vật liệu theo khổ cuộn cộng phí thời gian máy), không tự ước lượng. Chất liệu chưa nhập giá thì bot báo chưa tính được.</li>
+          <li>Trong nhóm, bot chỉ gửi số lượng, đơn giá, thành tiền và câu giữ giá của giá tạm tính (như nút Sao chép bảng giá gửi khách). Nhắn riêng cho bot thì có thêm khổ cuộn, tiền vật liệu, phí từng công đoạn và lý do nếu chưa tính được.</li>
+          <li>Tính xong nhắn <Code>lưu báo giá</Code>: bot lưu thành báo giá nháp dưới tên bạn; mẫu cần đo thời gian máy được đưa luôn vào Hàng chờ đo. Sale chỉ lưu được cho khách mình phụ trách. Tính giá và lưu báo giá không tốn lượt tạo ảnh.</li>
+        </ul>
         <h3>Hỏi và xem lại</h3>
         <ul>
           <li><Code>@Bot khách Lascote từng làm gì?</Code>: bot tóm tắt các phiên gần đây, chất liệu từng ưng, mẫu Pinterest đã thích (không nêu giá).</li>
           <li><Code>@Bot gửi lại mẫu thiết kế lần trước của Lascote</Code>: bot gửi lại ảnh cũ, không tạo mới, không tốn lượt. <Code>gửi mẫu Pinterest khách thích</Code> cũng được.</li>
           <li><Code>@Bot xong chưa?</Code> (tiến độ), <Code>@Bot còn bao nhiêu lượt?</Code> (hạn mức hôm nay của bạn).</li>
           <li><Code>@Bot mẫu dày 0.3 mm khắc được không?</Code>: bot trả lời dựa trên kho kiến thức (phần công khai và nội bộ) và danh sách chất liệu. Không có trong tài liệu thì bot nói thẳng là chưa có và ghi câu hỏi lại cho quản trị viên.</li>
+        </ul>
+        <h3>Kịch bản chăm sóc nhóm</h3>
+        <p>Nhắn <b>riêng</b> cho bot (không nhắn trong nhóm khách, để khách không thấy bản nháp). Bài lên qua Zalo và bài lên trên web là một: sửa ở đâu cũng thấy ở kia.</p>
+        <ul>
+          <li>Lên kịch bản: <Code>lên kịch bản nhóm Cà phê Gió 2 ngày, chủ đề Giáng sinh, giọng vui vẻ</Code>. Bot nhờ AI soạn rồi gửi lại danh sách bài, mỗi bài có một mã (B1, B2...), ngày giờ đăng và đoạn đầu nội dung. Mỗi lần tối đa 3 ngày.</li>
+          <li>Sửa bằng lời: <Code>sửa B2 ngắn gọn hơn, thêm lời mời nhắn xưởng</Code> (AI viết lại), hoặc đọc nguyên văn mới: <Code>sửa B2 thành: Chúc cả nhà Giáng sinh an lành!</Code>.</li>
+          <li>Dời lịch: <Code>đổi B3 sang 8 giờ tối</Code>, <Code>dời B3 sang thứ 6</Code>.</li>
+          <li>Thêm bài: <Code>thêm bài thông báo nghỉ Tết dương lịch, đăng 9h sáng 31/12 ở nhóm Gió</Code>. Bỏ bài: <Code>bỏ B4 với B5</Code>.</li>
+          <li>Đăng ngay: <Code>đăng B1 ngay</Code>. Bot nhắc lại nội dung và tên nhóm, bạn nhắn <Code>ok</Code> thì bot mới đăng. Bài đã đăng thì không sửa được nữa.</li>
+          <li>Xem lại: <Code>xem kịch bản nhóm Gió</Code>, hoặc <Code>các nhóm có kịch bản thế nào rồi</Code>.</li>
+          <li>Bài có tự đăng đúng giờ hay không tùy công tắc tự động ở Cài đặt Zalo &gt; Chăm sóc nhóm; bot nói rõ điều này ở cuối mỗi danh sách. Ảnh và video đính kèm vẫn chọn trên web.</li>
         </ul>
         <h3>Lưu ý</h3>
         <ul>

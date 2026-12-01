@@ -1,37 +1,76 @@
-import { markupFor } from "@/lib/quoting/config";
 import { quoteSettingsSchema, type QuoteSettingsInput } from "@/lib/quoting/schemas";
-import { LAST_SHEET_POLICIES, type LastSheetPolicy, type MarginTier, type QuoteConfig } from "@/lib/quoting/types";
-import { groupDigits, numToText } from "./format";
-import { parseGrouped, parsePlain } from "./parse";
+import { LAST_SHEET_POLICIES, type AdjustTier, type LastSheetPolicy, type QuoteConfig } from "@/lib/quoting/types";
+import { groupDigits, mmToCm, numToText } from "./format";
+import { parseCmToMm, parseGrouped, parsePlain, type Parsed } from "./parse";
 
 /**
- * Form Cấu hình giá: đổi ô nhập (chữ) sang dữ liệu đúng quoteSettingsSchema, và kiểm tra bảng bậc lãi TỪNG DÒNG để báo lỗi đúng dòng. Thuần, có test.
- * Lần đầu mọi ô trống: không có giá trị mặc định nào.
+ * Form Cấu hình giá: đổi ô nhập (chữ) sang dữ liệu đúng quoteSettingsSchema, và kiểm tra bảng % điều chỉnh TỪNG DÒNG để báo
+ * lỗi đúng dòng. Thuần, có test. Các mục có mặc định của xưởng (lề, khe, ngưỡng logo, dung sai, hạn đo, vùng máy, giờ làm,
+ * khổ cuộn phổ biến) hiện sẵn giá trị đang dùng; xóa trống rồi lưu thì quay về mặc định. Bước làm tròn, mốc số lượng, chính
+ * sách tấm cuối không có mặc định. Kích thước nhập bằng cm (lưu mm), riêng lề và khe nhập bằng mm.
  */
 
-export type TierRaw = { fromQty: string; toQty: string; markupPct: string };
+export type TierRaw = { fromQty: string; toQty: string; pct: string };
 
 export type SettingsRaw = {
   defaultGapMm: string;
+  defaultEdgeMarginMm: string;
   lastSheetPolicy: "" | LastSheetPolicy;
   roundTo: string;
   /** "50, 100, 200, 500, 1000" */
   quantities: string;
-  engrave: { IT: string; VUA: string; NHIEU: string };
+  /** các khổ cuộn phổ biến, cm: "45, 67" */
+  commonWidthsCm: string;
+  sizeClassMaxCm: string;
+  priceTolerancePct: string;
+  measureDeadlineMinutes: string;
+  machineWorkWidthCm: string;
+  machineWorkHeightCm: string;
+  /** "8:00" */
+  workStart: string;
+  workEnd: string;
+  /** 0 = Chủ nhật ... 6 = thứ Bảy */
+  workDays: number[];
   tiers: TierRaw[];
 };
 
 export const MAX_TIERS = 20;
 export const MAX_QUANTITIES = 12;
+export const MAX_COMMON_WIDTHS = 12;
+
+export const minuteToClock = (m: number): string => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
+
+/** "8:00", "17h30", "8" → phút từ 0:00. Trống = null; sai = "invalid". */
+export function clockToMinute(text: string): Parsed {
+  const s = text.trim().toLowerCase();
+  if (s === "") return null;
+  const m = /^(\d{1,2})(?:[:h.](\d{1,2}))?$/.exec(s);
+  if (!m) return "invalid";
+  const h = Number(m[1]);
+  const min = m[2] === undefined ? 0 : Number(m[2]);
+  if (h > 24 || min > 59 || (h === 24 && min > 0)) return "invalid";
+  return h * 60 + min;
+}
+
+const cmText = (mm: number): string => numToText(mmToCm(mm));
 
 export function configToRaw(c: QuoteConfig): SettingsRaw {
   return {
     defaultGapMm: numToText(c.defaultGapMm),
+    defaultEdgeMarginMm: numToText(c.defaultEdgeMarginMm),
     lastSheetPolicy: c.lastSheetPolicy ?? "",
     roundTo: numToText(c.roundTo),
     quantities: c.quantities.map((q) => String(q)).join(", "),
-    engrave: { IT: numToText(c.engravePct.IT ?? null), VUA: numToText(c.engravePct.VUA ?? null), NHIEU: numToText(c.engravePct.NHIEU ?? null) },
-    tiers: c.marginTiers.map((t) => ({ fromQty: String(t.fromQty), toQty: t.toQty === null ? "" : String(t.toQty), markupPct: numToText(t.markupPct) })),
+    commonWidthsCm: c.commonRollWidthsMm.map(cmText).join("; "),
+    sizeClassMaxCm: cmText(c.sizeClassMaxMm),
+    priceTolerancePct: numToText(c.priceTolerancePct),
+    measureDeadlineMinutes: numToText(c.measureDeadlineMinutes),
+    machineWorkWidthCm: cmText(c.machineWorkWidthMm),
+    machineWorkHeightCm: cmText(c.machineWorkHeightMm),
+    workStart: minuteToClock(c.workStartMinute),
+    workEnd: minuteToClock(c.workEndMinute),
+    workDays: [...c.workDays],
+    tiers: c.adjustTiers.map((t) => ({ fromQty: String(t.fromQty), toQty: t.toQty === null ? "" : String(t.toQty), pct: numToText(t.pct) })),
   };
 }
 
@@ -47,26 +86,45 @@ export function parseQuantityList(text: string): { ok: true; values: number[] } 
   return { ok: true, values };
 }
 
-/* ---------- Bảng bậc lãi ---------- */
+/**
+ * Các khổ cuộn phổ biến gõ bằng cm: "45; 67" hoặc "45 67 100". Ngăn cách bằng chấm phẩy hoặc dấu cách; dấu phẩy là phần lẻ
+ * ("45,5" là 45,5 cm), nên "45, 67" (phẩy rồi cách) vẫn đọc được là hai khổ. Trả về mm.
+ */
+export function parseWidthList(text: string): { ok: true; valuesMm: number[] } | { error: string } {
+  const tokens = text
+    .split(/[;\s]+/)
+    .map((t) => t.replace(/,$/, ""))
+    .filter((t) => t !== "");
+  const valuesMm: number[] = [];
+  for (const tok of tokens) {
+    const mm = parseCmToMm(tok);
+    if (typeof mm !== "number" || mm <= 0 || mm > 100_000) return { error: `Khổ "${tok}" không hợp lệ: nhập số cm lớn hơn 0, ví dụ 45; 67.` };
+    if (!valuesMm.includes(mm)) valuesMm.push(mm);
+  }
+  if (valuesMm.length > MAX_COMMON_WIDTHS) return { error: `Tối đa ${MAX_COMMON_WIDTHS} khổ phổ biến.` };
+  return { ok: true, valuesMm };
+}
 
-const isBlankTier = (t: TierRaw) => t.fromQty.trim() === "" && t.toQty.trim() === "" && t.markupPct.trim() === "";
+/* ---------- Bảng % điều chỉnh theo bậc số lượng ---------- */
+
+const isBlankTier = (t: TierRaw) => t.fromQty.trim() === "" && t.toQty.trim() === "" && t.pct.trim() === "";
 
 export type TierCheck = {
   /** lỗi theo từng dòng của form (cùng thứ tự); null = dòng ổn hoặc dòng trống bị bỏ qua */
   rowErrors: (string | null)[];
   /** các bậc đã đọc được, theo thứ tự dòng (bỏ dòng trống); rỗng nếu có lỗi */
-  tiers: MarginTier[];
+  tiers: AdjustTier[];
   ok: boolean;
 };
 
 /**
- * Đọc và kiểm tra bảng bậc lãi, báo lỗi ĐÚNG DÒNG: thiếu ô, số sai, "đến" nhỏ hơn "từ", chồng bậc, hở bậc, bậc không phải cuối mà bỏ trống "đến".
- * Kết quả cuối cùng vẫn được quoteSettingsSchema kiểm lại ở máy chủ.
+ * Đọc và kiểm tra bảng % điều chỉnh, báo lỗi ĐÚNG DÒNG: thiếu ô, số sai, "đến" nhỏ hơn "từ", chồng bậc, bậc không phải cuối mà
+ * bỏ trống "đến". Được phép để hở giữa các bậc (số lượng ở khoảng hở không điều chỉnh). % âm là giảm giá.
  */
 export function checkTierRows(rows: TierRaw[]): TierCheck {
   const rowErrors: (string | null)[] = rows.map(() => null);
-  type Parsed = { index: number; fromQty: number; toQty: number | null; markupPct: number };
-  const parsed: Parsed[] = [];
+  type Row = { index: number; fromQty: number; toQty: number | null; pct: number };
+  const parsed: Row[] = [];
 
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
@@ -93,23 +151,22 @@ export function checkTierRows(rows: TierRaw[]): TierCheck {
       }
       to = t;
     }
-    const pct = parsePlain(r.markupPct);
+    const pct = parsePlain(r.pct);
     if (pct === null) {
-      rowErrors[i] = "Chưa nhập lãi cộng thêm.";
+      rowErrors[i] = "Chưa nhập % điều chỉnh (nhập 0 nếu không điều chỉnh, số âm nếu giảm giá).";
       continue;
     }
     if (typeof pct !== "number") {
-      rowErrors[i] = "Lãi cộng thêm không phải số hợp lệ.";
+      rowErrors[i] = "% điều chỉnh không phải số hợp lệ.";
       continue;
     }
-    if (pct < 0 || pct > 1000) {
-      rowErrors[i] = "Lãi cộng thêm phải từ 0 đến 1000%.";
+    if (pct <= -100 || pct > 1000) {
+      rowErrors[i] = "% điều chỉnh phải lớn hơn -100 và không quá 1000.";
       continue;
     }
-    parsed.push({ index: i, fromQty: from, toQty: to, markupPct: pct });
+    parsed.push({ index: i, fromQty: from, toQty: to, pct });
   }
 
-  // chồng / hở / bỏ trống "đến" ở bậc không phải cuối (chỉ xét các dòng đã đọc được)
   const sorted = [...parsed].sort((a, b) => a.fromQty - b.fromQty);
   for (let k = 0; k < sorted.length - 1; k++) {
     const t = sorted[k];
@@ -118,23 +175,11 @@ export function checkTierRows(rows: TierRaw[]): TierCheck {
       rowErrors[t.index] ??= `Chỉ dòng cuối cùng mới được để trống "Đến SL". Dòng này bắt đầu từ ${groupDigits(t.fromQty)} nhưng phía sau còn bậc bắt đầu từ ${groupDigits(next.fromQty)}.`;
     } else if (next.fromQty <= t.toQty) {
       rowErrors[next.index] ??= `Chồng lên bậc ${groupDigits(t.fromQty)} đến ${groupDigits(t.toQty)}: bắt đầu từ ${groupDigits(next.fromQty)} nhưng bậc trước đã tới ${groupDigits(t.toQty)}.`;
-    } else if (next.fromQty > t.toQty + 1) {
-      rowErrors[next.index] ??= `Hở bậc: số lượng từ ${groupDigits(t.toQty + 1)} đến ${groupDigits(next.fromQty - 1)} chưa có lãi.`;
     }
   }
 
   const hasError = rowErrors.some((e) => e !== null);
-  return {
-    rowErrors,
-    ok: !hasError,
-    tiers: hasError ? [] : parsed.map((p) => ({ fromQty: p.fromQty, toQty: p.toQty, markupPct: p.markupPct })),
-  };
-}
-
-/** Mốc số lượng chưa có bậc lãi nào phủ tới (để nhắc ngay trên form). */
-export function uncoveredQuantities(quantities: number[], tiers: MarginTier[]): number[] {
-  if (tiers.length === 0) return [];
-  return quantities.filter((q) => markupFor(tiers, q) === null);
+  return { rowErrors, ok: !hasError, tiers: hasError ? [] : parsed.map((p) => ({ fromQty: p.fromQty, toQty: p.toQty, pct: p.pct })) };
 }
 
 /* ---------- Toàn form ---------- */
@@ -142,35 +187,59 @@ export function uncoveredQuantities(quantities: number[], tiers: MarginTier[]): 
 export type SettingsResult = { ok: true; input: QuoteSettingsInput } | { error: string; tierErrors?: (string | null)[] };
 
 export function settingsRawToInput(raw: SettingsRaw): SettingsResult {
-  const gap = parsePlain(raw.defaultGapMm);
-  if (gap === "invalid") return { error: "Khoảng cách mặc định (mm) không phải số hợp lệ." };
+  const values: Record<string, Parsed> = {};
+  for (const [key, label] of [
+    ["defaultGapMm", "Khe mặc định giữa hai logo (mm)"],
+    ["defaultEdgeMarginMm", "Lề mặc định (mm)"],
+    ["priceTolerancePct", "Dung sai giữ giá (%)"],
+    ["measureDeadlineMinutes", "Hạn đo (phút)"],
+  ] as const) {
+    const v = parsePlain(raw[key]);
+    if (v === "invalid") return { error: `${label} không phải số hợp lệ.` };
+    values[key] = v;
+  }
+  // kích thước gõ bằng cm, lưu mm
+  for (const [key, target, label] of [
+    ["sizeClassMaxCm", "sizeClassMaxMm", "Ngưỡng logo (cm)"],
+    ["machineWorkWidthCm", "machineWorkWidthMm", "Bề ngang vùng làm việc của máy (cm)"],
+    ["machineWorkHeightCm", "machineWorkHeightMm", "Chiều dài vùng làm việc của máy (cm)"],
+  ] as const) {
+    const v = parseCmToMm(raw[key]);
+    if (v === "invalid") return { error: `${label} không phải số hợp lệ.` };
+    values[target] = v;
+  }
   const round = parseGrouped(raw.roundTo);
   if (round === "invalid") return { error: "Làm tròn đơn giá (đồng) không phải số hợp lệ." };
   if (raw.lastSheetPolicy !== "" && !(LAST_SHEET_POLICIES as readonly string[]).includes(raw.lastSheetPolicy)) return { error: "Chính sách tấm cuối không hợp lệ." };
+  const start = clockToMinute(raw.workStart);
+  if (start === "invalid") return { error: 'Giờ bắt đầu làm không hợp lệ. Nhập kiểu "8:00".' };
+  const end = clockToMinute(raw.workEnd);
+  if (end === "invalid") return { error: 'Giờ kết thúc làm không hợp lệ. Nhập kiểu "17:30".' };
 
   const q = parseQuantityList(raw.quantities);
   if ("error" in q) return q;
-  const engrave: Record<"IT" | "VUA" | "NHIEU", number | null> = { IT: null, VUA: null, NHIEU: null };
-  for (const [k, label] of [["IT", "Khắc ít"], ["VUA", "Khắc vừa"], ["NHIEU", "Khắc nhiều"]] as const) {
-    const v = parsePlain(raw.engrave[k]);
-    if (v === "invalid") return { error: `% diện tích khắc của mức "${label}" không phải số hợp lệ.` };
-    engrave[k] = v;
-  }
+  const widths = parseWidthList(raw.commonWidthsCm);
+  if ("error" in widths) return widths;
 
-  if (raw.tiers.length > MAX_TIERS) return { error: `Tối đa ${MAX_TIERS} bậc lãi.` };
+  if (raw.tiers.length > MAX_TIERS) return { error: `Tối đa ${MAX_TIERS} bậc.` };
   const tc = checkTierRows(raw.tiers);
   if (!tc.ok) {
     const first = tc.rowErrors.findIndex((e) => e !== null);
-    return { error: `Bảng bậc lãi, dòng ${first + 1}: ${tc.rowErrors[first]}`, tierErrors: tc.rowErrors };
+    return { error: `Bảng % điều chỉnh, dòng ${first + 1}: ${tc.rowErrors[first]}`, tierErrors: tc.rowErrors };
   }
+  const days = [...new Set(raw.workDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort((a, b) => a - b);
 
   const parsed = quoteSettingsSchema.safeParse({
-    defaultGapMm: gap,
+    ...values,
     lastSheetPolicy: raw.lastSheetPolicy === "" ? null : raw.lastSheetPolicy,
-    marginTiers: tc.tiers,
+    adjustTiers: tc.tiers,
     displayQuantities: q.values,
     roundTo: round,
-    engraveLevels: engrave,
+    workStartMinute: start,
+    workEndMinute: end,
+    workDays: days,
+    // để trống = dùng các khổ mặc định của xưởng
+    commonRollWidthsMm: widths.valuesMm.length > 0 ? widths.valuesMm : null,
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Dữ liệu không hợp lệ." };
   return { ok: true, input: parsed.data };

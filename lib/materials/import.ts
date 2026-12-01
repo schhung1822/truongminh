@@ -1,9 +1,9 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
-import { parseMaterialsCsv } from "@/lib/csv/materials";
+import { csvHeaderOf, parseMaterialsCsv, rollPriceHeader } from "@/lib/csv/materials";
 import { db } from "@/lib/db";
-import { saveMaterialStock } from "@/lib/quoting/store";
-import { countStockChanges, planMaterialsImport, summarizePlan, type ExistingMaterial, type ImportMode, type PlanItem, type PlanSummary, type StockPlan } from "./import-plan";
+import { saveMaterialPricing, saveMaterialStock } from "@/lib/quoting/store";
+import { countStockChanges, planMaterialsImport, summarizePlan, type ExistingMaterial, type ImportMode, type PlanItem, type PlanSummary, type PricingPlan, type StockPlan } from "./import-plan";
 import { loadOptions } from "./options";
 import { decimalToNumber } from "./stock";
 
@@ -11,7 +11,7 @@ export type ImportReport = {
   dryRun: boolean;
   mode: ImportMode;
   summary: PlanSummary;
-  /** số dòng (thêm mới hoặc cập nhật) có đổi thông số tấm; được ghi qua saveMaterialStock nên có lịch sử thay đổi */
+  /** số dòng (thêm mới hoặc cập nhật) có đổi thông số báo giá (giá 1 mét theo khổ, hao hụt, tấm, lề, khe); ghi qua store nên có lịch sử thay đổi */
   stockChanged: number;
   errors: { line: number; message: string }[];
   /** các dòng có thay đổi (tối đa 60) để người dùng xem trước */
@@ -20,7 +20,10 @@ export type ImportReport = {
 };
 
 export async function loadExistingForImport(): Promise<ExistingMaterial[]> {
-  const rows = await db.material.findMany({ orderBy: [{ sortOrder: "asc" }, { code: "asc" }], include: { styleTags: { select: { value: true } } } });
+  const rows = await db.material.findMany({
+    orderBy: [{ sortOrder: "asc" }, { code: "asc" }],
+    include: { styleTags: { select: { value: true } }, rollWidths: { select: { widthMm: true, pricePerMeter: true }, orderBy: { widthMm: "asc" } } },
+  });
   return rows.map((m) => ({
     id: m.id,
     code: m.code,
@@ -55,6 +58,10 @@ export async function loadExistingForImport(): Promise<ExistingMaterial[]> {
     edgeMarginMm: m.edgeMarginMm,
     gapMm: m.gapMm,
     allowRotate: m.allowRotate,
+    stockForm: m.stockForm,
+    wastePct: m.wastePct,
+    processes: m.processes,
+    rollWidths: m.rollWidths.map((w) => ({ widthMm: w.widthMm, pricePerMeter: decimalToNumber(w.pricePerMeter) })),
   }));
 }
 
@@ -64,6 +71,7 @@ export async function loadExistingForImport(): Promise<ExistingMaterial[]> {
  * Thông số tấm KHÔNG ghi thẳng: sau giao dịch đó, mỗi chất liệu có đổi thông số tấm được lưu qua saveMaterialStock
  * (giá trị đã gộp với giá trị hiện có) để lịch sử thay đổi và phiên bản thông số được ghi đúng. Mỗi lần lưu là một giao dịch riêng;
  * chất liệu nào lưu tấm lỗi thì báo ở danh sách lỗi (chất liệu đã được ghi, chỉ phần thông số tấm chưa đổi).
+ * Giá 1 mét theo khổ cuộn và hao hụt đi cùng đường đó, qua saveMaterialPricing.
  */
 export async function runMaterialsImport(text: string, mode: ImportMode, dryRun: boolean, userId: string): Promise<ImportReport | { error: string }> {
   const parsed = parseMaterialsCsv(text);
@@ -82,7 +90,7 @@ export async function runMaterialsImport(text: string, mode: ImportMode, dryRun:
     if (preview.length >= 60) break;
     if (p.kind === "create") {
       const warn = p.warnings.length ? ` (${p.warnings.join(", ")})` : "";
-      preview.push({ line: p.line, code: p.code, kind: "create", detail: `thêm mới${warn}${p.stock ? ", kèm thông số tấm" : ""}` });
+      preview.push({ line: p.line, code: p.code, kind: "create", detail: `thêm mới${warn}${p.stock || p.pricing ? ", kèm thông số báo giá" : ""}` });
     } else if (p.kind === "update") preview.push({ line: p.line, code: p.code, kind: "update", detail: `đổi: ${p.changed.join(", ")}` });
     else if (p.kind === "skip") preview.push({ line: p.line, code: p.code, kind: "skip", detail: p.reason });
   }
@@ -129,8 +137,26 @@ export async function runMaterialsImport(text: string, mode: ImportMode, dryRun:
         summary.errors += 1;
       }
     }
+
+    // giá 1 mét theo khổ cuộn và hao hụt: ghi qua saveMaterialPricing (lịch sử thay đổi + tăng phiên bản thông số)
+    const pricingJobs: { line: number; code: string; id: string; pricing: PricingPlan }[] = [];
+    for (const p of plan) if (p.kind === "update" && p.pricing) pricingJobs.push({ line: p.line, code: p.code, id: p.id, pricing: p.pricing });
+    for (const c of created) {
+      if (!c.item.pricing) continue;
+      const id = (results[c.opIndex] as { id?: string } | undefined)?.id;
+      if (id) pricingJobs.push({ line: c.item.line, code: c.item.code, id, pricing: c.item.pricing });
+    }
+    for (const job of pricingJobs) {
+      try {
+        await saveMaterialPricing(job.id, job.pricing.input, userId);
+      } catch (e) {
+        console.error(`runMaterialsImport: không lưu được giá cuộn của ${job.code}:`, e);
+        errors.push({ line: job.line, message: `${job.code}: đã ghi chất liệu nhưng chưa lưu được giá 1 mét, hãy nhập tay ở Thiết lập báo giá > Vật liệu.` });
+        summary.errors += 1;
+      }
+    }
     errors.sort((a, b) => a.line - b.line);
   }
 
-  return { dryRun, mode, summary, stockChanged, errors, preview, columns: parsed.columns };
+  return { dryRun, mode, summary, stockChanged, errors, preview, columns: [...parsed.columns.map(csvHeaderOf), ...parsed.rollWidthsMm.map(rollPriceHeader)] };
 }

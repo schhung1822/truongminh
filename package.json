@@ -31,6 +31,7 @@
     "bcryptjs": "^3.0.3",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
+    "decimal.js": "^10.6.0",
     "embla-carousel-react": "^8.6.0",
     "fflate": "^0.8.3",
     "lucide-react": "^1.73.0",

@@ -3,17 +3,18 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import type { CompareItem } from "./actions";
-import { fmtInt, fmtPct, fmtVnd, unionQuantities } from "./format";
+import { fmtInt, fmtVnd, unionQuantities } from "./format";
 import { MissingList } from "./missing-box";
+import { PriceStatusBadge } from "./price-parts";
 
-/** Bảng so sánh cạnh nhau: logo/tấm, hiệu suất và đơn giá ở từng mốc. Chất liệu thiếu thông số thì KHÔNG có số giá. */
+/** Bảng so sánh cạnh nhau: dạng vật liệu, trạng thái giá và đơn giá ở từng mốc. Chất liệu thiếu thông số thì KHÔNG có số giá. */
 export function CompareTable({ items, primaryId }: { items: CompareItem[]; primaryId: string }) {
   const quantities = unionQuantities(items.map((i) => (i.view.ok ? i.view.lines.map((l) => l.quantity) : [])));
 
   // đơn giá thấp nhất ở mỗi mốc (chỉ so các giá máy chủ đã trả về)
   const cheapest = new Map<number, number>();
   for (const q of quantities) {
-    const prices = items.flatMap((i) => (i.view.ok ? i.view.lines.filter((l) => l.quantity === q).map((l) => l.unitPrice) : []));
+    const prices = items.flatMap((i) => (i.view.ok ? i.view.lines.filter((l) => l.quantity === q && l.unitPrice !== null).map((l) => l.unitPrice as number) : []));
     if (prices.length > 1) cheapest.set(q, Math.min(...prices));
   }
 
@@ -37,7 +38,7 @@ export function CompareTable({ items, primaryId }: { items: CompareItem[]; prima
             {items.map((i) => (
               <TableCell key={i.materialId} className="align-top whitespace-normal">
                 {i.view.ok ? (
-                  <span className="text-emerald-700 dark:text-emerald-400">Đủ thông số</span>
+                  <PriceStatusBadge status={i.view.status} />
                 ) : i.view.reason === "MISSING" ? (
                   <details>
                     <summary className="cursor-pointer font-medium text-amber-700 dark:text-amber-400">Thiếu thông số</summary>
@@ -52,18 +53,10 @@ export function CompareTable({ items, primaryId }: { items: CompareItem[]; prima
             ))}
           </TableRow>
           <TableRow>
-            <TableCell className="text-muted-foreground">Logo/tấm</TableCell>
+            <TableCell className="text-muted-foreground">Vật liệu</TableCell>
             {items.map((i) => (
-              <TableCell key={i.materialId} className="tabular-nums">
-                {i.view.ok ? fmtInt(i.view.perSheet) : "—"}
-              </TableCell>
-            ))}
-          </TableRow>
-          <TableRow>
-            <TableCell className="text-muted-foreground">Hiệu suất</TableCell>
-            {items.map((i) => (
-              <TableCell key={i.materialId} className="tabular-nums">
-                {i.view.ok ? fmtPct(i.view.efficiencyPct) : "—"}
+              <TableCell key={i.materialId} className="whitespace-normal tabular-nums">
+                {!i.view.ok ? "—" : i.view.form === "ROLL" ? "Cuộn" : `Tấm, ${fmtInt(i.view.perSheet)} logo mỗi tấm`}
               </TableCell>
             ))}
           </TableRow>
@@ -74,12 +67,19 @@ export function CompareTable({ items, primaryId }: { items: CompareItem[]; prima
                 if (!i.view.ok) {
                   return (
                     <TableCell key={i.materialId} className="text-xs text-muted-foreground">
-                      {i.view.reason === "MISSING" ? "Thiếu thông số" : "Không xếp được"}
+                      {i.view.reason === "MISSING" ? "Thiếu thông số" : i.view.reason === "NESTING" ? "Không xếp được" : "Chưa hợp lệ"}
                     </TableCell>
                   );
                 }
                 const line = i.view.lines.find((l) => l.quantity === q);
                 if (!line) return <TableCell key={i.materialId}>—</TableCell>;
+                if (line.unitPrice === null) {
+                  return (
+                    <TableCell key={i.materialId} className="text-xs text-sky-700 dark:text-sky-400">
+                      Chờ đo
+                    </TableCell>
+                  );
+                }
                 const best = cheapest.get(q) === line.unitPrice;
                 return (
                   <TableCell key={i.materialId} className={cn("tabular-nums", best && "font-semibold text-emerald-700 dark:text-emerald-400")}>

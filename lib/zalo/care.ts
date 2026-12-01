@@ -8,7 +8,7 @@ import { getKnowledgeForAI, getMaterialsText, recordKnowledgeUse } from "@/lib/k
 import { addDays } from "@/lib/stats/range";
 import { getStorage } from "@/lib/storage";
 import { zonedStartOfDay } from "@/lib/time";
-import { buildPlanPrompt, parsePlan, summarizeWeather, upcomingHolidays, type MediaChoice, type WeatherDay } from "./care-plan";
+import { buildPlanPrompt, buildPostPrompt, parsePlan, readPostText, summarizeWeather, upcomingHolidays, type MediaChoice, type WeatherDay } from "./care-plan";
 import { ZaloError } from "./client";
 import { getBotClient, NO_BOT_MESSAGE } from "./index";
 import { getZaloSettings } from "./settings";
@@ -75,7 +75,7 @@ function nowLabel(tz: string): string {
  * Nhờ AI lên kịch bản cho một nhóm. Bài đã lên sẵn mà người dùng chưa chỉnh và chưa đăng thì được thay mới;
  * bài người dùng đã chỉnh hoặc đã đăng thì giữ nguyên.
  */
-export async function generateCarePlan(groupId: string, opts?: { includeToday?: boolean; days?: number }): Promise<PlanResult> {
+export async function generateCarePlan(groupId: string, opts?: { includeToday?: boolean; days?: number; brief?: string | null }): Promise<PlanResult> {
   const s = await getZaloSettings();
   if (!s.enabled || !s.care) return { ok: false, error: "Kịch bản chăm sóc đang tắt (Quản trị > Zalo)." };
   const group = await db.zaloGroup.findUnique({ where: { id: groupId } });
@@ -117,36 +117,40 @@ export async function generateCarePlan(groupId: string, opts?: { includeToday?: 
     materials,
     media: choices,
     knowledge: knowledge.text,
+    brief: opts?.brief ?? null,
   });
   void recordKnowledgeUse({ role: "CARE_PLANNER", question: `Kịch bản chăm sóc nhóm ${group.name}`, usedIds: knowledge.usedIds, droppedIds: knowledge.droppedIds, unknown: false });
 
-  let raw: string;
+  const ask = async () =>
+    (
+      await getChatProvider().complete({
+        model: s.chatModel,
+        messages: [
+          { role: "system", content: [{ type: "text", text: system }] },
+          { role: "user", content: [{ type: "text", text: user }] },
+        ],
+        signal: AbortSignal.timeout(90_000),
+      })
+    ).text;
+  const read = (raw: string) => parsePlan(raw, { days, postsPerDay, mediaCodes: new Map(media.map((m) => [m.code, m.kind])), now: new Date(), tz });
+
+  // Model thỉnh thoảng trả về khối không đọc được (D121): hỏi lại một lần rồi mới báo lỗi, để người dùng khỏi phải bấm lại
+  let planned: ReturnType<typeof parsePlan> | undefined;
+  let parseError = "";
   try {
-    const r = await getChatProvider().complete({
-      model: s.chatModel,
-      messages: [
-        { role: "system", content: [{ type: "text", text: system }] },
-        { role: "user", content: [{ type: "text", text: user }] },
-      ],
-      signal: AbortSignal.timeout(90_000),
-    });
-    raw = r.text;
+    for (let attempt = 0; attempt < 2 && !planned; attempt++) {
+      const raw = await ask();
+      try {
+        planned = read(raw);
+      } catch (e) {
+        parseError = errText(e);
+        console.error("Kịch bản chăm sóc: AI trả về khối không đọc được:", raw.slice(0, 500));
+      }
+    }
   } catch (e) {
     return { ok: false, error: e instanceof ChatError ? e.message : errText(e) };
   }
-
-  let planned;
-  try {
-    planned = parsePlan(raw, {
-      days,
-      postsPerDay,
-      mediaCodes: new Map(media.map((m) => [m.code, m.kind])),
-      now: new Date(),
-      tz,
-    });
-  } catch (e) {
-    return { ok: false, error: `AI trả về kịch bản không đọc được, hãy thử lại. (${errText(e)})` };
-  }
+  if (!planned) return { ok: false, error: `AI trả về kịch bản không đọc được, hãy thử lại. (${parseError})` };
   if (planned.length === 0) return { ok: false, error: "AI chưa tạo được bài hợp lệ nào (sai giờ hoặc sai ngày), hãy thử lại." };
 
   const rangeStart = zonedStartOfDay(days[0], tz)!;
@@ -164,6 +168,42 @@ export async function generateCarePlan(groupId: string, opts?: { includeToday?: 
     }),
   ]);
   return { ok: true, created: planned.length, kept };
+}
+
+/* ---------- Viết hoặc viết lại một bài theo yêu cầu ---------- */
+
+export type WriteResult = { ok: true; text: string } | { ok: false; error: string };
+
+/**
+ * Nhờ AI viết MỘT bài mới theo ý tưởng, hoặc viết lại bài đang có theo yêu cầu (trợ lý Zalo: "sửa B2 ngắn gọn hơn",
+ * "thêm bài chúc cuối tuần"). Dùng cùng kho kiến thức công khai với việc lên kịch bản; không lưu gì, nơi gọi tự lưu.
+ */
+export async function writeCarePost(input: { groupId: string; instruction: string; current?: string | null }): Promise<WriteResult> {
+  const s = await getZaloSettings();
+  if (!s.enabled || !s.care) return { ok: false, error: "Kịch bản chăm sóc đang tắt (Quản trị > Zalo)." };
+  const group = await db.zaloGroup.findUnique({ where: { id: input.groupId }, select: { name: true, insight: true } });
+  if (!group) return { ok: false, error: "Không tìm thấy nhóm." };
+  const knowledge = await getKnowledgeForAI({ role: "CARE_PLANNER", question: `${input.instruction} ${group.insight ?? ""}` });
+  const { system, user } = buildPostPrompt({ workshopName: knowledge.workshopName, groupName: group.name, insight: group.insight ?? "", knowledge: knowledge.text, instruction: input.instruction, current: input.current });
+  const ask = async () =>
+    readPostText(
+      (
+        await getChatProvider().complete({
+          model: s.chatModel,
+          messages: [
+            { role: "system", content: [{ type: "text", text: system }] },
+            { role: "user", content: [{ type: "text", text: user }] },
+          ],
+          signal: AbortSignal.timeout(60_000),
+        })
+      ).text,
+    );
+  try {
+    const text = (await ask()) ?? (await ask()); // không đọc được thì hỏi lại một lần
+    return text ? { ok: true, text } : { ok: false, error: "AI chưa viết được bài, hãy thử lại." };
+  } catch (e) {
+    return { ok: false, error: e instanceof ChatError ? e.message : errText(e) };
+  }
 }
 
 /* ---------- Đăng ---------- */

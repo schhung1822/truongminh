@@ -1,4 +1,6 @@
-import { ENGRAVE_LEVEL_LABEL, LAST_SHEET_LABEL, type LastSheetPolicy } from "@/lib/quoting/types";
+import { parseProcesses } from "@/lib/quoting/config";
+import { rollWidthText } from "@/lib/quoting/roll";
+import { ENGRAVE_LEVEL_LABEL, LAST_SHEET_LABEL, PROCESS_LABEL, STOCK_FORM_LABEL, type LastSheetPolicy, type StockForm } from "@/lib/quoting/types";
 import { groupDigits, mmToCm, NO_DATA } from "./format";
 
 /**
@@ -7,12 +9,14 @@ import { groupDigits, mmToCm, NO_DATA } from "./format";
  */
 
 export const ENTITY_LABEL: Record<string, string> = {
-  MATERIAL_STOCK: "Chất liệu",
-  MACHINE_PROFILE: "Máy",
+  MATERIAL_STOCK: "Vật liệu",
+  MINUTE_RATE: "Đơn giá phút",
+  COMPLEXITY_TIME: "Bảng mức phức tạp",
   QUOTE_SETTINGS: "Cấu hình giá",
+  MACHINE_PROFILE: "Máy",
 };
 
-export const ENTITY_FILTERS = ["MATERIAL_STOCK", "MACHINE_PROFILE", "QUOTE_SETTINGS"] as const;
+export const ENTITY_FILTERS = ["MATERIAL_STOCK", "MINUTE_RATE", "COMPLEXITY_TIME", "QUOTE_SETTINGS", "MACHINE_PROFILE"] as const;
 
 export type HistoryChange = { field: string; label: string; before: string; after: string };
 
@@ -31,17 +35,50 @@ const yesNo: Fmt = (v) => (v === true ? "Có" : v === false ? "Không" : NO_DATA
 const policy: Fmt = (v) => (typeof v === "string" && v in LAST_SHEET_LABEL ? LAST_SHEET_LABEL[v as LastSheetPolicy] : NO_DATA);
 const intList: Fmt = (v) => (Array.isArray(v) && v.length > 0 ? v.map((x) => (isNum(x) ? groupDigits(x) : String(x))).join(", ") : NO_DATA);
 
-/** Bảng lãi → "1 đến 49: 40%; 50 đến 99: 30%; từ 100: 20%". */
-const tiers: Fmt = (v) => {
-  if (!Array.isArray(v) || v.length === 0) return NO_DATA;
-  const parts = v.map((t) => {
-    const o = (t && typeof t === "object" ? t : {}) as Record<string, unknown>;
-    const from = isNum(o.fromQty) ? groupDigits(o.fromQty) : "?";
-    const range = o.toQty === null || o.toQty === undefined ? `từ ${from}` : `${from} đến ${isNum(o.toQty) ? groupDigits(o.toQty) : "?"}`;
-    return `${range}: ${isNum(o.markupPct) ? groupDigits(o.markupPct) : "?"}%`;
-  });
-  return parts.join("; ");
+/** Bảng theo bậc số lượng → "1 đến 49: 40%; 50 đến 99: 30%; từ 100: 20%". `key` là tên trường chứa số % của từng bậc. */
+const tiersOf =
+  (key: "markupPct" | "pct", empty: string): Fmt =>
+  (v) => {
+    if (!Array.isArray(v) || v.length === 0) return empty;
+    const parts = v.map((t) => {
+      const o = (t && typeof t === "object" ? t : {}) as Record<string, unknown>;
+      const from = isNum(o.fromQty) ? groupDigits(o.fromQty) : "?";
+      const range = o.toQty === null || o.toQty === undefined ? `từ ${from}` : `${from} đến ${isNum(o.toQty) ? groupDigits(o.toQty) : "?"}`;
+      return `${range}: ${isNum(o[key]) ? groupDigits(o[key] as number) : "?"}%`;
+    });
+    return parts.join("; ");
+  };
+const tiers = tiersOf("markupPct", NO_DATA);
+const adjustTiers = tiersOf("pct", "Không điều chỉnh");
+
+const stockForm: Fmt = (v) => (typeof v === "string" && v in STOCK_FORM_LABEL ? STOCK_FORM_LABEL[v as StockForm] : NO_DATA);
+/** Công đoạn lưu dạng "ENGRAVE,CUT"; trống = theo công nghệ của chất liệu. */
+const processes: Fmt = (v) => {
+  if (typeof v !== "string") return "Theo công nghệ của chất liệu";
+  const list = parseProcesses(v) ?? [];
+  return list.length === 0 ? "Không có công đoạn máy" : list.map((p) => PROCESS_LABEL[p]).join(" + ");
 };
+/** Các khổ cuộn → "45 cm: 100.000 đ/m; 67 cm: chưa có giá" (lưu mm, hiện cm). */
+const rollWidths: Fmt = (v) => {
+  if (!Array.isArray(v) || v.length === 0) return "Chưa có khổ nào";
+  return v
+    .map((w) => {
+      const o = (w && typeof w === "object" ? w : {}) as Record<string, unknown>;
+      return `${isNum(o.widthMm) ? rollWidthText(o.widthMm) : "? cm"}: ${isNum(o.pricePerMeter) ? `${groupDigits(o.pricePerMeter, 2)} đ/m` : "chưa có giá"}`;
+    })
+    .join("; ");
+};
+const clock: Fmt = (v) => (isNum(v) ? `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}` : "Mặc định");
+const DAY_NAMES = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+const days: Fmt = (v) => (Array.isArray(v) && v.length > 0 ? v.map((d) => (isNum(d) ? (DAY_NAMES[d] ?? String(d)) : String(d))).join(" ") : "Mặc định");
+/** Kích thước lưu mm, hiện cm; trống nghĩa là đang dùng mặc định. */
+const cmOrDefault: Fmt = (v) => (isNum(v) ? rollWidthText(v) : "Mặc định");
+const widthList: Fmt = (v) => (Array.isArray(v) && v.length > 0 ? v.map((w) => (isNum(w) ? rollWidthText(w) : String(w))).join(", ") : "Mặc định");
+/** Mục có mặc định của xưởng: trống nghĩa là đang dùng mặc định. */
+const orDefault =
+  (unit: string): Fmt =>
+  (v) =>
+    isNum(v) ? `${groupDigits(v)} ${unit}` : "Mặc định";
 
 type FieldDef = { label: string; fmt: Fmt };
 
@@ -52,6 +89,18 @@ const MATERIAL_FIELDS: Record<string, FieldDef> = {
   edgeMarginMm: { label: "Lề tấm", fmt: numUnit("mm") },
   gapMm: { label: "Khoảng cách giữa logo", fmt: numUnit("mm") },
   allowRotate: { label: "Cho xoay logo", fmt: yesNo },
+  stockForm: { label: "Dạng vật liệu", fmt: stockForm },
+  wastePct: { label: "Hao hụt vật liệu", fmt: numUnit("%") },
+  processes: { label: "Công đoạn", fmt: processes },
+  rollWidths: { label: "Khổ cuộn và giá 1 mét", fmt: rollWidths },
+};
+
+const RATE_FIELDS: Record<string, FieldDef> = {
+  pricePerMinute: { label: "Đơn giá 1 phút", fmt: (v) => (isNum(v) ? `${groupDigits(v, 2)} đ/phút` : NO_DATA) },
+};
+
+const COMPLEXITY_FIELDS: Record<string, FieldDef> = {
+  secondsPerPiece: { label: "Giây mỗi cái", fmt: (v) => (isNum(v) ? `${groupDigits(v)} giây` : "Trống (phải đo)") },
 };
 
 const MACHINE_FIELDS_LABEL: Record<string, FieldDef> = {
@@ -68,10 +117,21 @@ const MACHINE_FIELDS_LABEL: Record<string, FieldDef> = {
 
 const SETTINGS_FIELDS: Record<string, FieldDef> = {
   defaultGapMm: { label: "Khoảng cách mặc định", fmt: numUnit("mm") },
+  defaultEdgeMarginMm: { label: "Lề mặc định", fmt: orDefault("mm") },
   lastSheetPolicy: { label: "Chính sách tấm cuối", fmt: policy },
   marginTiers: { label: "Bảng lãi cộng thêm trên giá vốn", fmt: tiers },
+  adjustTiers: { label: "% điều chỉnh theo số lượng", fmt: adjustTiers },
   displayQuantities: { label: "Các mốc số lượng", fmt: intList },
   roundTo: { label: "Làm tròn đơn giá tới", fmt: money },
+  sizeClassMaxMm: { label: "Ngưỡng logo", fmt: cmOrDefault },
+  priceTolerancePct: { label: "Dung sai giữ giá", fmt: orDefault("%") },
+  measureDeadlineMinutes: { label: "Hạn đo", fmt: orDefault("phút") },
+  machineWorkWidthMm: { label: "Bề ngang vùng làm việc của máy", fmt: cmOrDefault },
+  machineWorkHeightMm: { label: "Chiều dài vùng làm việc của máy", fmt: cmOrDefault },
+  commonRollWidthsMm: { label: "Khổ cuộn phổ biến", fmt: widthList },
+  workStartMinute: { label: "Giờ bắt đầu làm", fmt: clock },
+  workEndMinute: { label: "Giờ kết thúc làm", fmt: clock },
+  workDays: { label: "Ngày làm việc", fmt: days },
 };
 
 function asRecord(v: unknown): Record<string, unknown> {
@@ -106,7 +166,8 @@ function engraveChanges(before: unknown, after: unknown): HistoryChange[] {
 export function formatChangeLog(entity: string, before: unknown, after: unknown): HistoryChange[] {
   const b = asRecord(before);
   const a = asRecord(after);
-  const defs = entity === "MATERIAL_STOCK" ? MATERIAL_FIELDS : entity === "MACHINE_PROFILE" ? MACHINE_FIELDS_LABEL : entity === "QUOTE_SETTINGS" ? SETTINGS_FIELDS : {};
+  const DEFS: Record<string, Record<string, FieldDef>> = { MATERIAL_STOCK: MATERIAL_FIELDS, MACHINE_PROFILE: MACHINE_FIELDS_LABEL, QUOTE_SETTINGS: SETTINGS_FIELDS, MINUTE_RATE: RATE_FIELDS, COMPLEXITY_TIME: COMPLEXITY_FIELDS };
+  const defs = DEFS[entity] ?? {};
 
   if (entity === "MACHINE_PROFILE" && a.tao_moi === true) {
     return [{ field: "tao_moi", label: "Thông số máy", before: "", after: "Tạo dòng thông số mới (chưa đổi giá trị nào)" }];

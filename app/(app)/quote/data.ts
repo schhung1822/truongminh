@@ -1,16 +1,13 @@
 import "server-only";
-import { db } from "@/lib/db";
-import type { MaterialOption } from "./material-picker";
+import { listMaterialChoices } from "@/lib/quoting/store";
+import { fileUrl } from "@/lib/storage";
+import type { MaterialOption } from "./material-info";
 
 /**
- * Chất liệu ĐANG BẬT để sale chọn. Chỉ lấy các cột để nhận diện chất liệu (mã, tên, nhóm, công nghệ, độ dày):
- * KHÔNG đọc giá tấm hay thông số tấm ở đây, việc đó chỉ diễn ra trong lib/quoting/store.ts.
+ * Chất liệu ĐANG BẬT để chọn khi báo giá, kèm ảnh mẫu, độ dày, công đoạn (chỉ cắt hay khắc + cắt) và giá vật liệu.
+ * Việc đọc giá vẫn chỉ nằm trong lib/quoting/store.ts (listMaterialChoices); ở đây chỉ đổi key ảnh thành địa chỉ xem được.
  */
 export async function loadActiveMaterials(): Promise<MaterialOption[]> {
-  const rows = await db.material.findMany({
-    where: { isActive: true },
-    orderBy: [{ sortOrder: "asc" }, { code: "asc" }],
-    select: { id: true, code: true, name: true, groupName: true, printTech: true, thicknessMm: true },
-  });
-  return rows;
+  const rows = await listMaterialChoices();
+  return rows.map(({ imagePath, ...m }) => ({ ...m, imageUrl: fileUrl(imagePath) }));
 }

@@ -1,5 +1,5 @@
 /**
- * Thông số tấm của chất liệu (dùng để báo giá): hiển thị, đổi đơn vị chữ <-> số, tình trạng đủ/thiếu.
+ * Thông số báo giá của chất liệu (khổ cuộn và giá 1 mét, hoặc tấm): hiển thị, đổi đơn vị chữ <-> số, tình trạng đủ/thiếu.
  * File này không import gì để dùng được cả ở trình duyệt lẫn máy chủ. Việc đọc và kiểm tra số người dùng gõ nằm ở stock-input.ts.
  *
  * Đơn vị lưu trữ: kích thước tấm, lề, khoảng cách tính bằng mm; giá bằng đồng. Form chất liệu nhập kích thước tấm bằng cm.
@@ -14,13 +14,16 @@ export type StockSnapshot = {
 };
 
 export type StockStatus = {
-  /** có đủ rộng, cao, giá tấm và lề */
+  /** đủ để báo giá: cuộn có ít nhất một khổ và mọi khổ đều có giá 1 mét; tấm có rộng, cao và giá tấm */
   complete: boolean;
   /** tên các thông số còn thiếu (chữ thường, để ghép vào câu) */
   missing: string[];
-  /** "60 x 40 cm" khi có cả rộng lẫn cao, ngược lại null */
+  /** "Cuộn 45, 67 cm" hoặc "60 x 40 cm"; chưa có khổ hay kích thước thì null */
   sizeText: string | null;
 };
+
+/** Một khổ cuộn và giá 1 mét dài của khổ đó (trống = chưa có giá). */
+export type RollWidthSnapshot = { widthMm: number; pricePerMeter: number | null };
 
 /** Giá trị trong ô nhập của form thông số tấm (toàn chữ, để trống = chưa có dữ liệu). */
 export type StockFormValues = {
@@ -72,15 +75,34 @@ export function formatDong(n: number): string {
   return frac ? `${grouped},${frac}` : grouped;
 }
 
-/** Các thông số bắt buộc để tính giá: rộng, cao, giá tấm, lề. Khoảng cách trống thì dùng mặc định chung nên không tính là thiếu. */
+/** Vật liệu dạng TẤM: bắt buộc có rộng, cao, giá tấm. Lề và khoảng cách trống thì dùng mặc định chung nên không tính là thiếu. */
 export function describeStock(s: StockSnapshot): StockStatus {
   const missing: string[] = [];
   if (s.stockWidthMm == null) missing.push("rộng tấm");
   if (s.stockHeightMm == null) missing.push("cao tấm");
   if (s.stockPrice == null) missing.push("giá tấm");
-  if (s.edgeMarginMm == null) missing.push("lề tấm");
   const sizeText = s.stockWidthMm != null && s.stockHeightMm != null ? `${mmToCmText(s.stockWidthMm)} x ${mmToCmText(s.stockHeightMm)} cm` : null;
   return { complete: missing.length === 0, missing, sizeText };
+}
+
+/** Khổ cuộn kiểu Việt để hiển thị: 450 mm -> "45", 455 mm -> "45,5" (cm). */
+const widthCm = (mm: number): string => String(round(mm / 10, 2)).replace(".", ",");
+
+/** Vật liệu dạng CUỘN (mặc định của xưởng): đủ khi có ít nhất một khổ và mọi khổ đều có giá 1 mét dài. */
+export function describeRollStock(widths: RollWidthSnapshot[]): StockStatus {
+  if (widths.length === 0) return { complete: false, missing: ["khổ cuộn và giá 1 mét"], sizeText: null };
+  const sorted = [...widths].sort((a, b) => a.widthMm - b.widthMm);
+  const missing = sorted.filter((w) => w.pricePerMeter == null).map((w) => `giá 1 mét khổ ${widthCm(w.widthMm)} cm`);
+  return { complete: missing.length === 0, missing, sizeText: `Cuộn ${sorted.map((w) => widthCm(w.widthMm)).join(", ")} cm` };
+}
+
+/** Tóm tắt khổ và giá của vật liệu cuộn: "45 cm: 100.000 đ/m · 67 cm: chưa có giá". Chưa có khổ nào thì null. */
+export function rollPriceText(widths: RollWidthSnapshot[]): string | null {
+  if (widths.length === 0) return null;
+  return [...widths]
+    .sort((a, b) => a.widthMm - b.widthMm)
+    .map((w) => `${widthCm(w.widthMm)} cm: ${w.pricePerMeter == null ? "chưa có giá" : `${formatDong(w.pricePerMeter)} đ/m`}`)
+    .join(" · ");
 }
 
 export function stockToForm(s: StockFull): StockFormValues {

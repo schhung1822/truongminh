@@ -25,6 +25,7 @@ import {
   SettingsIcon,
   SlidersHorizontalIcon,
   TargetIcon,
+  TimerIcon,
   TrendingUpIcon,
   UsersIcon,
   UsersRoundIcon,
@@ -97,6 +98,7 @@ export const navGroups: NavGroup[] = [
     label: "Báo giá",
     items: [
       { href: "/quote", label: "Báo giá sản xuất", icon: CalculatorIcon, ready: true },
+      { href: "/quote/measure", label: "Hàng chờ đo", icon: TimerIcon, ready: true },
       { href: "/admin/quoting", label: "Thiết lập báo giá", icon: SlidersHorizontalIcon, ready: true, adminOnly: true },
     ],
   },

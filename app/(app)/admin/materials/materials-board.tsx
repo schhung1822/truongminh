@@ -60,7 +60,7 @@ export type BoardItem = {
   photoIssueLabels: string[];
   needsReview: boolean;
   reviewNote: string;
-  /** tình trạng thông số tấm để báo giá (đủ khi có rộng, cao, giá tấm, lề) */
+  /** tình trạng thông số báo giá: cuộn đủ khi mọi khổ có giá 1 mét; tấm đủ khi có rộng, cao, giá tấm */
   stock: StockStatus;
 };
 
@@ -143,12 +143,12 @@ export function MaterialsBoard({ items, view }: { items: BoardItem[]; view: "gri
         </Badge>
       )}
       {m.stock.complete ? (
-        <Badge variant="secondary" className="bg-emerald-100 text-emerald-800" title="Có đủ rộng, cao, giá tấm và lề: dùng được để báo giá">
-          Đủ thông số tấm
+        <Badge variant="secondary" className="bg-emerald-100 text-emerald-800" title="Đã có giá vật liệu (mọi khổ cuộn đều có giá 1 mét): dùng được để báo giá">
+          Đủ giá báo giá
         </Badge>
       ) : (
         <Badge variant="secondary" className="bg-orange-100 text-orange-800" title={`Chưa có: ${m.stock.missing.join(", ")}. Chưa báo giá được chất liệu này.`}>
-          Thiếu thông số tấm
+          Thiếu giá báo giá
         </Badge>
       )}
       {m.stock.sizeText && <Badge variant="outline">{m.stock.sizeText}</Badge>}
@@ -419,11 +419,11 @@ export function MaterialsBoard({ items, view }: { items: BoardItem[]; view: "gri
                   </div>
                 )}
                 <div>
-                  <dt className="text-xs font-medium text-muted-foreground">Tấm vật liệu (dùng để báo giá)</dt>
+                  <dt className="text-xs font-medium text-muted-foreground">Vật liệu để báo giá</dt>
                   <dd>
-                    {zoom.stock.sizeText ?? "Chưa có kích thước tấm"}
+                    {zoom.stock.sizeText ?? "Chưa nhập khổ cuộn"}
                     {" · "}
-                    {zoom.stock.complete ? "Đủ thông số tấm" : `Thiếu thông số tấm (chưa có: ${zoom.stock.missing.join(", ")})`}
+                    {zoom.stock.complete ? "Đủ giá báo giá" : `Thiếu giá báo giá (chưa có: ${zoom.stock.missing.join(", ")})`}
                   </dd>
                 </div>
                 <div>

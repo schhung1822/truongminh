@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { MATERIAL_CSV_COLUMNS, parseMaterialsCsv } from "@/lib/csv/materials";
+import { MATERIAL_CSV_COLUMNS, parseCsv, parseMaterialsCsv } from "@/lib/csv/materials";
 import { csvLine } from "@/lib/stats/csv";
-import { materialCsvCell } from "./export-cells";
-import { countStockChanges, planMaterialsImport, summarizePlan, type ExistingMaterial } from "./import-plan";
+import { exportFields, materialCsvCell, materialsCsvText } from "./export-cells";
+import { countStockChanges, parseCsvMoney, planMaterialsImport, summarizePlan, type ExistingMaterial } from "./import-plan";
 import { DEFAULT_OPTIONS, OPTION_TYPES, type OptionRow } from "./option-types";
 
 const options: OptionRow[] = OPTION_TYPES.flatMap((type) => DEFAULT_OPTIONS[type].map((o, i) => ({ type, value: o.value, label: o.label, sortOrder: i, isActive: true })));
@@ -12,7 +12,8 @@ const mat = (over: Partial<ExistingMaterial> = {}): ExistingMaterial => ({
   baseMaterial: "nhua", technique: "khac-laser", surfaceFinish: null, surfacePattern: null, colorCount: null, frontColorName: null, frontColorFamily: null,
   frontColorConfidence: null, backColorName: null, backColorFamily: null, backColorConfidence: null, seriesCode: null, aiVisualNote: null, photoIssue: null,
   classifyConfidence: null, needsReview: false, reviewNote: null, styleTags: [],
-  stockWidthMm: null, stockHeightMm: null, stockPrice: null, edgeMarginMm: null, gapMm: null, allowRotate: true, ...over,
+  stockWidthMm: null, stockHeightMm: null, stockPrice: null, edgeMarginMm: null, gapMm: null, allowRotate: true,
+  stockForm: "ROLL", wastePct: null, processes: null, rollWidths: [], ...over,
 });
 
 /** chất liệu đã có đủ thông số tấm (mm, đồng) */
@@ -257,5 +258,153 @@ describe("xuất rồi nhập lại (round trip)", () => {
     expect(p.map((x) => x.kind)).toEqual(["update", "unchanged", "unchanged"]);
     expect(updateOf(p[0]).stock?.changed).toEqual(["stockPrice"]);
     expect(countStockChanges(p)).toBe(1);
+  });
+});
+
+/** vật liệu cuộn đã có khổ 45 cm (có giá) và 67 cm (chưa có giá) */
+const priced = (over: Partial<ExistingMaterial> = {}) =>
+  mat({
+    rollWidths: [
+      { widthMm: 450, pricePerMeter: 100000 },
+      { widthMm: 670, pricePerMeter: null },
+    ],
+    ...over,
+  });
+
+describe("planMaterialsImport: giá 1 mét theo khổ cuộn và hao hụt", () => {
+  it("vật liệu chưa có khổ nào: ô có giá thì thêm khổ đó, ô trống không tạo khổ; không ghi thẳng vào data", () => {
+    const u = updateOf(plan("code,giaMet_kho45cm,giaMet_kho67cm\nZY-15,120000,\n", [mat()])[0]);
+    expect(u.data).toEqual({});
+    expect(u.changed).toEqual(["giaMet_kho45cm"]);
+    expect(u.pricing).toEqual({ changed: ["giaMet_kho45cm"], input: { stockForm: "ROLL", wastePct: null, processes: null, rollWidths: [{ widthMm: 450, pricePerMeter: 120000 }] } });
+    expect(u.stock).toBeUndefined();
+  });
+
+  it("đổi giá một khổ: khổ khác giữ nguyên, kể cả khổ chưa có giá", () => {
+    const u = updateOf(plan("code,giaMet_kho45cm,giaMet_kho67cm\nZY-15,,150000\n", [priced()])[0]);
+    expect(u.pricing?.changed).toEqual(["giaMet_kho67cm"]);
+    expect(u.pricing?.input.rollWidths).toEqual([
+      { widthMm: 450, pricePerMeter: 100000 },
+      { widthMm: 670, pricePerMeter: 150000 },
+    ]);
+  });
+
+  it("thêm khổ mới bằng một cột mới (khổ lẻ 45,5 cm): danh sách khổ sắp tăng dần", () => {
+    const u = updateOf(plan("code,giaMet_kho45.5cm,giaMet_kho30cm\nZY-15,110000,70000\n", [priced()])[0]);
+    expect(u.pricing?.input.rollWidths.map((w) => [w.widthMm, w.pricePerMeter])).toEqual([[300, 70000], [450, 100000], [455, 110000], [670, null]]);
+  });
+
+  it("số tiền gõ kiểu Excel: có dấu ngăn nghìn, có chữ đ, đều đọc đúng", () => {
+    expect(["120000", "120.000", "120,000", "1.250.000", "1500000.5", "120000 đ", "1 250 000"].map(parseCsvMoney)).toEqual([120000, 120000, 120000, 1250000, 1500000.5, 120000, 1250000]);
+    expect(["abc", "-5", "1.2.3", "", "12e3"].map(parseCsvMoney)).toEqual([null, null, null, null, null]);
+    // file Excel Việt Nam: ngăn cột bằng chấm phẩy, giá có dấu chấm ngăn nghìn
+    const u = updateOf(plan("code;giaMet_kho45cm\nZY-15;120.000\n", [priced()])[0]);
+    expect(u.pricing?.input.rollWidths[0]).toEqual({ widthMm: 450, pricePerMeter: 120000 });
+  });
+
+  it("[xoa] bỏ khổ khỏi vật liệu; xóa khổ vốn không có thì không đổi", () => {
+    const u = updateOf(plan("code,giaMet_kho67cm\nZY-15,[xoa]\n", [priced()])[0]);
+    expect(u.pricing).toEqual({ changed: ["giaMet_kho67cm"], input: { stockForm: "ROLL", wastePct: null, processes: null, rollWidths: [{ widthMm: 450, pricePerMeter: 100000 }] } });
+    expect(plan("code,giaMet_kho100cm\nZY-15,[xoa]\n", [priced()])[0].kind).toBe("unchanged");
+  });
+
+  it("giá y hệt hiện có: 'không đổi', không có kế hoạch ghi", () => {
+    const p = plan("code,giaMet_kho45cm,giaMet_kho67cm\nZY-15,100000,\n", [priced()]);
+    expect(p[0].kind).toBe("unchanged");
+    expect(countStockChanges(p)).toBe(0);
+  });
+
+  it("giá sai (chữ, số 0, số âm): báo lỗi đúng dòng, nêu khổ và tên cột; dòng tốt vẫn chạy", () => {
+    const p = plan("code,giaMet_kho45cm\nZY-15,abc\nB-1,0\nC-1,-5\nD-1,90000\n", [priced(), priced({ id: "b", code: "B-1" }), priced({ id: "c", code: "C-1" }), priced({ id: "d", code: "D-1" })]);
+    expect(p.map((x) => x.kind)).toEqual(["error", "error", "error", "update"]);
+    expect(p[0]).toMatchObject({ line: 2, message: 'Giá 1 mét khổ 45 cm: "abc" không phải số tiền lớn hơn 0 (cột giaMet_kho45cm).' });
+    expect(countStockChanges(p)).toBe(1);
+  });
+
+  it("hao hụt: đặt, xóa, số ngoài khoảng thì lỗi; khổ và giá không bị đụng tới", () => {
+    const set = updateOf(plan("code,haoHut_phanTram\nZY-15,5\n", [priced()])[0]);
+    expect(set.pricing?.changed).toEqual(["haoHut_phanTram"]); // đúng tên cột trong file
+    expect(set.pricing?.input).toMatchObject({ wastePct: 5, rollWidths: priced().rollWidths });
+    expect(updateOf(plan("code;haoHut_phanTram\nZY-15;2,5\n", [priced()])[0]).pricing?.input.wastePct).toBe(2.5);
+    expect(updateOf(plan("code,haoHut_phanTram\nZY-15,[xoa]\n", [priced({ wastePct: 5 })])[0]).pricing?.input.wastePct).toBeNull();
+    expect(plan("code,haoHut_phanTram\nZY-15,5\n", [priced({ wastePct: 5 })])[0].kind).toBe("unchanged");
+    const bad = plan("code,haoHut_phanTram\nZY-15,150\n", [priced()])[0];
+    expect(bad.kind === "error" && bad.message).toMatch(/Hao hụt.*0 đến 100/);
+  });
+
+  it("giữ nguyên dạng vật liệu và công đoạn đang có", () => {
+    const u = updateOf(plan("code,giaMet_kho45cm\nZY-15,120000\n", [priced({ stockForm: "SHEET", processes: "CUT" })])[0]);
+    expect(u.pricing?.input).toMatchObject({ stockForm: "SHEET", processes: ["CUT"] });
+    const none = updateOf(plan("code,giaMet_kho45cm\nZY-15,120000\n", [priced({ processes: "" })])[0]);
+    expect(none.pricing?.input.processes).toEqual([]); // "" = không có công đoạn máy, khác với trống (theo công nghệ)
+  });
+
+  it("thêm mới kèm giá mét: chất liệu mới là cuộn và có kế hoạch ghi giá", () => {
+    const p = plan("code,name,baseMaterial,technique,giaMet_kho45cm,giaMet_kho67cm\nNEW-1,Mới,nhua,khac-laser,90000,130000\n", []);
+    if (p[0].kind !== "create") throw new Error(`cần kind "create", nhận "${p[0].kind}"`);
+    expect(p[0].pricing?.input).toEqual({ stockForm: "ROLL", wastePct: null, processes: null, rollWidths: [{ widthMm: 450, pricePerMeter: 90000 }, { widthMm: 670, pricePerMeter: 130000 }] });
+    expect(countStockChanges(p)).toBe(1);
+  });
+
+  it("vừa đổi lề vừa đổi giá mét: cả hai kế hoạch nằm trong một dòng cập nhật", () => {
+    const p = plan("code,edgeMarginMm,giaMet_kho45cm\nZY-15,4,110000\n", [priced()]);
+    const u = updateOf(p[0]);
+    expect(u.changed).toEqual(["edgeMarginMm", "giaMet_kho45cm"]);
+    expect(u.stock?.input.edgeMarginMm).toBe(4);
+    expect(u.pricing?.input.rollWidths[0].pricePerMeter).toBe(110000);
+    expect(countStockChanges(p)).toBe(1);
+  });
+
+  it("chế độ chỉ thêm: mã đã có thì bỏ qua, không đổi giá", () => {
+    expect(plan("code,giaMet_kho45cm\nZY-15,120000\n", [priced()], "create-only")[0].kind).toBe("skip");
+  });
+});
+
+describe("file xuất của xưởng (vật liệu cuộn)", () => {
+  const rows: ExistingMaterial[] = [
+    priced({ id: "a", code: "A-1", wastePct: 3 }),
+    mat({ id: "b", code: "B-2" }), // chưa có khổ nào
+    priced({ id: "c", code: "C-3", rollWidths: [{ widthMm: 1000, pricePerMeter: 250000.5 }] }),
+  ];
+  const text = materialsCsvText(rows, [450, 670]);
+
+  it("không có 3 cột của tấm; cuối file là hao hụt rồi một cột giá cho mỗi khổ (khổ phổ biến và khổ đang dùng)", () => {
+    const header = parseCsv(text)[0];
+    for (const c of ["stockWidthMm", "stockHeightMm", "stockPrice"]) expect(header).not.toContain(c);
+    for (const c of ["edgeMarginMm", "gapMm", "allowRotate"]) expect(header).toContain(c);
+    expect(header.slice(-4)).toEqual(["haoHut_phanTram", "giaMet_kho45cm", "giaMet_kho67cm", "giaMet_kho100cm"]);
+    expect(text.startsWith("\ufeff")).toBe(true); // BOM cho Excel
+  });
+
+  it("ô giá là số thường; khổ chưa có giá và vật liệu không có khổ đó thì ô trống", () => {
+    const parsed = parseMaterialsCsv(text);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.rollWidthsMm).toEqual([450, 670, 1000]);
+    expect(parsed.rows[0].rollPrices).toEqual({ "450": "100000" });
+    expect(parsed.rows[0].values.wastePct).toBe("3");
+    expect(parsed.rows[1].rollPrices).toBeUndefined();
+    expect(parsed.rows[2].rollPrices).toEqual({ "1000": "250000.5" });
+  });
+
+  it("có vật liệu dạng tấm (hoặc còn số liệu tấm) thì file có đủ 3 cột của tấm", () => {
+    expect(exportFields(rows)).not.toContain("stockPrice");
+    expect(exportFields([...rows, mat({ id: "d", code: "D-4", stockForm: "SHEET" })])).toEqual([...MATERIAL_CSV_COLUMNS]);
+    expect(exportFields([stocked()])).toContain("stockWidthMm");
+  });
+
+  it("nhập lại chính file vừa xuất thì mọi dòng 'không đổi'", () => {
+    const p = plan(text, rows);
+    expect(p.map((x) => x.kind)).toEqual(["unchanged", "unchanged", "unchanged"]);
+    expect(countStockChanges(p)).toBe(0);
+  });
+
+  it("điền giá vào file xuất bằng Excel rồi nhập lại: chỉ dòng đó đổi, đúng khổ đó", () => {
+    const table = parseCsv(text);
+    const col = table[0].indexOf("giaMet_kho45cm");
+    table[2][col] = "95.000"; // dòng của B-2
+    const edited = table.map((r) => csvLine(r)).join("\r\n");
+    const p = plan(edited, rows);
+    expect(p.map((x) => x.kind)).toEqual(["unchanged", "update", "unchanged"]);
+    expect(updateOf(p[1]).pricing).toEqual({ changed: ["giaMet_kho45cm"], input: { stockForm: "ROLL", wastePct: null, processes: null, rollWidths: [{ widthMm: 450, pricePerMeter: 95000 }] } });
   });
 });

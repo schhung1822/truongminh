@@ -53,8 +53,8 @@ export function MachineCard({ tech }: { tech: TechniqueInfo }) {
           {tech.profileUpdatedAt && <span>Cập nhật {formatDateTime(tech.profileUpdatedAt)}</span>}
         </CardDescription>
         {tech.state !== "ok" && (
-          <p className={cn("text-sm", tech.state === "partial" ? "text-amber-700 dark:text-amber-400" : "text-red-700 dark:text-red-400")}>
-            {tech.state === "none" ? "Chưa có dòng thông số máy nào. Nhập các ô bên dưới rồi bấm Lưu." : `Còn thiếu: ${tech.missingLabels.join(", ")}.`}
+          <p className="text-sm text-muted-foreground">
+            {tech.state === "none" ? "Chưa có dòng thông số máy nào (không ảnh hưởng báo giá)." : `Còn ô trống: ${tech.missingLabels.join(", ")} (không ảnh hưởng báo giá).`}
           </p>
         )}
       </CardHeader>

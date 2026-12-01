@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Skeleton } from "@/components/ui/skeleton";
 import { listLogoQuotesAction, type QuoteListItem } from "./actions";
 import { fmtCm, fmtVnd } from "./format";
+import { PriceStatusBadge } from "./price-parts";
 import { QuoteStatusBadge } from "./status-badge";
 
 /** Các báo giá đã lưu của một logo (ai cũng xem được). `refreshKey` đổi thì tải lại, ví dụ sau khi lưu báo giá mới. */
@@ -37,10 +38,11 @@ export function QuoteList({ logoId, refreshKey }: { logoId: string; refreshKey: 
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{q.materialLabel}</span>
               <span className="block text-xs text-muted-foreground">
-                Logo {fmtCm(q.logoWidthMm)} cm · {q.perSheet} logo/tấm
+                Logo {fmtCm(q.logoWidthMm)} cm · {q.form === "ROLL" ? "cuộn" : `${q.perSheet} logo/tấm`}
                 {q.firstUnitPrice !== null ? ` · ${fmtVnd(q.firstUnitPrice)}/cái ở mốc đầu` : ""}
               </span>
             </span>
+            <PriceStatusBadge status={q.priceStatus} />
             <QuoteStatusBadge status={q.status} />
             <span className="text-xs text-muted-foreground">
               {q.createdByName} · {q.createdAtText}

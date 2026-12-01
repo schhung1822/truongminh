@@ -6,12 +6,13 @@ import { cn } from "@/lib/utils";
 
 const TABS = [
   { href: "/admin/quoting", label: "Tình trạng thông số" },
-  { href: "/admin/quoting/materials", label: "Tấm vật liệu" },
-  { href: "/admin/quoting/machines", label: "Thông số máy" },
+  { href: "/admin/quoting/materials", label: "Vật liệu" },
+  { href: "/admin/quoting/rates", label: "Đơn giá và mức phức tạp" },
   { href: "/admin/quoting/settings", label: "Cấu hình giá" },
-  { href: "/admin/quoting/history", label: "Lịch sử thay đổi" },
   { href: "/admin/quoting/times", label: "Thời gian máy thực tế" },
   { href: "/admin/quoting/calibration", label: "Hiệu chỉnh" },
+  { href: "/admin/quoting/history", label: "Lịch sử thay đổi" },
+  { href: "/admin/quoting/machines", label: "Thông số máy (cũ)" },
 ];
 
 /** Thanh mục con của khu Thiết lập báo giá. Mục đầu chỉ sáng khi đúng /admin/quoting. */

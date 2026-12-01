@@ -2,19 +2,18 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { CalculatorIcon, CheckIcon, ChevronRightIcon, GitCompareArrowsIcon, Loader2Icon, RotateCwIcon, SaveIcon } from "lucide-react";
+import { CalculatorIcon, CheckIcon, ChevronRightIcon, CircleIcon, GitCompareArrowsIcon, ImageIcon, Loader2Icon, RotateCwIcon, SaveIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { NativeSelect } from "@/components/ui/native-select";
-import { Textarea } from "@/components/ui/textarea";
 import type { BrandOption, CustomerOption, LogoOption } from "@/app/(app)/sessions/new/actions";
 import type { QuoteResponse } from "@/lib/quoting/store";
 import type { SizeSuggestion } from "@/lib/quoting/suggest";
-import { ENGRAVE_LEVELS, ENGRAVE_LEVEL_LABEL, type EngraveLevel } from "@/lib/quoting/types";
+import { DEFAULT_COMPLEXITY, type ComplexityLevel } from "@/lib/quoting/types";
+import { cn } from "@/lib/utils";
 import {
   calculateQuoteAction,
   compareMaterialsAction,
@@ -23,9 +22,11 @@ import {
   type CompareItem,
 } from "./actions";
 import { CompareTable } from "./compare-table";
-import { cmFieldFromMm, cmToMm, fmtDec, parseDecimal, parseQuantityList } from "./format";
-import { LogoPicker, type PickedLogo } from "./logo-picker";
-import { MaterialMultiPicker, MaterialPicker, type MaterialOption } from "./material-picker";
+import { ComplexityPicker, type ComplexitySampleView } from "./complexity-picker";
+import { cmFieldFromMm, cmToMm, fmtDec, fmtInt, parseDecimal, parseQuantityList } from "./format";
+import { LogoPickerDialog, type PickedLogo } from "./logo-picker";
+import type { MaterialOption } from "./material-info";
+import { MaterialMultiPicker, MaterialPicker } from "./material-picker";
 import { QuoteList } from "./quote-list";
 import { QuoteResultView, WarningBox } from "./quote-result";
 
@@ -36,14 +37,22 @@ type ResultState = {
   signature: string;
   logoId: string;
   materialId: string;
-  engrave: EngraveLevel;
+  complexity: ComplexityLevel;
+  /** khổ sale tự chọn cho vật liệu cuộn (null = hệ thống chọn rẻ nhất) */
+  rollChoice: RollChoice | null;
   brandName: string;
   logoUrl: string;
 };
 
+type RollChoice = { widthMm: number; rotated: boolean };
+
 export type QuoteToolProps = {
   customers: CustomerOption[];
   materials: MaterialOption[];
+  /** ảnh mẫu của từng mức phức tạp */
+  samples: ComplexitySampleView[];
+  /** các mốc số lượng chuẩn của xưởng, để nhắc trong ô số lượng (rỗng = chưa đặt) */
+  standardQuantities: number[];
   initial: { customer: CustomerOption; brand: BrandOption; logo: LogoOption } | null;
   initialMaterialId: string | null;
   sessionId: string | null;
@@ -51,15 +60,82 @@ export type QuoteToolProps = {
 
 const MAX_COMPARE_OTHERS = 3;
 
-/** Công cụ báo giá cho sale: chọn logo + chất liệu + kích thước, bấm Tính giá; xem bố cục, bảng giá, so sánh chất liệu, lưu báo giá. */
-export function QuoteTool({ customers, materials, initial, initialMaterialId, sessionId }: QuoteToolProps) {
+/**
+ * Bố cục màn rộng (từ 106rem = 1696px, tức màn 1920): form thành một cột hẹp ghim bên trái, kết quả nằm bên phải nên sửa
+ * thông số và xem giá không phải cuộn. Hẹp hơn thì form xếp 2 cột ở trên, kết quả ở dưới (bảng giá cần đủ bề ngang).
+ * Điểm ngắt phải ghi bằng rem như các điểm ngắt có sẵn (md, xl...): ghi bằng px thì Tailwind xếp sai thứ tự và bị md đè.
+ */
+const WIDE = {
+  columns: "min-[106rem]:grid-cols-[25rem_minmax(0,1fr)] min-[106rem]:items-start",
+  // thẻ form tự cuộn bên trong khi màn hình thấp; đáy thẻ không đệm để thanh nút ghim sát mép dưới
+  card: "min-[106rem]:sticky min-[106rem]:top-[4.5rem] min-[106rem]:max-h-[calc(100svh-11rem)] min-[106rem]:overflow-y-auto min-[106rem]:pb-0",
+  form: "min-[106rem]:grid-cols-1",
+  action: "min-[106rem]:sticky min-[106rem]:bottom-0 min-[106rem]:-mx-4 min-[106rem]:border-t min-[106rem]:bg-card min-[106rem]:px-4 min-[106rem]:pt-3 min-[106rem]:pb-4",
+};
+
+/** Nền caro để thấy phần trong suốt của logo. */
+const CHECKER: React.CSSProperties = {
+  backgroundColor: "#fff",
+  backgroundImage:
+    "linear-gradient(45deg,#e5e5e5 25%,transparent 25%),linear-gradient(-45deg,#e5e5e5 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#e5e5e5 75%),linear-gradient(-45deg,transparent 75%,#e5e5e5 75%)",
+  backgroundSize: "12px 12px",
+  backgroundPosition: "0 0,0 6px,6px -6px,-6px 0",
+};
+
+/** Một bước của form: số thứ tự, tên bước và nội dung. */
+function Step({ n, title, id, className, children }: { n: number; title: string; id: string; className?: string; children: React.ReactNode }) {
+  return (
+    <section className={cn("flex min-w-0 flex-col gap-2", className)} aria-labelledby={id}>
+      <h2 id={id} className="flex items-center gap-2 text-sm font-semibold">
+        <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-foreground text-[11px] leading-none font-semibold text-background tabular-nums" aria-hidden>
+          {n}
+        </span>
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+/** Khung chờ ở cột kết quả khi chưa tính giá: nhắc còn thiếu mục nào. */
+function EmptyResult({ steps }: { steps: { label: string; done: boolean }[] }) {
+  const ready = steps.every((s) => s.done);
+  return (
+    <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed bg-muted/20 px-4 py-10 text-center">
+      <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+        <CalculatorIcon className="size-6" aria-hidden />
+      </span>
+      <div>
+        <p className="font-medium">Chưa có bảng giá</p>
+        <p className="text-sm text-muted-foreground">{ready ? "Đã đủ thông tin. Bấm Tính giá để xem giá theo từng mốc số lượng." : "Điền đủ các mục sau rồi bấm Tính giá."}</p>
+      </div>
+      <ul className="flex flex-wrap justify-center gap-x-5 gap-y-1.5 text-sm">
+        {steps.map((s) => (
+          <li key={s.label} className={cn("flex items-center gap-1.5", s.done ? "text-foreground" : "text-muted-foreground")}>
+            {s.done ? <CheckIcon className="size-4 text-emerald-600" aria-hidden /> : <CircleIcon className="size-3.5" aria-hidden />}
+            {s.label}
+            <span className="sr-only">{s.done ? " (đã xong)" : " (chưa có)"}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * Công cụ báo giá cho sale. Bên trái (hoặc phía trên ở màn hẹp) là form: logo, chất liệu, kích thước, số lượng, mức phức tạp.
+ * Bên phải là kết quả: bảng giá kèm sao chép và lưu, phương án khổ, so sánh chất liệu, các báo giá đã lưu của logo.
+ * Logo và chất liệu đều chọn trong popup có ảnh để form luôn gọn.
+ */
+export function QuoteTool({ customers, materials, samples, standardQuantities, initial, initialMaterialId, sessionId }: QuoteToolProps) {
   const [logo, setLogo] = useState<PickedLogo | null>(initial ? { ...initial.logo, customer: initial.customer, brand: initial.brand } : null);
-  const [picking, setPicking] = useState(!initial);
-  const [materialId, setMaterialId] = useState(initialMaterialId ?? "");
+  const [logoDialog, setLogoDialog] = useState({ open: false, key: 0 });
+  const [materialId, setMaterialIdRaw] = useState(initialMaterialId ?? "");
   const [widthCm, setWidthCm] = useState("");
   const [heightCm, setHeightCm] = useState("");
   const [heightAuto, setHeightAuto] = useState(true);
-  const [engrave, setEngrave] = useState<EngraveLevel>("KHONG_KHAC");
+  const [complexity, setComplexity] = useState<ComplexityLevel>(DEFAULT_COMPLEXITY);
+  const [rollChoice, setRollChoice] = useState<RollChoice | null>(null);
   const [qtyText, setQtyText] = useState("");
   const [withStandard, setWithStandard] = useState(true);
   const [probe, setProbe] = useState<{ logoId: string; ratio: number; warnings: string[] } | null>(null);
@@ -74,7 +150,7 @@ export function QuoteTool({ customers, materials, initial, initialMaterialId, se
   const [comparePending, startCompare] = useTransition();
 
   const [note, setNote] = useState("");
-  const [saved, setSaved] = useState<{ id: string; signature: string } | null>(null);
+  const [saved, setSaved] = useState<{ id: string; signature: string; measureRequested: boolean } | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savePending, startSave] = useTransition();
   const [listKey, setListKey] = useState(0);
@@ -84,23 +160,32 @@ export function QuoteTool({ customers, materials, initial, initialMaterialId, se
 
   /* ---------- Giá trị dẫn xuất từ form ---------- */
   const logoId = logo?.id ?? null;
-  const probeMaterialId = materials[0]?.id ?? null;
 
   // Lấy tỉ lệ khung bao thật của logo sớm để điền chiều cao khi sale gõ chiều rộng (không có con số giá nào được dùng)
   useEffect(() => {
-    if (!logoId || !probeMaterialId) return;
+    if (!logoId) return;
     let cancelled = false;
-    probeLogoAction(logoId, probeMaterialId).then((r) => {
+    probeLogoAction(logoId).then((r) => {
       if (cancelled || "error" in r) return;
       setProbe({ logoId, ratio: r.ratio, warnings: r.warnings });
     });
     return () => {
       cancelled = true;
     };
-  }, [logoId, probeMaterialId]);
+  }, [logoId]);
 
+  /** Đổi chất liệu thì bỏ khổ đã tự chọn (mỗi vật liệu cuộn có các khổ riêng). */
+  function setMaterialId(id: string) {
+    setMaterialIdRaw(id);
+    setRollChoice(null);
+  }
+
+  // Có kết quả mới mà kết quả đang nằm ngoài tầm nhìn (màn hẹp: form ở trên, kết quả ở dưới) thì cuộn tới; đã thấy rồi thì để yên
   useEffect(() => {
-    if (result) resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const el = resultRef.current;
+    if (!result || !el) return;
+    const top = el.getBoundingClientRect().top;
+    if (top < 56 || top > window.innerHeight * 0.5) el.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [result]);
 
   const widthNum = parseDecimal(widthCm);
@@ -112,7 +197,7 @@ export function QuoteTool({ customers, materials, initial, initialMaterialId, se
   const heightMm = heightNum !== null && heightNum > 0 ? cmToMm(heightNum) : null;
   const qty = parseQuantityList(qtyText);
   const useStandard = qty.values.length > 0 && withStandard;
-  const signature = JSON.stringify([logoId, materialId, widthMm, heightAuto ? null : heightMm, engrave, qty.values, useStandard]);
+  const signature = JSON.stringify([logoId, materialId, widthMm, heightAuto ? null : heightMm, complexity, qty.values, useStandard, rollChoice]);
   const stale = !!result && result.signature !== signature;
   const probeWarnings = probe && probe.logoId === logoId ? probe.warnings : [];
 
@@ -135,35 +220,46 @@ export function QuoteTool({ customers, materials, initial, initialMaterialId, se
     setSaveError(null);
     setHeightAuto(true);
     setHeightCm("");
+    setRollChoice(null);
+    setComplexity(DEFAULT_COMPLEXITY);
   }
 
   function pickLogo(l: PickedLogo) {
     setLogo(l);
-    setPicking(false);
+    setLogoDialog((d) => ({ ...d, open: false }));
     resetForLogo();
   }
 
-  function calculate() {
+  /** Tính giá. `choice` là khổ cuộn sale vừa bấm chọn (undefined = giữ lựa chọn đang có). */
+  function calculate(choice?: RollChoice | null) {
     const problem = validate();
     if (problem) return setError(problem);
     setError(null);
-    const sig = signature;
-    const used = { logoId: logo!.id, materialId, engrave, brandName: logo!.brand.name, logoUrl: logo!.url };
+    const roll = choice === undefined ? rollChoice : choice;
+    const sig = JSON.stringify([logoId, materialId, widthMm, heightAuto ? null : heightMm, complexity, qty.values, useStandard, roll]);
+    const used = { logoId: logo!.id, materialId, complexity, rollChoice: roll, brandName: logo!.brand.name, logoUrl: logo!.url };
     startCalc(async () => {
       const r = await calculateQuoteAction({
         logoId: used.logoId,
         materialId: used.materialId,
         widthMm,
         heightMm: heightAuto ? null : heightMm,
-        engraveLevel: used.engrave,
+        complexity: used.complexity,
+        rollChoice: used.rollChoice,
         quantities: qty.values.length > 0 ? qty.values : undefined,
         includeStandard: useStandard,
       });
       if ("error" in r) return setError(r.error);
-      setResult({ data: r.data, quantities: r.quantities, signature: sig, logoId: used.logoId, materialId: used.materialId, engrave: used.engrave, brandName: used.brandName, logoUrl: used.logoUrl });
+      setResult({ data: r.data, quantities: r.quantities, signature: sig, logoId: used.logoId, materialId: used.materialId, complexity: used.complexity, rollChoice: used.rollChoice, brandName: used.brandName, logoUrl: used.logoUrl });
       setSaved(null);
       setSaveError(null);
     });
+  }
+
+  /** Sale đổi khổ cuộn (hoặc trả về tự chọn): tính lại ngay với khổ đó. */
+  function chooseRoll(choice: RollChoice | null) {
+    setRollChoice(choice);
+    calculate(choice);
   }
 
   function applySuggestion(s: SizeSuggestion) {
@@ -184,7 +280,7 @@ export function QuoteTool({ customers, materials, initial, initialMaterialId, se
         logoId: logo!.id,
         widthMm,
         heightMm: heightAuto ? null : heightMm,
-        engraveLevel: engrave,
+        complexity,
         quantities,
         materialIds: [materialId, ...compareIds],
       });
@@ -203,78 +299,116 @@ export function QuoteTool({ customers, materials, initial, initialMaterialId, se
         materialId: snapshot.materialId,
         widthMm: snapshot.data.logo.widthMm,
         heightMm: snapshot.data.logo.heightMm,
-        engraveLevel: snapshot.engrave,
+        complexity: snapshot.complexity,
+        rollChoice: snapshot.rollChoice,
         quantities: snapshot.quantities ?? undefined,
         sessionId,
         note: note.trim() || null,
       });
       if ("error" in r) return setSaveError(r.error);
-      setSaved({ id: r.id, signature: snapshot.signature });
+      setSaved({ id: r.id, signature: snapshot.signature, measureRequested: r.measureRequested });
       setListKey((k) => k + 1);
-      toast.success("Đã lưu báo giá.");
+      toast.success(r.measureRequested ? "Đã lưu báo giá và tạo yêu cầu đo." : "Đã lưu báo giá.");
     });
   }
 
   const savedHere = !!result && saved?.signature === result.signature;
   const okResult = !!result && result.data.view.ok;
   const materialsEmpty = materials.length === 0;
+  const standardText = standardQuantities.map(fmtInt).join(", ");
+
+  /** Ô ghi chú và nút lưu, đặt ngay dưới bảng giá cạnh nút sao chép. */
+  const saveBar = okResult ? (
+    <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-1.5">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Input
+          id="q-note"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          maxLength={2000}
+          placeholder="Ghi chú khi lưu (không bắt buộc)"
+          aria-label="Ghi chú khi lưu báo giá"
+          disabled={savePending}
+          className="h-9 min-w-44 flex-1 sm:max-w-xs"
+        />
+        <Button type="button" className="h-9" onClick={save} disabled={savePending || stale || savedHere}>
+          {savePending ? <Loader2Icon className="animate-spin" /> : savedHere ? <CheckIcon /> : <SaveIcon />}
+          {savePending ? "Đang lưu..." : savedHere ? "Đã lưu" : "Lưu báo giá"}
+        </Button>
+      </div>
+      {saveError ? (
+        <p role="alert" className="text-right text-xs text-destructive">
+          {saveError}
+        </p>
+      ) : savedHere && saved ? (
+        <p role="status" className="flex flex-wrap items-center justify-end gap-x-2 text-xs">
+          <span className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+            <CheckIcon className="size-3.5" />
+            {saved.measureRequested ? "Đã lưu báo giá và tạo yêu cầu đo cho thợ." : "Đã lưu báo giá."}
+          </span>
+          <Link href={`/quote/${saved.id}`} className="inline-flex items-center gap-0.5 font-medium text-primary underline underline-offset-2">
+            Xem báo giá <ChevronRightIcon className="size-3.5" />
+          </Link>
+        </p>
+      ) : (
+        <p className="text-right text-xs text-muted-foreground">{stale ? "Bạn đã đổi thông số. Bấm Tính giá lại rồi mới lưu được." : "Lưu thành báo giá nháp để gửi khách, đổi trạng thái và theo dõi việc đo."}</p>
+      )}
+    </div>
+  ) : null;
 
   return (
-    <div className="flex flex-col gap-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>Thông tin báo giá</CardTitle>
-          <CardDescription>Chọn logo, chất liệu và kích thước rồi bấm Tính giá. Giá do máy chủ tính, bạn chỉ cần nhập kích thước.</CardDescription>
-        </CardHeader>
+    <div className={cn("grid gap-6", WIDE.columns)}>
+      {/* ---------- Form ---------- */}
+      <Card className={WIDE.card}>
         <CardContent>
           <form
             ref={formRef}
-            className="flex scroll-mt-4 flex-col gap-5"
+            aria-label="Thông tin báo giá"
+            className={cn("grid scroll-mt-20 gap-x-6 gap-y-4 md:grid-cols-2", WIDE.form)}
             onSubmit={(e) => {
               e.preventDefault();
               calculate();
             }}
           >
-            {/* 1. Logo */}
-            <section className="flex flex-col gap-2" aria-labelledby="q-logo">
-              <h2 id="q-logo" className="text-sm font-semibold">
-                1. Logo
-              </h2>
-              {picking || !logo ? (
-                <LogoPicker
-                  customers={customers}
-                  initial={logo ? { customer: logo.customer, brand: logo.brand } : null}
-                  onPick={pickLogo}
-                  onCancel={logo ? () => setPicking(false) : undefined}
-                />
-              ) : (
-                <div className="flex flex-wrap items-center gap-3 rounded-xl border p-3">
-                  <span
-                    className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border"
-                    style={{
-                      backgroundColor: "#fff",
-                      backgroundImage:
-                        "linear-gradient(45deg,#e5e5e5 25%,transparent 25%),linear-gradient(-45deg,#e5e5e5 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#e5e5e5 75%),linear-gradient(-45deg,transparent 75%,#e5e5e5 75%)",
-                      backgroundSize: "16px 16px",
-                      backgroundPosition: "0 0,0 8px,8px -8px,-8px 0",
-                    }}
-                  >
-                    <img src={logo.url} alt="Logo đã chọn" className="max-h-full max-w-full object-contain" />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium">{logo.brand.name}</p>
-                    <p className="truncate text-sm text-muted-foreground">{logo.customer.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {logo.width}x{logo.height}px{logo.note ? ` · ${logo.note}` : ""}
-                      {ratio ? ` · tỉ lệ rộng:cao của khung bao thật ${fmtDec(ratio, 2)}` : ""}
-                    </p>
-                  </div>
-                  <Button type="button" variant="outline" className="h-9" onClick={() => setPicking(true)}>
-                    Đổi logo
-                  </Button>
-                </div>
-              )}
-              {!picking && <WarningBox warnings={probeWarnings} />}
+            <Step n={1} title="Logo" id="q-logo">
+              <button
+                type="button"
+                id="q-logo-picker"
+                onClick={() => setLogoDialog((d) => ({ open: true, key: d.key + 1 }))}
+                aria-haspopup="dialog"
+                className={cn(
+                  "group flex w-full items-center gap-3 rounded-xl border p-2.5 text-left transition-colors outline-none hover:border-foreground/30 hover:bg-muted/40 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
+                  !logo && "border-dashed",
+                )}
+              >
+                {logo ? (
+                  <>
+                    <span className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border" style={CHECKER}>
+                      <img src={logo.url} alt="Logo đã chọn" className="max-h-full max-w-full object-contain" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium">{logo.brand.name}</span>
+                      <span className="block truncate text-sm text-muted-foreground">{logo.customer.name}</span>
+                      <span className="block truncate text-xs text-muted-foreground" title={logo.note ?? undefined}>
+                        {logo.width}x{logo.height}px{ratio ? ` · rộng:cao ${fmtDec(ratio, 2)}` : ""}
+                        {logo.note ? ` · ${logo.note}` : ""}
+                      </span>
+                    </span>
+                    <span className="shrink-0 self-start rounded-md border px-2 py-1 text-xs font-medium text-muted-foreground transition-colors group-hover:border-foreground/40 group-hover:text-foreground">Đổi</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                      <ImageIcon className="size-5" aria-hidden />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium">Chọn logo</span>
+                      <span className="block text-xs text-muted-foreground">Theo khách hàng và thương hiệu, hoặc tải logo mới</span>
+                    </span>
+                  </>
+                )}
+              </button>
+              <WarningBox warnings={probeWarnings} compact />
               {sessionId && (
                 <p className="text-xs text-muted-foreground">
                   Báo giá sẽ được gắn với{" "}
@@ -284,13 +418,9 @@ export function QuoteTool({ customers, materials, initial, initialMaterialId, se
                   .
                 </p>
               )}
-            </section>
+            </Step>
 
-            {/* 2. Chất liệu */}
-            <section className="flex flex-col gap-2 sm:max-w-xl" aria-labelledby="q-material">
-              <h2 id="q-material" className="text-sm font-semibold">
-                2. Chất liệu
-              </h2>
+            <Step n={2} title="Chất liệu" id="q-material">
               {materialsEmpty ? (
                 <Alert>
                   <AlertDescription>Chưa có chất liệu nào đang bật. Nhờ quản trị viên bật chất liệu ở mục Quản trị.</AlertDescription>
@@ -298,25 +428,28 @@ export function QuoteTool({ customers, materials, initial, initialMaterialId, se
               ) : (
                 <MaterialPicker materials={materials} value={materialId} onChange={setMaterialId} id="q-material-picker" />
               )}
-            </section>
+            </Step>
 
-            {/* 3. Kích thước, mức khắc */}
-            <section className="flex flex-col gap-3" aria-labelledby="q-size">
-              <h2 id="q-size" className="text-sm font-semibold">
-                3. Kích thước và mức khắc
-              </h2>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="q-width">Chiều rộng logo (cm)</Label>
+            <Step n={3} title="Kích thước logo" id="q-size">
+              <div className="flex items-end gap-2">
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <Label htmlFor="q-width" className="text-xs font-normal text-muted-foreground">
+                    Rộng (cm)
+                  </Label>
                   <Input id="q-width" inputMode="decimal" autoComplete="off" placeholder="Ví dụ 5 hoặc 4,8" value={widthCm} onChange={(e) => setWidthCm(e.target.value)} className="h-10" />
                 </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="q-height">Chiều cao logo (cm)</Label>
+                <span className="pb-2.5 text-muted-foreground" aria-hidden>
+                  ×
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <Label htmlFor="q-height" className="text-xs font-normal text-muted-foreground">
+                    Cao (cm){heightAuto ? ", tự tính" : ""}
+                  </Label>
                   <Input
                     id="q-height"
                     inputMode="decimal"
                     autoComplete="off"
-                    placeholder="Tự tính theo tỉ lệ logo"
+                    placeholder="Tự tính"
                     value={heightText}
                     onChange={(e) => {
                       const v = e.target.value;
@@ -330,172 +463,144 @@ export function QuoteTool({ customers, materials, initial, initialMaterialId, se
                     }}
                     className="h-10"
                   />
-                  {heightAuto ? (
-                    <p className="text-xs text-muted-foreground">{ratio ? "Tự tính theo tỉ lệ thật của logo. Có thể sửa." : "Sẽ tự tính theo tỉ lệ logo khi bấm Tính giá. Có thể sửa."}</p>
-                  ) : (
-                    <button type="button" onClick={() => setHeightAuto(true)} className="flex items-center gap-1 self-start text-xs text-primary underline underline-offset-2">
-                      <RotateCwIcon className="size-3" /> Tự tính lại theo tỉ lệ logo
-                    </button>
-                  )}
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="q-engrave">Mức khắc</Label>
-                  <NativeSelect id="q-engrave" value={engrave} onChange={(e) => setEngrave(e.target.value as EngraveLevel)}>
-                    {ENGRAVE_LEVELS.map((l) => (
-                      <option key={l} value={l}>
-                        {ENGRAVE_LEVEL_LABEL[l]}
-                      </option>
-                    ))}
-                  </NativeSelect>
                 </div>
               </div>
-            </section>
-
-            {/* 4. Số lượng */}
-            <section className="flex flex-col gap-2 sm:max-w-xl" aria-labelledby="q-qty">
-              <h2 id="q-qty" className="text-sm font-semibold">
-                4. Mốc số lượng
-              </h2>
-              <p className="text-xs text-muted-foreground">Mặc định tính theo các mốc chuẩn của xưởng. Muốn xem thêm số lượng khác, nhập tối đa 6 số, cách nhau bằng dấu cách hoặc dấu phẩy.</p>
-              <Input
-                id="q-qty-input"
-                inputMode="numeric"
-                autoComplete="off"
-                placeholder="Ví dụ 75, 300 (để trống = mốc chuẩn)"
-                value={qtyText}
-                onChange={(e) => setQtyText(e.target.value)}
-                aria-label="Số lượng tùy chọn"
-                aria-invalid={!!qty.error}
-                className="h-10"
-              />
-              {qty.error && <p className="text-xs text-destructive">{qty.error}</p>}
-              {qty.values.length > 0 && (
-                <label className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={withStandard} onChange={(e) => setWithStandard(e.target.checked)} className="size-4" />
-                  Tính cả các mốc chuẩn của xưởng (bỏ chọn để chỉ tính số lượng vừa nhập)
-                </label>
+              {!heightAuto && (
+                <button type="button" onClick={() => setHeightAuto(true)} className="flex items-center gap-1 self-start text-xs text-primary underline underline-offset-2">
+                  <RotateCwIcon className="size-3" /> Tự tính lại chiều cao theo tỉ lệ logo
+                </button>
               )}
-            </section>
+            </Step>
 
-            {error && (
-              <Alert variant="destructive">
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
+            <Step n={4} title="Số lượng" id="q-qty">
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="q-qty-input" className="text-xs font-normal text-muted-foreground">
+                  {standardText ? `Mốc chuẩn của xưởng: ${standardText}` : "Tính theo các mốc chuẩn của xưởng"}
+                </Label>
+                <Input
+                  id="q-qty-input"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder="Thêm số lượng khác, ví dụ 75, 300"
+                  value={qtyText}
+                  onChange={(e) => setQtyText(e.target.value)}
+                  aria-invalid={!!qty.error}
+                  className="h-10"
+                />
+              </div>
+              {qty.error ? (
+                <p className="text-xs text-destructive">{qty.error}</p>
+              ) : qty.values.length > 0 ? (
+                <label className="flex items-center gap-2 text-xs">
+                  <input type="checkbox" checked={withStandard} onChange={(e) => setWithStandard(e.target.checked)} className="size-4" />
+                  Tính cả các mốc chuẩn (bỏ chọn để chỉ tính số vừa nhập)
+                </label>
+              ) : (
+                <p className="text-xs text-muted-foreground">Để trống thì tính theo mốc chuẩn; thêm tối đa 6 số.</p>
+              )}
+            </Step>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <Button type="submit" className="h-11 px-6" disabled={calcPending || !logo || materialsEmpty}>
+            <Step n={5} title="Mức phức tạp của logo" id="q-complexity">
+              <ComplexityPicker value={complexity} onChange={setComplexity} samples={samples} />
+            </Step>
+
+            {/* Nút tính giá: màn hẹp nằm ở ô cuối của lưới; màn rộng ghim ở đáy cột form để luôn thấy */}
+            <div className={cn("flex flex-col justify-end gap-3", WIDE.action)}>
+              {error && (
+                <Alert variant="destructive">
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              )}
+              <Button type="submit" className="h-11 w-full text-base" disabled={calcPending || materialsEmpty}>
                 {calcPending ? <Loader2Icon className="animate-spin" /> : <CalculatorIcon />}
-                {calcPending ? "Đang tính..." : "Tính giá"}
+                {calcPending ? "Đang tính..." : stale ? "Tính lại giá" : "Tính giá"}
               </Button>
-              {!logo && <span className="text-sm text-muted-foreground">Chọn logo để bắt đầu.</span>}
             </div>
           </form>
         </CardContent>
       </Card>
 
-      {logo && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Báo giá đã lưu của logo này</CardTitle>
-            <CardDescription>Bấm vào một báo giá để xem chi tiết hoặc đổi trạng thái.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <QuoteList logoId={logo.id} refreshKey={listKey} />
-          </CardContent>
-        </Card>
-      )}
+      {/* ---------- Kết quả ---------- */}
+      <div className="flex min-w-0 flex-col gap-6">
+        <div ref={resultRef} className="scroll-mt-20" aria-live="polite" aria-busy={calcPending}>
+          {result ? (
+            <div className={calcPending ? "opacity-60 transition-opacity" : "transition-opacity"}>
+              <QuoteResultView data={result.data} brandName={result.brandName} logoUrl={result.logoUrl} stale={stale} rollChoice={result.rollChoice} onApplySuggestion={applySuggestion} onChooseRoll={chooseRoll} footer={saveBar} />
+            </div>
+          ) : calcPending ? (
+            <p className="flex items-center justify-center gap-2 rounded-xl border border-dashed px-4 py-10 text-sm text-muted-foreground">
+              <Loader2Icon className="size-4 animate-spin" /> Đang tính giá...
+            </p>
+          ) : (
+            <EmptyResult
+              steps={[
+                { label: "Logo", done: !!logo },
+                { label: "Chất liệu", done: !!materialId },
+                { label: "Chiều rộng logo", done: widthMm !== null },
+              ]}
+            />
+          )}
+        </div>
 
-      <div ref={resultRef} className="scroll-mt-4" aria-live="polite" aria-busy={calcPending}>
-        {calcPending && !result && (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2Icon className="size-4 animate-spin" /> Đang tính giá và xếp logo lên tấm...
-          </p>
-        )}
-        {result && (
-          <div className={calcPending ? "opacity-60 transition-opacity" : "transition-opacity"}>
-            <QuoteResultView data={result.data} brandName={result.brandName} logoUrl={result.logoUrl} stale={stale} onApplySuggestion={applySuggestion} />
-          </div>
-        )}
-      </div>
-
-      {logo && !materialsEmpty && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <GitCompareArrowsIcon className="size-5" />
-              So sánh chất liệu
-            </CardTitle>
-            <CardDescription>Cùng logo và kích thước, thử thêm 1 đến {MAX_COMPARE_OTHERS} chất liệu khác (tối đa {MAX_COMPARE_OTHERS + 1} chất liệu, tính cả chất liệu đang chọn ở trên).</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            {!materialId ? (
-              <p className="text-sm text-muted-foreground">Chọn chất liệu chính ở phần 2 trước.</p>
-            ) : (
-              <>
-                <MaterialMultiPicker materials={materials} selected={compareIds} excludeId={materialId} max={MAX_COMPARE_OTHERS} onChange={setCompareIds} />
-                <div>
-                  <Button type="button" className="h-10" onClick={runCompare} disabled={comparePending || compareIds.length === 0}>
+        {logo && !materialsEmpty && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <GitCompareArrowsIcon className="size-4" />
+                So sánh chất liệu
+              </CardTitle>
+              <CardDescription>Cùng logo và kích thước, thêm tối đa {MAX_COMPARE_OTHERS} chất liệu khác để xem đơn giá cạnh nhau.</CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              {!materialId ? (
+                <p className="text-sm text-muted-foreground">Chọn chất liệu chính ở bước 2 trước.</p>
+              ) : (
+                <div className="flex flex-wrap items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <MaterialMultiPicker materials={materials} selected={compareIds} excludeId={materialId} max={MAX_COMPARE_OTHERS} onChange={setCompareIds} />
+                  </div>
+                  <Button type="button" variant="outline" className="h-9" onClick={runCompare} disabled={comparePending || compareIds.length === 0}>
                     {comparePending ? <Loader2Icon className="animate-spin" /> : <GitCompareArrowsIcon />}
                     {comparePending ? "Đang so sánh..." : "So sánh"}
                   </Button>
                 </div>
-              </>
-            )}
-            {compareError && (
-              <Alert variant="destructive">
-                <AlertDescription>{compareError}</AlertDescription>
-              </Alert>
-            )}
-            {compare && (
-              <div className="flex flex-col gap-2">
-                {compare.primaryId !== materialId && (
-                  <p className="text-xs text-muted-foreground">Bảng dưới là kết quả của lần so sánh trước (chất liệu chính đã đổi sau đó).</p>
-                )}
-                <CompareTable items={compare.items} primaryId={compare.primaryId} />
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
+              )}
+              {compareError && (
+                <Alert variant="destructive">
+                  <AlertDescription>{compareError}</AlertDescription>
+                </Alert>
+              )}
+              {compare && (
+                <div className="flex flex-col gap-2">
+                  {compare.primaryId !== materialId && <p className="text-xs text-muted-foreground">Bảng dưới là kết quả của lần so sánh trước (chất liệu chính đã đổi sau đó).</p>}
+                  <CompareTable items={compare.items} primaryId={compare.primaryId} />
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
-      {okResult && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Lưu báo giá</CardTitle>
-            <CardDescription>Máy chủ sẽ tính lại và lưu báo giá nháp đúng với kết quả đang xem. Lưu xong bạn có thể gửi khách và đổi trạng thái.</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <div className="flex flex-col gap-1.5 sm:max-w-xl">
-              <Label htmlFor="q-note">Ghi chú (không bắt buộc)</Label>
-              <Textarea id="q-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} placeholder="Ví dụ: khách cần gấp trước 20/11" disabled={savePending} />
-            </div>
-            {stale && <p className="text-sm text-muted-foreground">Bạn đã đổi thông số. Bấm Tính giá lại rồi mới lưu được.</p>}
-            {saveError && (
-              <Alert variant="destructive">
-                <AlertDescription>{saveError}</AlertDescription>
-              </Alert>
-            )}
-            {savedHere && saved && (
-              <Alert>
-                <AlertDescription className="flex flex-wrap items-center gap-2">
-                  <CheckIcon className="size-4 text-emerald-600" />
-                  Đã lưu báo giá.
-                  <Link href={`/quote/${saved.id}`} className="inline-flex items-center gap-1 font-medium text-primary underline underline-offset-2">
-                    Xem báo giá <ChevronRightIcon className="size-3.5" />
-                  </Link>
-                </AlertDescription>
-              </Alert>
-            )}
-            <div>
-              <Button type="button" className="h-10" onClick={save} disabled={savePending || stale || savedHere}>
-                {savePending ? <Loader2Icon className="animate-spin" /> : <SaveIcon />}
-                {savePending ? "Đang lưu..." : savedHere ? "Đã lưu" : "Lưu báo giá"}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+        {logo && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Báo giá đã lưu của logo này</CardTitle>
+              <CardDescription>Bấm vào một báo giá để xem chi tiết hoặc đổi trạng thái.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <QuoteList logoId={logo.id} refreshKey={listKey} />
+            </CardContent>
+          </Card>
+        )}
+      </div>
+
+      <LogoPickerDialog
+        key={logoDialog.key}
+        open={logoDialog.open}
+        onOpenChange={(open) => setLogoDialog((d) => ({ ...d, open }))}
+        customers={customers}
+        initial={logo ? { customer: logo.customer, brand: logo.brand } : null}
+        onPick={pickLogo}
+      />
     </div>
   );
 }

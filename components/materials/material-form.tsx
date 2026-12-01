@@ -187,7 +187,7 @@ export function MaterialForm({
 }: {
   initial?: MaterialFormInitial;
   options: OptionRow[];
-  /** Mục "Tấm vật liệu" (form riêng, nút lưu riêng) hiện thành tab "Giá & tấm" — chỉ có ở trang sửa, trang thêm mới không truyền. */
+  /** Mục thông số báo giá (form riêng, nút lưu riêng) hiện thành tab "Giá báo giá" — chỉ có ở trang sửa, trang thêm mới không truyền. */
   stockSlot?: React.ReactNode;
 }) {
   const router = useRouter();
@@ -314,7 +314,7 @@ export function MaterialForm({
               </TabsTrigger>
               {stockSlot && (
                 <TabsTrigger type="button" value="stock">
-                  Giá &amp; tấm
+                  Giá báo giá
                 </TabsTrigger>
               )}
             </TabsList>

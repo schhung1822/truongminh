@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { foldKey } from "@/lib/materials/option-types";
+import { rollWidthText } from "@/lib/quoting/roll";
 import type { MaterialRow } from "../data";
 import { MAX_BULK_ROWS } from "../bulk";
 import { MATERIAL_MISSING_CODES, MATERIAL_MISSING_SHORT } from "../status";
@@ -20,17 +21,30 @@ const NO_TECH = "__none";
 
 export type MaterialFilters = { q: string; group: string; tech: string; miss: string };
 
-const machineBad = (r: MaterialRow) => r.machine === "none" || r.machine === "missing";
-
 function matchMiss(r: MaterialRow, miss: string): boolean {
   if (!miss) return true;
-  if (miss === "any") return r.missing.length > 0 || machineBad(r);
-  if (miss === "complete") return r.missing.length === 0 && !machineBad(r) && r.machine !== null;
-  if (miss === "machine") return machineBad(r);
+  if (miss === "any") return r.missing.length > 0;
+  if (miss === "complete") return r.missing.length === 0;
+  if (miss === "sheet") return r.form === "SHEET";
   return r.missing.includes(miss);
 }
 
-export function MaterialsBoard({ rows, defaultGapMm, truncated, initial }: { rows: MaterialRow[]; defaultGapMm: number | null; truncated: boolean; initial: MaterialFilters }) {
+export function MaterialsBoard({
+  rows,
+  defaultGapMm,
+  defaultEdgeMarginMm,
+  commonWidthsMm,
+  truncated,
+  initial,
+}: {
+  rows: MaterialRow[];
+  defaultGapMm: number;
+  defaultEdgeMarginMm: number;
+  /** các khổ cuộn phổ biến của xưởng (mm), hiện sẵn ô nhập giá cho vật liệu chưa có khổ nào */
+  commonWidthsMm: number[];
+  truncated: boolean;
+  initial: MaterialFilters;
+}) {
   const [f, setF] = useState<MaterialFilters>(initial);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -57,6 +71,7 @@ export function MaterialsBoard({ rows, defaultGapMm, truncated, initial }: { row
   const current = Math.min(page, pages);
   const visible = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
   const selectedRows = useMemo(() => rows.filter((r) => selected.has(r.id)), [rows, selected]);
+  const selectedIds = useMemo(() => selectedRows.map((r) => r.id), [selectedRows]);
   const allVisibleSelected = visible.length > 0 && visible.every((r) => selected.has(r.id));
 
   function setFilter(patch: Partial<MaterialFilters>) {
@@ -95,8 +110,7 @@ export function MaterialsBoard({ rows, defaultGapMm, truncated, initial }: { row
   return (
     <div className="flex flex-col gap-4">
       <p className="max-w-3xl text-sm text-muted-foreground">
-        Chỉ hiện chất liệu đang bật. Kích thước tấm nhập bằng <b>cm</b>, lề và khoảng cách giữa logo bằng <b>mm</b>, giá một tấm bằng <b>đồng</b>. Ô trống là &quot;chưa có dữ liệu&quot; (chưa báo giá được). Khoảng cách để trống thì dùng mặc định chung
-        {defaultGapMm !== null ? ` (hiện là ${defaultGapMm} mm)` : " (chưa đặt ở Cấu hình giá)"}. Mỗi dòng có nút Lưu riêng.
+        Chỉ hiện chất liệu đang bật. Vật liệu của xưởng là <b>cuộn</b>: mỗi khổ (cm) có một <b>giá 1 mét dài</b>. Gõ giá vào ô của từng khổ rồi bấm Lưu ở cuối dòng; chưa có giá thì cứ để trống, bổ sung sau. Vật liệu chưa có khổ nào hiện sẵn các khổ phổ biến ({commonWidthsMm.map((w) => rollWidthText(w)).join(", ")}; sửa danh sách ở Cấu hình giá). Bấm <b>Khổ, hao hụt, công đoạn</b> để thêm hoặc bỏ khổ, nhập hao hụt, đổi công đoạn (chỉ cắt, hay khắc + cắt); tick nhiều vật liệu trước khi bấm thì lưu được cùng một bộ khổ và giá cho tất cả. Lề và khe để trống thì dùng mặc định chung (lề {defaultEdgeMarginMm} mm, khe {defaultGapMm} mm).
       </p>
       {truncated && <p className="text-sm text-amber-700 dark:text-amber-400">Có rất nhiều chất liệu đang bật; chỉ hiện {rows.length} chất liệu đầu tiên.</p>}
 
@@ -126,12 +140,12 @@ export function MaterialsBoard({ rows, defaultGapMm, truncated, initial }: { row
           <option value="">Mọi tình trạng</option>
           <option value="any">Chỉ chất liệu còn thiếu thông số</option>
           <option value="complete">Chỉ chất liệu đã đủ</option>
+          <option value="sheet">Chỉ vật liệu dạng tấm</option>
           {MATERIAL_MISSING_CODES.map((c) => (
             <option key={c} value={c}>
               Thiếu {MATERIAL_MISSING_SHORT[c]}
             </option>
           ))}
-          <option value="machine">Thông số máy chưa đủ</option>
         </NativeSelect>
         {hasFilter && (
           <Button type="button" variant="ghost" className="h-10" onClick={() => setFilter({ q: "", group: "", tech: "", miss: "" })}>
@@ -170,11 +184,9 @@ export function MaterialsBoard({ rows, defaultGapMm, truncated, initial }: { row
                     <Checkbox checked={allVisibleSelected} onCheckedChange={toggleVisible} aria-label="Chọn cả trang này" />
                   </TableHead>
                   <TableHead>Chất liệu</TableHead>
-                  <TableHead className="text-right">Rộng tấm (cm)</TableHead>
-                  <TableHead className="text-right">Cao tấm (cm)</TableHead>
-                  <TableHead className="text-right">Giá một tấm (đồng)</TableHead>
-                  <TableHead className="text-right">Lề tấm (mm)</TableHead>
-                  <TableHead className="text-right">Khoảng cách (mm)</TableHead>
+                  <TableHead>Khổ cuộn và giá 1 mét dài</TableHead>
+                  <TableHead className="text-right">Lề (mm)</TableHead>
+                  <TableHead className="text-right">Khe (mm)</TableHead>
                   <TableHead>Cho xoay</TableHead>
                   <TableHead>Còn thiếu</TableHead>
                   <TableHead className="pr-3" />
@@ -182,7 +194,7 @@ export function MaterialsBoard({ rows, defaultGapMm, truncated, initial }: { row
               </TableHeader>
               <TableBody>
                 {visible.map((r) => (
-                  <StockRow key={r.id} row={r} defaultGapMm={defaultGapMm} selected={selected.has(r.id)} onToggle={() => toggle(r.id)} />
+                  <StockRow key={r.id} row={r} defaultGapMm={defaultGapMm} defaultEdgeMarginMm={defaultEdgeMarginMm} commonWidthsMm={commonWidthsMm} selected={selected.has(r.id)} selectedIds={selectedIds} onToggle={() => toggle(r.id)} />
                 ))}
               </TableBody>
             </Table>

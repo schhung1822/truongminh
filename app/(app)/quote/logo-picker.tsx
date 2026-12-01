@@ -5,6 +5,7 @@ import { ImagePlusIcon, Loader2Icon, SearchIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -16,6 +17,7 @@ import {
   type CustomerOption,
   type LogoOption,
 } from "@/app/(app)/sessions/new/actions";
+import { cn } from "@/lib/utils";
 import { fold } from "./format";
 
 export type PickedLogo = LogoOption & { customer: CustomerOption; brand: BrandOption };
@@ -30,11 +32,14 @@ export function LogoPicker({
   initial,
   onPick,
   onCancel,
+  className,
 }: {
   customers: CustomerOption[];
   initial: { customer: CustomerOption; brand: BrandOption } | null;
   onPick: (logo: PickedLogo) => void;
   onCancel?: () => void;
+  /** đổi khung ngoài khi đặt trong popup (popup đã có khung riêng) */
+  className?: string;
 }) {
   const [customer, setCustomer] = useState<CustomerOption | null>(initial?.customer ?? null);
   const [brand, setBrand] = useState<BrandOption | null>(initial?.brand ?? null);
@@ -122,7 +127,7 @@ export function LogoPicker({
   ];
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border bg-muted/20 p-3">
+    <div className={cn("flex flex-col gap-3 rounded-xl border bg-muted/20 p-3", className)}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-0 flex-1">
           <PathBar crumbs={crumbs} />
@@ -214,6 +219,38 @@ export function LogoPicker({
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * Popup chọn logo cho công cụ báo giá: bọc LogoPicker trong hộp thoại để form báo giá luôn gọn.
+ * Nơi gọi đổi `key` mỗi lần mở để popup mở lại đúng thư mục của logo đang chọn.
+ */
+export function LogoPickerDialog({
+  open,
+  onOpenChange,
+  customers,
+  initial,
+  onPick,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  customers: CustomerOption[];
+  initial: { customer: CustomerOption; brand: BrandOption } | null;
+  onPick: (logo: PickedLogo) => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex h-[min(92svh,52rem)] flex-col gap-3 overflow-hidden sm:max-w-5xl">
+        <DialogHeader className="pr-8">
+          <DialogTitle>Chọn logo</DialogTitle>
+          <DialogDescription>Mở khách hàng, rồi thương hiệu, rồi bấm vào logo cần báo giá. Trong thư mục thương hiệu có ô tải logo mới.</DialogDescription>
+        </DialogHeader>
+        <div className="-m-1 min-h-0 flex-1 overflow-y-auto p-1">
+          <LogoPicker customers={customers} initial={initial} onPick={onPick} className="rounded-none border-0 bg-transparent p-0" />
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

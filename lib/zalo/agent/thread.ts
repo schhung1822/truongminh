@@ -3,6 +3,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { pendingAlive, type PendingPlan } from "./plan";
 import { trimThread, type RefTable, type ThreadMsg } from "./protocol";
+import { quoteAlive, readLastQuote, type LastQuote } from "./quote-text";
 
 /**
  * Trí nhớ ngắn hạn của trợ lý Zalo (bảng zalo_assistant_threads, D129): mỗi nhân viên trong mỗi cuộc chat một mạch.
@@ -12,7 +13,8 @@ import { trimThread, type RefTable, type ThreadMsg } from "./protocol";
 /** Để yên quá ngần này thì coi như chuyện mới: bỏ các lượt cũ và bảng mã tham chiếu. */
 export const THREAD_IDLE_RESET_MS = 2 * 60 * 60_000;
 
-export type ThreadState = RefTable & { messages: ThreadMsg[] };
+/** `quote` = bảng giá vừa tính trong mạch này (D137), để lệnh lưu báo giá chạy lại đúng các tham số đó; trống = không có. */
+export type ThreadState = RefTable & { messages: ThreadMsg[]; quote?: LastQuote | null };
 export type Thread = { chatId: string; staffId: string; state: ThreadState; pending: PendingPlan | null };
 
 const emptyState = (): ThreadState => ({ messages: [], refs: {}, seq: {} });
@@ -23,7 +25,8 @@ function readState(raw: unknown): ThreadState {
   const messages = Array.isArray(o.messages) ? o.messages.filter((m): m is ThreadMsg => !!m && typeof m === "object" && typeof m.c === "string" && (m.r === "u" || m.r === "a" || m.r === "t")) : [];
   const refs = o.refs && typeof o.refs === "object" && !Array.isArray(o.refs) ? o.refs : {};
   const seq = o.seq && typeof o.seq === "object" && !Array.isArray(o.seq) ? o.seq : {};
-  return { messages, refs, seq };
+  const quote = readLastQuote(o.quote);
+  return { messages, refs, seq, ...(quoteAlive(quote) ? { quote } : {}) };
 }
 
 export async function loadThread(chatId: string, staffId: string, now = Date.now()): Promise<Thread> {

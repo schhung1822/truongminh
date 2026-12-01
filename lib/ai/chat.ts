@@ -3,7 +3,7 @@ import { getEnv } from "@/lib/env";
 import { SUPPLIER_AI_MARKER } from "@/lib/fb/supplier-ai";
 import { MATERIAL_PICK_MARKER } from "@/lib/materials/suggest";
 import { ASSISTANT_MARKER, STEP_SUFFIX, TOOL_RESULT_PREFIX } from "@/lib/zalo/agent/protocol";
-import { PLAN_MARKER } from "@/lib/zalo/care-plan";
+import { PLAN_MARKER, POST_MARKER } from "@/lib/zalo/care-plan";
 
 /**
  * Chat AI qua kie.ai (kiểu OpenAI: POST {KIE_API_BASE}/{model}/v1/chat/completions, "Authorization: Bearer <key>").
@@ -153,6 +153,13 @@ export class MockChat implements ChatProvider {
       ]);
       return { text: JSON.stringify({ posts }), promptTokens: 20, completionTokens: 40 };
     }
+    // Viết hoặc viết lại một bài chăm sóc theo yêu cầu (D138): trả bài giả có nhắc lại yêu cầu để test nhận ra
+    if (sys.includes(POST_MARKER)) {
+      const usr = input.messages.find((m) => m.role === "user")?.content.map((p) => (p.type === "text" ? p.text : "")).join(" ") ?? "";
+      const want = /YÊU CẦU CỦA NHÂN VIÊN:\n([\s\S]*)$/.exec(usr)?.[1]?.trim() ?? "";
+      const rewrite = usr.includes("BÀI ĐANG CÓ:");
+      return { text: JSON.stringify({ text: `(Mock) ${rewrite ? "Bài viết lại" : "Bài mới"} theo yêu cầu: ${want.slice(0, 160)}` }), promptTokens: 20, completionTokens: 30 };
+    }
     // AI chọn chất liệu theo logo: chọn giả các chất liệu đầu danh sách, đủ số lượng được yêu cầu
     if (sys.includes(MATERIAL_PICK_MARKER)) {
       const usr = input.messages.find((m) => m.role === "user")?.content.map((p) => (p.type === "text" ? p.text : "")).join(" ") ?? "";
@@ -193,6 +200,32 @@ export class MockChat implements ChatProvider {
       const customer = /khách\s+([^,.?!]+)/.exec(said)?.[1]?.trim();
       if (/xong chưa|tiến độ/.test(t)) return reply({ tool: "tien_do", args: {} });
       if (/bao nhiêu lượt|hạn mức/.test(t)) return reply({ tool: "han_muc", args: {} });
+      // kịch bản chăm sóc nhóm (D138): "lên kịch bản nhóm Gió 2 ngày, chủ đề Giáng sinh", "sửa B2 ngắn hơn", "bỏ B3", "đăng B1 ngay"
+      const group = /nhóm\s+([^,.?!]+?)(?:\s+\d+\s*ngày|,|\.|$)/i.exec(said)?.[1]?.trim();
+      const postCodes = [...said.matchAll(/\bB\d+\b/gi)].map((m) => m[0].toUpperCase());
+      if (/lên kịch bản|soạn kịch bản/.test(t)) {
+        const days = /(\d+)\s*ngày/.exec(t)?.[1];
+        const brief = /(?:chủ đề|yêu cầu)\s+(.+)$/i.exec(said)?.[1]?.trim();
+        return reply({ tool: "len_kich_ban", args: { ...(group ? { nhom: group } : {}), ...(days ? { so_ngay: Number(days) } : {}), ...(brief ? { yeu_cau: brief } : {}), ...(/hôm nay/.test(t) ? { tu_hom_nay: true } : {}) } });
+      }
+      if (/xem kịch bản|lịch đăng|kịch bản nhóm/.test(t)) return reply({ tool: "xem_kich_ban", args: group ? { nhom: group } : {} });
+      if (postCodes.length && /\bbỏ\b/.test(t)) return reply({ tool: "bo_bai", args: { bai: postCodes } });
+      if (postCodes.length && /\bđăng\b/.test(t)) return reply({ tool: "dang_bai", args: { bai: postCodes[0] } });
+      if (postCodes.length && /sửa|đổi|viết lại/.test(t)) {
+        const clock = /(\d{1,2}(?::\d{2}|h\d{0,2}))/.exec(t)?.[1];
+        return reply({ tool: "sua_bai", args: { bai: postCodes[0], ...(clock ? { gio: clock } : { viet_lai: said.replace(/^.*?\bB\d+\b/i, "").trim() || "viết lại" }) } });
+      }
+      // tính giá (D137): "báo giá ảnh 2 số 3 rộng 5 cm 1000 cái", "tính giá chất liệu lw102 rộng 4,5cm"
+      if (/lưu (lại )?(báo |bảng )?giá/.test(t)) return reply({ tool: "luu_bao_gia", args: {} });
+      if (/báo giá|tính giá|giá bao nhiêu/.test(t)) {
+        const width = /(\d+(?:[.,]\d+)?)\s*cm/.exec(t)?.[1];
+        const code = /chất liệu\s+([\w-]+)/i.exec(said)?.[1];
+        const qty = [...t.matchAll(/(\d[\d.]*)\s*cái/g)].map((m) => m[1]);
+        return reply({
+          tool: "tinh_gia",
+          args: { ...(width ? { rong_cm: width } : {}), ...(code ? { chat_lieu: [code] } : {}), ...(nums.length ? { chon: [{ anh: image ? Number(image) : null, o: nums }] } : {}), ...(qty.length ? { so_luong: qty } : {}) },
+        });
+      }
       if (nums.length) return reply({ tool: "tao_thiet_ke_tu_catalog", args: { chon: [{ anh: image ? Number(image) : null, o: nums }], san_pham: /móc khóa/.test(t) ? "móc khóa" : "tem nhãn" } });
       if (/catalog|mẫu chất liệu|logo/.test(t)) return reply({ tool: "tao_catalog", args: { kieu: "bo_mac_dinh" } });
       if (customer) return reply({ tool: "tim_khach", args: { ten: customer } });

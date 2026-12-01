@@ -56,6 +56,11 @@ export const ISSUE_KINDS = {
     visible: false,
     advice: "Bot đã nhắc AI chạy lệnh. Thỉnh thoảng thì bình thường; nhiều thì nên xem lại model chat.",
   },
+  WRONG_TOOL: {
+    label: "AI định tạo ảnh khi chỉ được hỏi giá (đã chặn)",
+    visible: false,
+    advice: "Bot đã chặn lệnh tạo ảnh và nhắc AI dùng lệnh tính giá, không tốn lượt nào. Lặp lại nhiều thì nên xem lại model chat.",
+  },
   BAD_ARGS: {
     label: "AI đưa tham số sai cho lệnh",
     visible: false,

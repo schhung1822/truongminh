@@ -4,24 +4,30 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { MIN_SAMPLES } from "@/lib/quoting/calibration";
-import { machineProfileSchema, materialStockSchema } from "@/lib/quoting/schemas";
+import { addComplexitySample, deleteComplexitySample } from "@/lib/quoting/samples";
+import { complexityTimesSchema, machineProfileSchema, materialStockSchema } from "@/lib/quoting/schemas";
 import {
-  addMachineTimeLog,
+  addCalibrationSample,
   calibrationFor,
+  complexityCalibration,
   deleteMachineTimeLog,
+  listComplexityTimes,
   materialStockOf,
+  saveComplexityTimes,
   saveMachineProfile,
+  saveMaterialPricing,
   saveMaterialStock,
+  saveMinuteRates,
   saveQuoteSettings,
-  timeLogDefaultsFromQuote,
 } from "@/lib/quoting/store";
+import { isComplexityLevel, isProcess, isSizeClass, type ComplexityLevel, type Process, type SizeClass } from "@/lib/quoting/types";
 import { MAX_BULK_ROWS, parsePriceSpec, parseStockPatch, previewPriceChange, previewStockPatch, type PriceSpecText, type StockPatchText } from "./bulk";
-import { defaultsToRaw, timeRawToInput, type TimeRaw } from "./time-form";
 import { CALIBRATION_LABEL, isCalibrationKey, mergeCalibration, roundSuggestion, type CalibrationKey } from "./calibration-form";
-import { parseGrouped } from "./parse";
 import { machineRawToInput, MACHINE_FIELDS, type MachineRaw } from "./machine-form";
+import { complexityRawToInput, pricingRawToInput, ratesRawToInput, type ComplexityRaw, type PricingRaw, type ProcessMode, type RatesRaw } from "./pricing-form";
 import { settingsRawToInput, type SettingsRaw } from "./settings-input";
 import { stockRawToInput, type StockRaw } from "./stock-form";
+import { sampleRawToInput, type SampleRaw } from "./time-form";
 
 /**
  * Server Action của trang thiết lập báo giá. Mọi action: requireAdmin() ở đầu, dữ liệu từ trình duyệt coi như chưa tin được
@@ -42,7 +48,7 @@ function fail(e: unknown, what: string): { error: string } {
   return { error: `${what}: không ghi được vào cơ sở dữ liệu. Thử lại sau.` };
 }
 
-/* ---------- Tấm vật liệu: một dòng ---------- */
+/* ---------- Vật liệu: thông số tấm, lề, khe (một dòng) ---------- */
 
 function coerceStockRaw(v: unknown): StockRaw {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
@@ -66,7 +72,74 @@ export async function saveMaterialStockAction(materialId: string, raw: StockRaw)
   }
 }
 
+/* ---------- Vật liệu: dạng (tấm, cuộn), hao hụt, công đoạn, khổ cuộn ---------- */
+
+export async function saveMaterialPricingAction(materialId: string, raw: PricingRaw): Promise<ActionResult> {
+  const user = await requireAdmin();
+  const id = str(materialId);
+  if (!id || id.length > 40) return { error: "Chất liệu không hợp lệ." };
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const widthsIn = Array.isArray(o.widths) ? o.widths.slice(0, 30) : [];
+  const r = pricingRawToInput({
+    stockForm: o.stockForm === "ROLL" ? "ROLL" : "SHEET",
+    wastePct: str(o.wastePct),
+    processMode: str(o.processMode) as ProcessMode,
+    widths: widthsIn.map((w) => {
+      const x = (w && typeof w === "object" ? w : {}) as Record<string, unknown>;
+      return { widthCm: str(x.widthCm), pricePerMeter: str(x.pricePerMeter) };
+    }),
+  });
+  if ("error" in r) return { error: r.error };
+  try {
+    const { changed } = await saveMaterialPricing(id, r.input, user.id);
+    if (!changed) return { ok: "Không có gì thay đổi." };
+    refresh();
+    return { ok: "Đã lưu." };
+  } catch (e) {
+    if (e instanceof Error && e.message === "Không tìm thấy chất liệu.") return { error: e.message };
+    return fail(e, "Lưu thông số vật liệu");
+  }
+}
+
 /* ---------- Tấm vật liệu: đổi hàng loạt ---------- */
+
+/**
+ * Áp dụng cùng một bộ dạng vật liệu, khổ cuộn (kèm giá 1 mét), hao hụt và công đoạn cho nhiều vật liệu đã chọn, ví dụ đặt
+ * khổ 450 và 670 cho mọi decal cuộn một lần. Mỗi vật liệu lưu riêng bằng saveMaterialPricing nên có lịch sử từng dòng.
+ */
+export async function applyBulkPricingAction(input: { ids: string[]; raw: PricingRaw }): Promise<ActionResult> {
+  const user = await requireAdmin();
+  const ids = cleanIds(input?.ids);
+  if ("error" in ids) return ids;
+  const o = (input?.raw && typeof input.raw === "object" ? input.raw : {}) as Record<string, unknown>;
+  const widthsIn = Array.isArray(o.widths) ? o.widths.slice(0, 30) : [];
+  const r = pricingRawToInput({
+    stockForm: o.stockForm === "ROLL" ? "ROLL" : "SHEET",
+    wastePct: str(o.wastePct),
+    processMode: str(o.processMode) as ProcessMode,
+    widths: widthsIn.map((w) => {
+      const x = (w && typeof w === "object" ? w : {}) as Record<string, unknown>;
+      return { widthCm: str(x.widthCm), pricePerMeter: str(x.pricePerMeter) };
+    }),
+  });
+  if ("error" in r) return { error: r.error };
+  let changed = 0;
+  let same = 0;
+  let failedCount = 0;
+  for (const id of ids.list) {
+    try {
+      const res = await saveMaterialPricing(id, r.input, user.id);
+      if (res.changed) changed++;
+      else same++;
+    } catch (e) {
+      console.error("Áp dụng khổ cuộn hàng loạt, lỗi ở", id, e instanceof Error ? e.message : e);
+      failedCount++;
+    }
+  }
+  if (changed > 0) refresh();
+  const text = `Đã cập nhật ${changed} vật liệu${same > 0 ? `, ${same} dòng không đổi` : ""}${failedCount > 0 ? `, ${failedCount} dòng lỗi` : ""}.`;
+  return failedCount > 0 && changed === 0 ? { error: text } : { ok: text };
+}
 
 export type BulkReport = {
   changed: number;
@@ -200,7 +273,7 @@ export async function applyBulkStockAction(input: { ids: string[]; patch: StockP
   return summarize("Đã cập nhật", rep);
 }
 
-/* ---------- Thông số máy ---------- */
+/* ---------- Thông số máy (không còn ảnh hưởng giá, giữ để báo cáo) ---------- */
 
 function cleanTechnique(v: unknown): string | null {
   const t = str(v).trim();
@@ -231,18 +304,26 @@ export type SettingsActionResult = ActionResult & { tierErrors?: (string | null)
 export async function saveQuoteSettingsAction(raw: SettingsRaw): Promise<SettingsActionResult> {
   const user = await requireAdmin();
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const eng = (o.engrave && typeof o.engrave === "object" ? o.engrave : {}) as Record<string, unknown>;
   const tiersIn = Array.isArray(o.tiers) ? o.tiers.slice(0, 50) : [];
   const policy = str(o.lastSheetPolicy);
   const r = settingsRawToInput({
     defaultGapMm: str(o.defaultGapMm),
+    defaultEdgeMarginMm: str(o.defaultEdgeMarginMm),
     lastSheetPolicy: policy === "WHOLE_SHEET" || policy === "PRO_RATA" ? policy : "",
     roundTo: str(o.roundTo),
     quantities: str(o.quantities),
-    engrave: { IT: str(eng.IT), VUA: str(eng.VUA), NHIEU: str(eng.NHIEU) },
+    commonWidthsCm: str(o.commonWidthsCm),
+    sizeClassMaxCm: str(o.sizeClassMaxCm),
+    priceTolerancePct: str(o.priceTolerancePct),
+    measureDeadlineMinutes: str(o.measureDeadlineMinutes),
+    machineWorkWidthCm: str(o.machineWorkWidthCm),
+    machineWorkHeightCm: str(o.machineWorkHeightCm),
+    workStart: str(o.workStart),
+    workEnd: str(o.workEnd),
+    workDays: Array.isArray(o.workDays) ? o.workDays.filter((d): d is number => typeof d === "number").slice(0, 7) : [],
     tiers: tiersIn.map((t) => {
       const x = (t && typeof t === "object" ? t : {}) as Record<string, unknown>;
-      return { fromQty: str(x.fromQty), toQty: str(x.toQty), markupPct: str(x.markupPct) };
+      return { fromQty: str(x.fromQty), toQty: str(x.toQty), pct: str(x.pct) };
     }),
   });
   if ("error" in r) return { error: r.error, tierErrors: r.tierErrors };
@@ -256,27 +337,97 @@ export async function saveQuoteSettingsAction(raw: SettingsRaw): Promise<Setting
   }
 }
 
+/* ---------- Đơn giá 1 phút, bảng mức phức tạp, ảnh mẫu ---------- */
+
+const strRecord = (v: unknown): Record<string, string> => {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries(o)
+      .slice(0, 100)
+      .map(([k, x]) => [k, str(x)]),
+  );
+};
+
+export async function saveMinuteRatesAction(raw: RatesRaw): Promise<ActionResult> {
+  const user = await requireAdmin();
+  const r = ratesRawToInput(strRecord(raw));
+  if ("error" in r) return { error: r.error };
+  try {
+    const { changed } = await saveMinuteRates(r.input, user.id);
+    if (changed === 0) return { ok: "Không có gì thay đổi." };
+    refresh();
+    return { ok: `Đã lưu ${changed} đơn giá.` };
+  } catch (e) {
+    return fail(e, "Lưu đơn giá phút");
+  }
+}
+
+export async function saveComplexityTimesAction(raw: ComplexityRaw): Promise<ActionResult> {
+  const user = await requireAdmin();
+  const r = complexityRawToInput(strRecord(raw));
+  if ("error" in r) return { error: r.error };
+  try {
+    const { changed } = await saveComplexityTimes(r.input, user.id);
+    if (changed === 0) return { ok: "Không có gì thay đổi." };
+    refresh();
+    return { ok: `Đã lưu ${changed} ô của bảng mức phức tạp.` };
+  } catch (e) {
+    return fail(e, "Lưu bảng mức phức tạp");
+  }
+}
+
+/** Thêm một ảnh mẫu cho một mức phức tạp. Nhận FormData: level, file, caption. */
+export async function addComplexitySampleAction(form: FormData): Promise<ActionResult> {
+  const user = await requireAdmin();
+  const file = form.get("file");
+  if (!(file instanceof File) || file.size === 0) return { error: "Chưa chọn ảnh." };
+  try {
+    const r = await addComplexitySample({ level: str(form.get("level")), body: Buffer.from(await file.arrayBuffer()), caption: str(form.get("caption")) }, user.id);
+    if ("error" in r) return { error: r.error };
+    refresh();
+    return { ok: "Đã thêm ảnh mẫu." };
+  } catch (e) {
+    return fail(e, "Thêm ảnh mẫu");
+  }
+}
+
+export async function deleteComplexitySampleAction(id: string): Promise<ActionResult> {
+  await requireAdmin();
+  const sampleId = str(id);
+  if (!sampleId || sampleId.length > 40) return { error: "Ảnh mẫu không hợp lệ." };
+  try {
+    await deleteComplexitySample(sampleId);
+    refresh();
+    return { ok: "Đã xóa ảnh mẫu." };
+  } catch (e) {
+    return fail(e, "Xóa ảnh mẫu");
+  }
+}
+
 /* ---------- Thời gian máy thực tế ---------- */
 
-export async function addTimeLogAction(raw: TimeRaw): Promise<ActionResult> {
+/** Ghi một số đo KHÔNG gắn báo giá (thợ đo logo cũ để dựng bảng mức phức tạp). Số đo cho một báo giá đi qua submitMeasurementAction ở /quote. */
+export async function addCalibrationSampleAction(raw: SampleRaw): Promise<ActionResult> {
   const user = await requireAdmin();
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const r = timeRawToInput({
+  const r = sampleRawToInput({
     description: str(o.description),
-    technique: str(o.technique),
-    totalCutMm: str(o.totalCutMm),
-    engraveAreaMm2: str(o.engraveAreaMm2),
-    sheets: str(o.sheets),
-    actualMinutes: str(o.actualMinutes),
-    quoteId: str(o.quoteId),
+    process: str(o.process),
+    widthCm: str(o.widthCm),
+    heightCm: str(o.heightCm),
+    complexity: str(o.complexity),
+    totalSeconds: str(o.totalSeconds),
+    pieces: str(o.pieces),
+    source: str(o.source),
   });
   if ("error" in r) return { error: r.error };
   try {
-    await addMachineTimeLog(r.input, user.id);
+    const res = await addCalibrationSample({ id: user.id, role: user.role }, r.input);
+    if ("error" in res) return { error: res.error };
     refresh();
-    return { ok: "Đã ghi thời gian máy của đơn này." };
+    return { ok: "Đã ghi số đo." };
   } catch (e) {
-    return fail(e, "Ghi thời gian máy");
+    return fail(e, "Ghi số đo");
   }
 }
 
@@ -293,30 +444,45 @@ export async function deleteTimeLogAction(id: string): Promise<ActionResult> {
   }
 }
 
-export type TimeDefaultsResult = { error: string } | { defaults: Pick<TimeRaw, "technique" | "totalCutMm" | "engraveAreaMm2" | "sheets" | "description"> };
+/* ---------- Hiệu chỉnh bảng mức phức tạp (mục 5.5) ---------- */
 
-/** "Điền sẵn từ báo giá": nhận mã báo giá và mốc số lượng, trả số liệu để điền vào form (chưa ghi gì). */
-export async function timeDefaultsFromQuoteAction(quoteId: string, quantity: string): Promise<TimeDefaultsResult> {
-  await requireAdmin();
-  const id = str(quoteId).trim();
-  if (!id || id.length > 40) return { error: "Vui lòng nhập mã báo giá." };
-  const q = parseGrouped(str(quantity));
-  if (typeof q !== "number" || !Number.isInteger(q) || q < 1) return { error: "Số lượng phải là số nguyên từ 1." };
+export type ComplexityPick = { process: Process; sizeClass: SizeClass; level: ComplexityLevel; value: number };
+
+/**
+ * Áp dụng trung vị giây/cái thật vào các ô admin đã chọn của bảng mức phức tạp. Tính lại trên máy chủ và đối chiếu với số
+ * admin đã thấy (có số đo mới thì báo tải lại). Các ô khác giữ nguyên. Bảng chỉ đổi khi admin bấm.
+ */
+export async function applyComplexityCalibrationAction(picks: ComplexityPick[]): Promise<ActionResult> {
+  const user = await requireAdmin();
+  if (!Array.isArray(picks) || picks.length === 0) return { error: "Chưa chọn ô nào để áp dụng." };
+  if (picks.length > 16) return { error: "Dữ liệu không hợp lệ." };
+  const [report, current] = await Promise.all([complexityCalibration(), listComplexityTimes()]);
+  const next = new Map(current.map((c) => [`${c.process}:${c.sizeClass}:${c.level}`, c]));
+  for (const p of picks) {
+    if (!p || !isProcess(p.process) || !isSizeClass(p.sizeClass) || !isComplexityLevel(p.level)) return { error: "Ô không hợp lệ." };
+    const cell = report.cells.find((c) => c.process === p.process && c.sizeClass === p.sizeClass && c.complexity === p.level);
+    if (!cell || cell.median === null) return { error: "Ô được chọn chưa có số đo nào." };
+    const now = roundSuggestion(cell.median);
+    if (typeof p.value !== "number" || Math.abs(now - p.value) > 1e-9) return { error: "Trung vị đã thay đổi từ lúc bạn mở trang (có thêm số đo mới). Hãy tải lại trang rồi xem lại." };
+    next.set(`${p.process}:${p.sizeClass}:${p.level}`, { process: p.process, sizeClass: p.sizeClass, level: p.level, secondsPerPiece: now });
+  }
+  const parsed = complexityTimesSchema.safeParse([...next.values()]);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Dữ liệu không hợp lệ." };
   try {
-    const r = await timeLogDefaultsFromQuote(id, q);
-    if ("error" in r) return { error: r.error };
-    return { defaults: defaultsToRaw(r) };
+    const { changed } = await saveComplexityTimes(parsed.data, user.id);
+    refresh();
+    return { ok: changed > 0 ? `Đã áp dụng ${changed} ô vào bảng mức phức tạp.` : "Không có gì thay đổi (bảng đang dùng đã đúng bằng trung vị)." };
   } catch (e) {
-    return fail(e, "Đọc báo giá");
+    return fail(e, "Áp dụng hiệu chỉnh");
   }
 }
 
-/* ---------- Hiệu chỉnh ---------- */
+/* ---------- Hồi quy tốc độ máy (số liệu cũ, không ảnh hưởng giá) ---------- */
 
 export type CalibrationPick = { key: CalibrationKey; value: number };
 
 /**
- * Áp dụng đề xuất hiệu chỉnh: tính lại trên máy chủ, đối chiếu với số admin đã thấy, chỉ đổi các trường được chọn
+ * Áp dụng đề xuất hồi quy tốc độ máy: tính lại trên máy chủ, đối chiếu với số admin đã thấy, chỉ đổi các trường được chọn
  * (gộp vào dòng thông số máy hiện có, giữ nguyên các trường khác) rồi lưu qua saveMachineProfile.
  */
 export async function applyCalibrationAction(technique: string, picks: CalibrationPick[]): Promise<ActionResult> {

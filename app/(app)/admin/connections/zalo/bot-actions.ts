@@ -8,6 +8,8 @@ import { decryptSecret, encryptSecret } from "@/lib/crypto/secret-box";
 import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import { clientFromEncryptedToken, envBotClient, newWebhookSecret, tokenHint, zaloWebhookUrl } from "@/lib/zalo";
+import { BOT_ROLE_LABEL, isBotRole } from "@/lib/zalo/bot-roles";
+import { updateZaloSettings } from "@/lib/zalo/settings";
 import { ZaloClient, ZaloError } from "@/lib/zalo/client";
 
 export type BotActionResult = { error?: string; ok?: string };
@@ -111,6 +113,29 @@ export async function updateZaloBotAction(id: string, patch: { name?: string; is
   if (typeof patch.isActive === "boolean") await logActivity({ actor: admin, action: "ZALO_BOT_TOGGLE", target: botName, detail: patch.isActive ? "Bật" : "Tắt" });
   refresh();
   return { ok: patch.isActive === undefined ? "Đã lưu." : patch.isActive ? "Đã bật bot." : "Đã tắt bot." };
+}
+
+/**
+ * Đổi vai trò của một bot (D138): vai trò quyết định bot nhận nhóm việc nào của trợ lý. `id` trống = bot đặt trong .env
+ * (vai trò của nó lưu ở cấu hình zalo.envBotRole vì bot đó không có dòng trong bảng zalo_bots). Có hiệu lực ngay từ tin kế tiếp.
+ */
+export async function setZaloBotRoleAction(id: string | null, role: string): Promise<BotActionResult> {
+  const admin = await requireAdmin();
+  if (!isBotRole(role)) return { error: "Vai trò không hợp lệ." };
+  let botName = "Bot trong file .env";
+  if (id) {
+    try {
+      botName = (await db.zaloBot.update({ where: { id }, data: { role }, select: { name: true } })).name;
+    } catch {
+      return { error: "Không tìm thấy bot." };
+    }
+  } else {
+    const r = await updateZaloSettings({ envBotRole: role });
+    if (!r.ok) return { error: r.error };
+  }
+  await logActivity({ actor: admin, action: "ZALO_BOT_ROLE", target: botName, detail: BOT_ROLE_LABEL[role] });
+  refresh();
+  return { ok: `Đã đổi vai trò của ${botName} thành "${BOT_ROLE_LABEL[role]}".` };
 }
 
 /** Thay token của một bot đã kết nối (khi tạo lại token trên Zalo). Token mới phải là của chính bot đó. */

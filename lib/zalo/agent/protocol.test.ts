@@ -71,6 +71,35 @@ describe("buildSystemPrompt", () => {
     expect(p).not.toContain("MÃ ĐÃ BIẾT:");
   });
 
+  it("quy tắc riêng của từng loại việc chỉ có khi lệnh đó có mặt (bot chỉ lo một việc thì lời dặn ngắn hơn)", () => {
+    const quote: ToolSpec = { name: "tinh_gia", usage: "rong_cm", description: "Tính giá." };
+    const care: ToolSpec = { name: "len_kich_ban", usage: "nhom*", description: "Lên kịch bản." };
+    const none = buildSystemPrompt(tools, facts);
+    expect(none).not.toContain("Hỏi giá, báo giá");
+    expect(none).not.toContain("Kịch bản chăm sóc nhóm:");
+    const onlyCare = buildSystemPrompt([care], facts);
+    expect(onlyCare).toContain("10. Kịch bản chăm sóc nhóm: các lệnh tự gửi danh sách và nội dung bài");
+    expect(onlyCare).not.toContain("Hỏi giá, báo giá");
+    const both = buildSystemPrompt([...tools, quote, care], facts);
+    expect(both).toContain("10. Hỏi giá, báo giá: lệnh tinh_gia (không dùng hoi_kien_thuc, không tạo ảnh hay catalog).");
+    expect(both).toContain("11. Kịch bản chăm sóc nhóm:");
+    expect(both.length).toBeGreaterThan(none.length + 300);
+  });
+
+  it("dòng bối cảnh thêm (theo vai trò bot và nơi nhắn) được chép vào mục BỐI CẢNH", () => {
+    const p = buildSystemPrompt(tools, { ...facts, notes: ["Kịch bản chăm sóc nhóm chỉ làm ở chat riêng với bot."] });
+    expect(p).toContain("- Kịch bản chăm sóc nhóm chỉ làm ở chat riêng với bot.");
+  });
+
+  it("dặn dùng lệnh tinh_gia cho câu hỏi giá; có bảng giá vừa tính thì nhắc lệnh lưu, không có thì không tốn dòng nào", () => {
+    const plain = buildSystemPrompt([...tools, { name: "tinh_gia", usage: "rong_cm", description: "Tính giá." }], facts);
+    expect(plain).toContain("10. Hỏi giá, báo giá: lệnh tinh_gia (không dùng hoi_kien_thuc, không tạo ảnh hay catalog).");
+    expect(plain).toContain("Có kích thước logo (ngang hoặc cao) là ra lệnh ngay");
+    expect(plain).not.toContain("BẢNG GIÁ VỪA TÍNH");
+    const withQuote = buildSystemPrompt(tools, { ...facts, lastQuote: "Gió, logo rộng 5 cm, chất liệu LW102" });
+    expect(withQuote).toContain("- BẢNG GIÁ VỪA TÍNH, chưa lưu: Gió, logo rộng 5 cm, chất liệu LW102. Họ bảo lưu thì lệnh luu_bao_gia.");
+  });
+
   it("trong nhóm thì dặn không nhắc khách khác; có việc chờ và mã đã biết thì ghi rõ", () => {
     const p = buildSystemPrompt(tools, { ...facts, groupName: "Cà phê Gió", hasRecentImage: true, lastCatalogImages: 3, pending: "Em sẽ tạo 4 ảnh thiết kế móc khóa.", knownRefs: ["K1 = khách Anh Minh", "L1 = logo Lascote"] });
     expect(p).toContain('nhóm Zalo "Cà phê Gió"');

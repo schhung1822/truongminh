@@ -1,4 +1,5 @@
 import "server-only";
+import { BOT_ROLES } from "./bot-roles";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { DEFAULT_PIN_FEED_CAPTION, DEFAULT_PIN_FEED_INTERVAL_SEC, PIN_FEED_INTERVAL_MAX_SEC, PIN_FEED_INTERVAL_MIN_SEC } from "@/lib/pinterest/feed";
@@ -27,6 +28,8 @@ export const zaloSettingsSchema = z.object({
    */
   agent: z.boolean(),
 
+  /** Vai trò của bot đặt trong file .env (bot đó không có dòng trong bảng zalo_bots); xem lib/zalo/bot-roles.ts (D138). */
+  envBotRole: z.enum(BOT_ROLES),
   /** Tên bot hiển thị trên Zalo (để nhận ra và bỏ chữ @tag). Có tên thì chỉ tin nhắc đến tên này mới là lệnh; bỏ trống thì mọi tin bot nhận được từ nhân viên đều là lệnh. */
   agentTagName: z.string().trim().max(60),
   /** Model chat của kie.ai, ví dụ gpt-5-2. */
@@ -81,6 +84,7 @@ export const ZALO_SETTING_DEFAULTS: ZaloSettings = {
   pairing: true,
   commands: true,
   agent: false,
+  envBotRole: "FULL",
   agentTagName: "",
   chatModel: "gpt-5-2",
   enabledCommands: ["help", "status", "today", "reset"],

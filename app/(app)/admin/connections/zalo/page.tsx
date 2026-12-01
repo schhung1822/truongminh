@@ -6,6 +6,7 @@ import { getEnv } from "@/lib/env";
 import { fmtAgo, fmtDateTime } from "@/lib/fb/format";
 import { dayKey } from "@/lib/time";
 import { zaloWebhookUrl } from "@/lib/zalo";
+import { botRoleOf } from "@/lib/zalo/bot-roles";
 import { getZaloSettings } from "@/lib/zalo/settings";
 import { botKeyOf, loadBotUsage, type BotUsage } from "@/lib/zalo/usage";
 import { AccountsBoard, type AccountRow } from "./accounts-board";
@@ -46,6 +47,7 @@ export default async function ZaloConnectionPage() {
     bots.push({
       id: null,
       name: "Bot trong file .env",
+      role: settings.envBotRole,
       accountName: null,
       tokenHint: env.ZALO_BOT_TOKEN.slice(-4),
       isActive: true,
@@ -65,6 +67,7 @@ export default async function ZaloConnectionPage() {
     bots.push({
       id: b.id,
       name: b.name,
+      role: botRoleOf(b.role),
       accountName: b.accountName,
       tokenHint: b.tokenHint,
       isActive: b.isActive,

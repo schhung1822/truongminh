@@ -37,10 +37,19 @@ export default async function ImportPage() {
               confidence, needsReview (TRUE/FALSE), reviewNote, isActive, sortOrder</code>. Cột nào không có thì không bị đụng tới.
             </li>
             <li>
-              Thông số tấm để báo giá, <b>dùng đúng đơn vị lưu trữ</b> (khác form sửa chất liệu, nơi kích thước tấm tính bằng cm):{" "}
-              <code>stockWidthMm</code> (rộng tấm, mm), <code>stockHeightMm</code> (cao tấm, mm), <code>stockPrice</code> (giá một tấm, đồng, số liền không dấu ngăn nghìn),{" "}
-              <code>edgeMarginMm</code> (lề tấm, mm), <code>gapMm</code> (khoảng cách giữa logo, mm), <code>allowRotate</code> (TRUE/FALSE). Rộng, cao, giá phải lớn hơn 0; lề và khoảng cách từ 0
-              trở lên. Ô trống = giữ nguyên, <code>[xoa]</code> = xóa (chưa có dữ liệu). Thay đổi được ghi ở Quản trị &gt; Thiết lập báo giá &gt; Lịch sử thay đổi.
+              <b>Giá vật liệu cuộn để báo giá:</b> mỗi khổ một cột, tên cột ghi khổ bằng cm, ví dụ <code>giaMet_kho45cm</code>, <code>giaMet_kho67cm</code>. Ô là{" "}
+              <b>giá 1 mét dài</b> của khổ đó, tính bằng đồng (gõ <code>120000</code> hoặc <code>120.000</code> đều được). Ô trống = giữ nguyên; có số = đặt giá (vật liệu
+              chưa có khổ đó thì thêm luôn khổ đó); <code>[xoa]</code> = vật liệu này không có khổ đó. Cần khổ khác thì thêm một cột cùng kiểu tên, ví dụ{" "}
+              <code>giaMet_kho100cm</code>.
+            </li>
+            <li>
+              Dùng chung cho mọi vật liệu: <code>haoHut_phanTram</code> (hao hụt vật liệu, %), <code>edgeMarginMm</code> (lề từ mép tới logo, mm), <code>gapMm</code> (khe giữa hai
+              logo, mm), <code>allowRotate</code> (cho xoay logo 90°, TRUE/FALSE). Lề và khe để trống thì dùng mặc định chung ở Cấu hình giá. Thay đổi được ghi ở Quản trị &gt;
+              Thiết lập báo giá &gt; Lịch sử thay đổi.
+            </li>
+            <li>
+              Chỉ dành cho vật liệu dạng <b>tấm</b> (vật liệu cuộn bỏ qua, file xuất chỉ có ba cột này khi xưởng có vật liệu dạng tấm): <code>stockWidthMm</code> (rộng tấm, mm),{" "}
+              <code>stockHeightMm</code> (cao tấm, mm), <code>stockPrice</code> (giá một tấm, đồng, số liền không dấu ngăn nghìn).
             </li>
             <li>
               Các cột phân loại chỉ nhận <b>giá trị có trong danh mục</b> (ghi mã không dấu như <code>khac-laser</code> hoặc đúng nhãn như &quot;Khắc laser&quot;). Xem và

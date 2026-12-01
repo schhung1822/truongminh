@@ -1,17 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeftIcon } from "lucide-react";
+import { ArrowLeftIcon, ClockIcon, TriangleAlertIcon } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
+import { rollKey } from "@/lib/quoting/roll";
 import { getQuote } from "@/lib/quoting/store";
-import { ENGRAVE_LEVEL_LABEL, type EngraveLevel } from "@/lib/quoting/types";
+import { COMPLEXITY_LABEL, ENGRAVE_LEVEL_LABEL, SIZE_CLASS_LABEL } from "@/lib/quoting/types";
 import { fileUrl } from "@/lib/storage";
 import { fmtCm, fmtInt, fmtPct } from "../format";
 import { LayoutPanel } from "../layout-panel";
-import { CopyPriceButton, CostDetails, InternalDetails, PriceTable } from "../price-parts";
+import { MeasureForm } from "../measure-form";
+import { Collapsible, CopyPriceButton, ParamsDetails, PriceStatusBadge, PriceTable, ProcessTimes, RollOptionsTable } from "../price-parts";
+import { AcknowledgeRequoteButton, ManualPriceEditor, RequestMeasureButton } from "../quote-actions";
 import { StatusControl } from "../status-control";
 import { QuoteStatusBadge } from "../status-badge";
 
@@ -31,7 +34,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 export default async function QuoteDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
   const { id } = await params;
-  // store trả đúng góc nhìn theo vai: sale không bao giờ nhận giá vốn
+  // store trả đúng góc nhìn theo vai: bảng thông số đã dùng chỉ có khi là admin
   const quote = await getQuote({ id: user.id, role: user.role }, id);
   if (!quote) notFound();
 
@@ -44,8 +47,14 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
   const customer = logo?.brand.customer;
 
   const sizeText = `${fmtCm(quote.logoWidthMm)} x ${fmtCm(quote.logoHeightMm)} cm`;
-  const engraveText = ENGRAVE_LEVEL_LABEL[quote.engraveLevel as EngraveLevel] ?? quote.engraveLevel;
   const backHref = `/quote?logoId=${encodeURIComponent(quote.logoId)}${quote.sessionId ? `&sessionId=${encodeURIComponent(quote.sessionId)}` : ""}`;
+  const canManage = user.role === "ADMIN" || quote.createdById === user.id;
+  const processList = quote.processes.map((p) => p.process);
+  const openRequest = quote.measureRequests.find((r) => r.status === "OPEN") ?? null;
+  const unmeasured = quote.processes.filter((p) => p.source !== "MEASURED");
+  const hasLayout = quote.form === "SHEET" && quote.layout.stock !== null && quote.layout.placements.length > 0;
+  const rollLines = quote.lines.filter((l) => l.rollOptions.length > 0);
+  const tolerance = quote.tolerancePct;
 
   return (
     <div className="flex flex-col gap-6">
@@ -70,17 +79,31 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
           <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold">
             Báo giá {brandName}
             <QuoteStatusBadge status={quote.status} />
+            <PriceStatusBadge status={quote.priceStatus} />
           </h1>
-          <p className="text-muted-foreground">
-            {customer ? `${customer.name}${customer.phone ? ` · ${customer.phone}` : ""}` : ""}
-          </p>
+          <p className="text-muted-foreground">{customer ? `${customer.name}${customer.phone ? ` · ${customer.phone}` : ""}` : ""}</p>
           <p className="text-xs text-muted-foreground">
             Lập lúc {dateFmt.format(quote.createdAt)} bởi {quote.createdByName}
             {quote.sentAt ? ` · gửi khách ${dateFmt.format(quote.sentAt)}` : ""}
             {quote.wonAt ? ` · khách chốt ${dateFmt.format(quote.wonAt)}` : ""}
+            {" · mã "}
+            <span className="font-mono">{quote.id}</span>
           </p>
         </div>
       </div>
+
+      {quote.priceStatus === "CAN_BAO_LAI" && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-950 dark:border-red-900 dark:bg-red-950/40 dark:text-red-100">
+          <p className="flex items-start gap-2">
+            <TriangleAlertIcon className="mt-0.5 size-5 shrink-0" />
+            <span>
+              <b>Cần báo lại khách.</b> Giá tính theo thời gian máy thực tế chênh quá ±{tolerance ?? 10}% so với giá đã gửi. Đơn giá trong bảng dưới là giá mới; báo lại khách xong thì bấm nút bên cạnh.
+            </span>
+          </p>
+          {canManage && <AcknowledgeRequoteButton quoteId={quote.id} />}
+        </div>
+      )}
+      {quote.legacy && <p className="rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">Báo giá này lập theo công thức cũ (trước khi đổi sang giá vật liệu + phí thời gian máy). Giá giữ nguyên như lúc lập; muốn tính theo công thức mới thì lập báo giá mới.</p>}
 
       <Card>
         <CardHeader>
@@ -89,11 +112,20 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
         <CardContent className="flex flex-col gap-4">
           <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
             <Field label="Chất liệu">{quote.materialLabel}</Field>
-            <Field label="Kích thước logo">{sizeText}</Field>
-            <Field label="Mức khắc">{engraveText}</Field>
-            <Field label="Logo mỗi tấm">{fmtInt(quote.perSheet)}</Field>
-            <Field label="Hiệu suất dùng tấm">{fmtPct(quote.efficiencyPct)}</Field>
-            <Field label="Phương án xếp">{quote.layout.label || "—"}</Field>
+            <Field label="Kích thước logo">
+              {sizeText}
+              {quote.sizeClass ? ` (nhóm ${SIZE_CLASS_LABEL[quote.sizeClass].toLowerCase()})` : ""}
+            </Field>
+            {quote.legacy ? <Field label="Mức khắc">{ENGRAVE_LEVEL_LABEL[quote.engraveLevel] ?? quote.engraveLevel}</Field> : <Field label="Mức phức tạp">{quote.complexity ? COMPLEXITY_LABEL[quote.complexity] : "—"}</Field>}
+            {quote.form === "ROLL" ? (
+              <Field label="Vật liệu">{quote.layout.label || "Cuộn"}</Field>
+            ) : (
+              <>
+                <Field label="Logo mỗi tấm">{fmtInt(quote.perSheet)}</Field>
+                <Field label="Hiệu suất dùng tấm">{fmtPct(quote.efficiencyPct)}</Field>
+                <Field label="Phương án xếp">{quote.layout.label || "—"}</Field>
+              </>
+            )}
             {quote.sessionId && (
               <Field label="Phiên tư vấn">
                 <Link href={`/sessions/${quote.sessionId}`} className="text-primary underline underline-offset-2">
@@ -115,39 +147,87 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
       <Card>
         <CardHeader>
           <CardTitle>Bảng giá theo số lượng</CardTitle>
-          <CardDescription>Giá đã lưu lúc lập báo giá.</CardDescription>
+          <CardDescription>
+            Giá vật liệu và đơn giá phút giữ nguyên như lúc lập báo giá, không tự đổi khi bảng giá thay đổi sau này. Chỉ thời gian máy được cập nhật khi có số đo.
+            {quote.priceStatus === "TAM_TINH" && tolerance !== null ? ` Giá tạm tính: giá chốt giữ nguyên nếu thời gian máy thực tế chênh không quá ±${tolerance}%.` : ""}
+          </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
-          <PriceTable lines={quote.lines} />
+          <PriceTable lines={quote.lines} processes={processList} tolerancePct={tolerance} />
           <div>
-            <CopyPriceButton lines={quote.lines} title={`Báo giá logo ${sizeText}, chất liệu ${quote.materialLabel}`} />
+            <CopyPriceButton lines={quote.lines} title={`Báo giá logo ${sizeText}, chất liệu ${quote.materialLabel}`} tolerancePct={tolerance} />
           </div>
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Bố cục xếp logo trên tấm</CardTitle>
-          <CardDescription>Đúng như lúc lập báo giá, không đổi khi thông số tấm thay đổi sau này.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <LayoutPanel
-            layout={{ stock: quote.layout.stock, placements: quote.layout.placements, label: quote.layout.label }}
-            logoUrl={logoUrl}
-            title={`${brandName} · ${quote.materialLabel} · logo ${sizeText}`}
-          />
-        </CardContent>
-      </Card>
+      {!quote.legacy && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Thời gian máy và đo</CardTitle>
+            <CardDescription>Giây mỗi cái của từng công đoạn và nguồn của số đó. Có số đo thì giá thành giá chốt.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <ProcessTimes processes={quote.processes} />
+            {openRequest && (
+              <p className="flex flex-wrap items-center gap-2 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-sm text-sky-950 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-100">
+                <ClockIcon className="size-4 shrink-0" />
+                Đang ở Hàng chờ đo{openRequest.auto ? " (hệ thống tự tạo)" : ""}, hạn {dateFmt.format(openRequest.dueAt)}.{openRequest.reason ? ` ${openRequest.reason}` : ""}
+                <Link href="/quote/measure" className="font-medium underline underline-offset-2">
+                  Mở Hàng chờ đo
+                </Link>
+              </p>
+            )}
+            {unmeasured.length > 0 && !openRequest && canManage && (
+              <div className="flex flex-wrap items-center gap-3">
+                <RequestMeasureButton quoteId={quote.id} />
+                <span className="text-sm text-muted-foreground">Bấm khi khách cần giá chốt: thợ mở file logo, nạp 10 cái vào phần mềm máy rồi nhập số giây.</span>
+              </div>
+            )}
+            {unmeasured.length > 0 && (
+              <Collapsible title="Nhập số đo ngay tại đây" hint="(cho người đã có số giây từ phần mềm máy)">
+                <MeasureForm quoteId={quote.id} requestId={openRequest?.id} processes={quote.processes.map((p) => ({ process: p.process, quotedSec: p.secPerPiece }))} showSource idPrefix="detail" />
+              </Collapsible>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
-      <InternalDetails
-        lines={quote.lines}
-        efficiencyPct={quote.efficiencyPct}
-        perSheet={quote.perSheet}
-        layoutLabel={quote.layout.label}
-        strategy={quote.layout.strategy}
-      />
+      {!quote.legacy && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Giá tính tay để so sánh</CardTitle>
+            <CardDescription>Trong thời gian chạy song song, ghi giá bạn tự tính theo cách cũ vào đây. Xưởng dùng số này để chỉnh bảng mức phức tạp và hao hụt cho tới khi hai cách khớp nhau.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ManualPriceEditor quoteId={quote.id} canEdit={canManage} lines={quote.lines.map((l) => ({ quantity: l.quantity, unitPrice: l.unitPrice, manualUnitPrice: l.manualUnitPrice }))} />
+          </CardContent>
+        </Card>
+      )}
 
-      {quote.cost ? <CostDetails params={quote.cost.params} lines={quote.cost.lines} /> : null}
+      {rollLines.length > 0 && (
+        <Collapsible title="Phương án khổ cuộn lúc báo" hint="(khổ, số hàng, chiều dài, định mức của từng mốc)">
+          {rollLines.map((l) => (
+            <div key={l.quantity} className="flex flex-col gap-1.5">
+              <p className="text-sm font-medium">{fmtInt(l.quantity)} cái</p>
+              <RollOptionsTable options={l.rollOptions} usedKey={l.roll ? rollKey(l.roll) : null} />
+            </div>
+          ))}
+        </Collapsible>
+      )}
+
+      {hasLayout && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Bố cục xếp logo trên tấm</CardTitle>
+            <CardDescription>Đúng như lúc lập báo giá, không đổi khi thông số tấm thay đổi sau này.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <LayoutPanel layout={{ stock: quote.layout.stock, placements: quote.layout.placements, label: quote.layout.label }} logoUrl={logoUrl} title={`${brandName} · ${quote.materialLabel} · logo ${sizeText}`} />
+          </CardContent>
+        </Card>
+      )}
+
+      {quote.cost ? <ParamsDetails params={quote.cost.params} /> : null}
     </div>
   );
 }

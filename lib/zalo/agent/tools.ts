@@ -18,17 +18,39 @@ import { answerWithKnowledge, ChatError } from "@/lib/knowledge";
 import { createLogoFromBuffer, LogoError } from "@/lib/logos/create";
 import { canEditCustomer } from "@/lib/permissions";
 import { fetchPinJpeg } from "@/lib/pinterest/pin-image";
+import { probeLogo, quoteForUser, saveQuote } from "@/lib/quoting/store";
+import type { ComplexityLevel } from "@/lib/quoting/types";
+import type { SaleQuoteView } from "@/lib/quoting/view";
+import { getEnv } from "@/lib/env";
 import { getSettings } from "@/lib/settings";
 import { countSheetTasks } from "@/lib/sheets/split";
 import { getStorage } from "@/lib/storage";
-import { BOT_ACCESS_LABELS, toolAllowed } from "../access";
+import { BOT_ACCESS_LABELS, CARE_WRITE_TOOLS, toolAllowed } from "../access";
+import { roleAllows, roleHas, roleRefusal, TOOL_CAPABILITY, type BotRole } from "../bot-roles";
+import { publishPost } from "../care";
 import { getChatClient } from "../index";
 import type { ZaloSettings } from "../settings";
 import { fold, preview } from "../text";
 import { loadCustomerHistory, type CustomerHistory } from "./history";
 import { resolvePicks, type CatalogImageCells } from "./parse";
-import { confirmQuestion, HISTORY_AI_MATERIALS, needsConfirm, planFromHistory, rankMaterials, whyMaterial, type PendingPlan, type PlanExec } from "./plan";
+import { addCarePost, editCarePost, planCare, preparePublish, showCare, skipCarePosts } from "./care-tools";
+import { confirmQuestion, execCapability, HISTORY_AI_MATERIALS, needsConfirm, planFromHistory, rankMaterials, whyMaterial, type PendingPlan, type PlanExec } from "./plan";
 import { clip, refFor, resolveRef, type RefType, type ToolSpec } from "./protocol";
+import {
+  cmToMm,
+  groupQuoteText,
+  levelOf,
+  MAX_QUOTE_MATERIALS,
+  MAX_QUOTE_QUANTITIES,
+  numberish,
+  quantityish,
+  quoteAlive,
+  savedQuoteText,
+  staffQuoteText,
+  type FailedSave,
+  type QuoteBlock,
+  type SavedQuote,
+} from "./quote-text";
 import { startTaskWatch } from "./tasks";
 import type { Thread } from "./thread";
 
@@ -53,6 +75,10 @@ export type ToolCtx = {
   user: SessionUser;
   /** quyền dùng bot của tài khoản đó (D133); bỏ trống = Đầy đủ */
   access?: ZaloBotAccess;
+  /** vai trò của BOT đang ở cuộc chat này (D138): bot chỉ chạy lệnh thuộc vai trò của nó; bỏ trống = Đầy đủ */
+  botRole?: BotRole;
+  /** tên gợi nhớ của bot đó (để nói rõ trong câu từ chối); bot trong .env thì null */
+  botName?: string | null;
   staff: ZaloContact;
   /** cuộc chat đang nhắn (nhóm hoặc chat riêng với bot): kết quả gửi về đây */
   chat: ZaloContact;
@@ -615,6 +641,10 @@ export async function executePlan(ctx: ToolCtx, exec: PlanExec): Promise<string>
       await startTask(ctx, "DESIGN", r.sessionId, { logoId: exec.logoId });
       return `Dạ em nhận rồi ạ. Đang thiết kế ${exec.productType} cho ${await brandOf(exec.logoId)}: ${exec.materialIds.length * exec.variants} ảnh. ${DONE_TAIL}`;
     }
+    case "care_publish": {
+      const r = await publishPost(exec.postId);
+      return r.ok ? `Dạ em đã đăng bài vào nhóm "${exec.groupName}" rồi ạ.` : `Em chưa đăng được bài: ${r.error}`;
+    }
     case "design_pins": {
       const r = await startPinDesignSession(user, { logoId: exec.logoId, pinIds: exec.pinIds, productType: exec.productType, materialCount: exec.materialCount, variants: exec.variants, note: exec.note });
       if (!r.sessionId) return r.error ?? "Em chưa bắt đầu được việc này.";
@@ -762,21 +792,288 @@ const hoiKienThuc: ToolDef<{ cau_hoi: string }> = {
   },
 };
 
+/* ---------- Tính giá sản xuất, lưu báo giá (D137) ---------- */
+
+type QuoteMaterial = { id: string; code: string; name: string };
+
+/** Bỏ dấu, khoảng trắng, gạch nối: "LW 102", "lw-102" và "lw102" là một mã. */
+const codeKey = (s: string) => squash(s).replace(/[\s\-_.]+/g, "");
+
+/** Tìm chất liệu ĐANG BẬT theo mã (ưu tiên) hoặc theo tên; phải ra đúng một chất liệu. */
+function findMaterial(all: QuoteMaterial[], raw: string): QuoteMaterial | { error: string } {
+  const q = codeKey(raw);
+  if (!q) return { error: "Mã chất liệu trống." };
+  const exact = all.filter((m) => codeKey(m.code) === q);
+  if (exact.length === 1) return exact[0];
+  const byName = all.filter((m) => codeKey(m.name) === q || codeKey(`${m.code}${m.name}`) === q);
+  if (byName.length === 1) return byName[0];
+  const loose = all.filter((m) => codeKey(m.code).includes(q) || codeKey(m.name).includes(q));
+  if (loose.length === 1) return loose[0];
+  if (loose.length === 0) return { error: `Không có chất liệu đang bật nào mang mã hay tên "${raw}". Hỏi lại người ra lệnh mã chất liệu (mã in dưới mỗi ô của catalog).` };
+  return { error: `"${raw}" khớp ${loose.length} chất liệu: ${loose.slice(0, 6).map((m) => `${m.code} (${m.name})`).join(", ")}. Hỏi người ra lệnh chọn mã nào.` };
+}
+
+/** Việc bot làm gần nhất trong cuộc chat (catalog, thiết kế, hoặc gửi lại ảnh cũ): cho biết đang nói về logo và mẫu nào. */
+function latestTask(chatId: string) {
+  return db.zaloBotTask.findFirst({ where: { chatId }, orderBy: { createdAt: "desc" }, select: { kind: true, sessionId: true, logoId: true, createdAt: true } });
+}
+
+/** "Mẫu vừa thiết kế" chỉ còn nghĩa trong ngần này thời gian; lâu hơn thì hỏi lại chất liệu cho chắc. */
+const DESIGN_CONTEXT_MAX_AGE_MS = 24 * 3600_000;
+
+type QuoteArgs = {
+  logo?: string;
+  chat_lieu: string[];
+  chon: { anh?: number | null; o: number[] }[];
+  rong_cm?: number;
+  cao_cm?: number;
+  so_luong: number[];
+  muc?: ComplexityLevel | null;
+};
+
+const tinhGia: ToolDef<QuoteArgs> = {
+  name: "tinh_gia",
+  usage: 'rong_cm hoặc cao_cm*, chon[{"anh","o"[]}] hoặc chat_lieu[mã], logo: mã L hoặc tên thương hiệu, so_luong[], muc',
+  // Lời mô tả viết gọn và có ví dụ là có chủ ý (đã thử với model thật): thiếu ví dụ "ngang 5cm" thì model hỏi lại "ngang có phải
+  // chiều rộng không"; thiếu câu về số ô (kể cả cách nói "mẫu số 3") thì model hỏi tên chất liệu dù người ra lệnh đã nói số ô.
+  description:
+    'Tính giá sản xuất rồi tự gửi bảng giá. Kích thước logo đổi ra cm, có bề ngang hoặc chiều cao là đủ ("ngang 5cm" → rong_cm 5; "cao 3cm" → cao_cm 3; "40x30mm" → rong_cm 4, cao_cm 3). Chất liệu (tối đa 3): số ô trên catalog gần nhất ("ảnh 1 số 2 và 3", "hình 1 số 2 và 3" → chon = [{"anh":1,"o":[2,3]}]; "mẫu số 3" → [{"anh":null,"o":[3]}]), hoặc mã (chat_lieu), hoặc bỏ trống cả hai = các chất liệu của lần thiết kế vừa xong. Bỏ trống: logo = logo đang làm trong cuộc chat; so_luong = các mốc chuẩn; muc = "vua" (còn "don_gian", "phuc_tap", "rat_phuc_tap").',
+  schema: z.object({
+    logo: text(150).optional(),
+    chat_lieu: list(text(60).min(1), 10),
+    chon: list(z.object({ anh: z.coerce.number().int().nullish(), o: list(z.coerce.number().int(), 10) }), 10),
+    rong_cm: z.preprocess(numberish, z.number().positive().max(1000).optional()),
+    cao_cm: z.preprocess(numberish, z.number().positive().max(1000).optional()),
+    so_luong: list(z.preprocess(quantityish, z.number().int().min(1).max(10_000_000)), 12),
+    muc: z.preprocess(levelOf, z.enum(["DON_GIAN", "VUA", "PHUC_TAP", "RAT_PHUC_TAP"]).nullish()),
+  }),
+  async run(ctx, args) {
+    if (args.muc === null) return { error: 'muc phải là một trong: "don_gian", "vua", "phuc_tap", "rat_phuc_tap". Không rõ thì bỏ trống (mặc định vua).' };
+    if (args.rong_cm === undefined && args.cao_cm === undefined) return { error: "Thiếu kích thước logo. Hỏi người ra lệnh logo ngang (hoặc cao) bao nhiêu cm rồi gọi lại tinh_gia kèm rong_cm hoặc cao_cm; không tự đặt kích thước." };
+    const quantities = [...new Set(args.so_luong)].sort((a, b) => a - b);
+    if (quantities.length > MAX_QUOTE_QUANTITIES) return { error: `Mỗi lần tính tối đa ${MAX_QUOTE_QUANTITIES} mốc số lượng. Hỏi người ra lệnh chọn các mốc cần xem.` };
+
+    // chất liệu: theo ô trên catalog gần nhất và/hoặc theo mã; không nêu gì thì lấy của lần thiết kế vừa xong (nếu đó là việc gần nhất)
+    const picks = args.chon.filter((c) => c.o.length > 0);
+    const materials = new Map<string, QuoteMaterial>();
+    let catalogLogoId: string | null = null;
+    let fromDesign = false;
+    const latest = args.logo && (picks.length > 0 || args.chat_lieu.length > 0) ? null : await latestTask(ctx.chat.chatId);
+    if (picks.length > 0) {
+      const last = ctx.lastCatalog;
+      if (!last) return { error: "Cuộc chat này chưa có catalog nào do bot làm nên không chọn theo số ô được. Hỏi người ra lệnh mã chất liệu rồi gọi lại tinh_gia với chat_lieu." };
+      const images = await catalogImagesOf(last.sessionId);
+      if (images.length === 0) return { final: last.status === "RUNNING" ? "Catalog gần nhất còn đang tạo, xong em gửi rồi anh/chị chọn mẫu để em tính giá nhé." : "Catalog gần nhất chưa có ảnh nào tạo xong để chọn ạ." };
+      const picked = resolvePicks(images, picks.map((c) => ({ image: c.anh ?? null, cells: c.o })), []);
+      if (!picked.ok) return { final: picked.error };
+      for (const m of picked.materials) materials.set(m.materialId, { id: m.materialId, code: m.code, name: m.name });
+      catalogLogoId = last.logoId ?? (await db.consultSession.findUnique({ where: { id: last.sessionId }, select: { logoId: true } }))?.logoId ?? null;
+    }
+    if (args.chat_lieu.length > 0) {
+      const all = await db.material.findMany({ where: { isActive: true }, select: { id: true, code: true, name: true } });
+      for (const raw of args.chat_lieu) {
+        const hit = findMaterial(all, raw);
+        if ("error" in hit) return hit;
+        materials.set(hit.id, hit);
+      }
+    }
+    let designLogoId: string | null = null;
+    if (materials.size === 0 && latest?.kind === "DESIGN" && Date.now() - latest.createdAt.getTime() <= DESIGN_CONTEXT_MAX_AGE_MS) {
+      const session = await db.consultSession.findUnique({
+        where: { id: latest.sessionId },
+        select: { logoId: true, selectedMaterials: { where: { material: { isActive: true } }, select: { material: { select: { id: true, code: true, name: true } } } } },
+      });
+      const chosen = session?.selectedMaterials.map((x) => x.material) ?? [];
+      if (chosen.length > MAX_QUOTE_MATERIALS) {
+        return { error: `Lần thiết kế gần nhất có ${chosen.length} chất liệu (${chosen.map((m) => m.code).join(", ")}), mỗi lần tính giá tối đa ${MAX_QUOTE_MATERIALS}. Hỏi người ra lệnh tính những chất liệu nào rồi gọi lại tinh_gia với chat_lieu.` };
+      }
+      for (const m of chosen) materials.set(m.id, m);
+      fromDesign = materials.size > 0;
+      designLogoId = session?.logoId ?? null;
+    }
+    if (materials.size === 0) return { error: 'Thiếu chất liệu (cuộc chat cũng chưa có lần thiết kế nào vừa xong để lấy theo). Hỏi người ra lệnh tính giá chất liệu nào: mã chất liệu, hoặc ô trên catalog ("ảnh 2 số 3"); không tự chọn thay.' };
+    if (materials.size > MAX_QUOTE_MATERIALS) return { error: `Mỗi lần tính giá tối đa ${MAX_QUOTE_MATERIALS} chất liệu (đang có ${materials.size}). Hỏi người ra lệnh chọn ${MAX_QUOTE_MATERIALS} chất liệu cần báo trước.` };
+
+    // logo: nêu rõ; không thì logo của catalog đã chọn ô, của lần thiết kế vừa lấy chất liệu, rồi tới việc gần nhất trong cuộc chat
+    let logoId: string | null = null;
+    if (args.logo) {
+      const l = await resolveLogo(ctx, args.logo);
+      if ("error" in l) return l;
+      logoId = l.id;
+    } else {
+      logoId = catalogLogoId ?? designLogoId ?? latest?.logoId ?? ctx.lastCatalog?.logoId ?? null;
+    }
+    if (!logoId) return { error: 'Chưa biết tính giá cho logo nào: cuộc chat này chưa có catalog hay thiết kế nào do bot làm. Hỏi người ra lệnh tên thương hiệu rồi gọi lại tinh_gia kèm "logo" (logo chưa có trong hệ thống thì làm catalog trước bằng tao_catalog).' };
+    const logo = await db.logo.findUnique({ where: { id: logoId }, select: { brand: { select: { name: true } } } });
+    if (!logo) return { error: "Logo này không còn trong hệ thống." };
+
+    const complexity: ComplexityLevel = args.muc ?? "VUA";
+    let widthMm: number;
+    let heightMm: number | null;
+    if (args.rong_cm !== undefined) {
+      widthMm = cmToMm(args.rong_cm);
+      heightMm = args.cao_cm === undefined ? null : cmToMm(args.cao_cm);
+    } else {
+      // chỉ có chiều cao: suy bề ngang theo tỉ lệ khung bao thật của logo (ngược với trang web, nơi gõ bề ngang ra chiều cao)
+      const shape = await probeLogo(logoId);
+      if ("error" in shape) return { error: shape.error };
+      heightMm = cmToMm(args.cao_cm!);
+      widthMm = Math.round(heightMm * shape.ratio * 10) / 10;
+    }
+    // Luôn lấy góc nhìn của sale: tin Zalo không bao giờ cần bảng thông số chỉ dành cho quản trị viên.
+    const actor = { id: ctx.user.id, role: "SALE" as const };
+    const blocks: QuoteBlock[] = [];
+    const saveable: { materialId: string; materialLabel: string }[] = [];
+    let size: { widthMm: number; heightMm: number; warnings: string[] } | null = null;
+    for (const m of materials.values()) {
+      const r = await quoteForUser(actor, { logoId, materialId: m.id, widthMm, heightMm, complexity, quantities: quantities.length > 0 ? quantities : undefined }, { suggest: false });
+      if ("error" in r) return { final: `Em chưa tính được giá: ${r.error}` };
+      size ??= { widthMm: r.logo.widthMm, heightMm: r.logo.heightMm, warnings: r.logo.warnings };
+      blocks.push({ materialLabel: r.materialLabel, view: r.view as SaleQuoteView });
+      if (r.view.ok) saveable.push({ materialId: m.id, materialLabel: r.materialLabel });
+    }
+    if (!size) return { error: "Thiếu chất liệu." };
+
+    // nhớ lại đúng các tham số đã tính để lệnh luu_bao_gia lưu y như vậy (chiều cao là số đã quy ra từ tỉ lệ logo)
+    ctx.thread.state.quote =
+      saveable.length > 0
+        ? { at: new Date().toISOString(), brand: logo.brand.name, items: saveable.map((x) => ({ logoId: logoId!, materialId: x.materialId, materialLabel: x.materialLabel, widthMm: size!.widthMm, heightMm: size!.heightMm, complexity, quantities: quantities.length > 0 ? quantities : null })) }
+        : null;
+
+    const input = { brand: logo.brand.name, widthMm: size.widthMm, heightMm: size.heightMm, complexity, complexityAssumed: args.muc === undefined, blocks, logoWarnings: size.warnings, fromDesign };
+    return { final: ctx.isGroup ? groupQuoteText(input) : staffQuoteText(input, { canSave: saveable.length > 0 }) };
+  },
+};
+
+const luuBaoGia: ToolDef<{ ghi_chu?: string }> = {
+  name: "luu_bao_gia",
+  usage: "ghi_chu",
+  description: "Lưu bảng giá VỪA TÍNH (lệnh tinh_gia gần nhất) thành báo giá nháp; muốn đổi số thì tinh_gia lại trước.",
+  schema: z.object({ ghi_chu: text(1000).optional() }),
+  async run(ctx, args) {
+    const q = ctx.thread.state.quote;
+    if (!quoteAlive(q)) return { error: "Chưa có bảng giá nào vừa tính trong mạch này để lưu (hoặc đã lưu rồi, hoặc tính đã quá 2 giờ). Ra lệnh tinh_gia trước." };
+    const where = ctx.isGroup ? `nhóm ${ctx.groupName ?? "Zalo"}` : "chat riêng";
+    const note = [`Lập qua Zalo (${where}).`, clean(args.ghi_chu, 1000)].filter(Boolean).join(" ");
+    const appUrl = getEnv().APP_URL.replace(/\/+$/, "");
+    const saved: SavedQuote[] = [];
+    const failed: FailedSave[] = [];
+    for (const it of q.items) {
+      // saveQuote tự kiểm tra quyền trên khách (sale chỉ lưu cho khách mình phụ trách) và tính lại từ đầu trên máy chủ
+      const r = await saveQuote(ctx.user, { logoId: it.logoId, materialId: it.materialId, widthMm: it.widthMm, heightMm: it.heightMm, complexity: it.complexity, quantities: it.quantities ?? undefined, note });
+      if ("error" in r) failed.push({ materialLabel: it.materialLabel, error: /không có quyền/i.test(r.error) ? `${ctx.user.name} không phụ trách khách này nên chưa lưu báo giá được (nhờ người phụ trách hoặc quản trị viên).` : r.error });
+      else saved.push({ materialLabel: it.materialLabel, id: r.id, measureRequested: r.measureRequested, url: appUrl.startsWith("https://") ? `${appUrl}/quote/${r.id}` : null });
+    }
+    if (saved.length > 0) ctx.thread.state.quote = null; // đã lưu: nhắn "lưu" lần nữa không tạo báo giá trùng
+    return { final: savedQuoteText(saved, failed, ctx.isGroup) };
+  },
+};
+
+/* ---------- Kịch bản chăm sóc nhóm (D138); phần làm việc nằm ở care-tools.ts ---------- */
+
+/** AI hay đưa null hoặc chuỗi rỗng cho tham số không dùng: coi như bỏ trống. */
+const opt = (max: number) => z.preprocess((v) => (v == null || v === "" ? undefined : v), text(max).optional());
+const flag = z.preprocess((v) => (typeof v === "string" ? /^(true|co|có|yes|1)$/i.test(v.trim()) : v === 1 ? true : (v ?? undefined)), z.boolean().optional());
+
+const xemKichBan: ToolDef<{ nhom?: string }> = {
+  name: "xem_kich_ban",
+  usage: "nhom: tên nhóm",
+  description: "Xem kịch bản chăm sóc: bỏ trống nhom = danh sách các nhóm; có nhom = các bài từ hôm nay của nhóm đó, kèm mã B. Lệnh tự gửi danh sách.",
+  schema: z.object({ nhom: opt(150) }),
+  run: (ctx, args) => showCare(ctx, args),
+};
+
+const lenKichBan: ToolDef<{ nhom?: string; so_ngay?: number; tu_hom_nay?: boolean; yeu_cau?: string }> = {
+  name: "len_kich_ban",
+  usage: "nhom*: tên nhóm, so_ngay (tối đa 3), tu_hom_nay, yeu_cau",
+  description:
+    'Nhờ AI soạn kịch bản bài đăng cho một nhóm rồi tự gửi danh sách bài. yeu_cau = chủ đề, giọng văn, điều cần nhấn, chép nguyên ý họ ("chủ đề Giáng sinh, giọng vui"). tu_hom_nay = true khi họ muốn có bài ngay hôm nay.',
+  schema: z.object({ nhom: opt(150), so_ngay: z.preprocess(numberish, z.number().int().min(1).max(31).optional()), tu_hom_nay: flag, yeu_cau: opt(1000) }),
+  run: (ctx, args) => planCare(ctx, args),
+};
+
+const suaBai: ToolDef<{ bai: string; noi_dung?: string; viet_lai?: string; ngay?: string; gio?: string }> = {
+  name: "sua_bai",
+  usage: "bai*: mã B, noi_dung, viet_lai, ngay, gio",
+  description: 'Sửa một bài chưa đăng. noi_dung = nguyên văn mới họ đọc; viet_lai = yêu cầu sửa bằng lời ("ngắn hơn", "thêm lời mời nhắn xưởng") để AI viết lại; ngay ("mai", "thứ 6", DD/MM) và gio (HH:MM) = dời lịch.',
+  schema: z.object({ bai: text(20).min(1), noi_dung: opt(4000), viet_lai: opt(1000), ngay: opt(40), gio: opt(40) }),
+  run: (ctx, args) => editCarePost(ctx, args),
+};
+
+const themBai: ToolDef<{ nhom?: string; noi_dung?: string; y_tuong?: string; ngay?: string; gio?: string }> = {
+  name: "them_bai",
+  usage: "nhom*: tên nhóm, noi_dung hoặc y_tuong*, ngay, gio",
+  description: "Thêm một bài vào lịch đăng của nhóm. noi_dung = nguyên văn họ đọc, hoặc y_tuong = ý để AI viết thành bài. Không nêu giờ = 1 tiếng nữa.",
+  schema: z.object({ nhom: opt(150), noi_dung: opt(4000), y_tuong: opt(1000), ngay: opt(40), gio: opt(40) }),
+  run: (ctx, args) => addCarePost(ctx, args),
+};
+
+const boBai: ToolDef<{ bai: string[] }> = {
+  name: "bo_bai",
+  usage: "bai*[mã B]",
+  description: "Bỏ (không đăng nữa) các bài chưa đăng.",
+  schema: z.object({ bai: list(text(20).min(1), 30) }),
+  run: (ctx, args) => skipCarePosts(ctx, args),
+};
+
+const dangBai: ToolDef<{ bai: string }> = {
+  name: "dang_bai",
+  usage: "bai*: mã B",
+  description: "Đăng NGAY một bài vào nhóm khách, không chờ tới giờ. Lệnh tự hỏi xác nhận trước khi đăng.",
+  schema: z.object({ bai: text(20).min(1) }),
+  async run(ctx, args) {
+    const p = await preparePublish(ctx, args);
+    if (!("postId" in p)) return p;
+    // Đăng vào nhóm khách không rút lại được: luôn chờ người ra lệnh đồng ý, kể cả khi họ đã nói "đăng ngay"
+    ctx.thread.pending = { exec: { kind: "care_publish", postId: p.postId, groupName: p.groupName }, summary: p.summary, tasks: 0, createdAt: new Date().toISOString() };
+    return { final: `${p.summary}\nAnh/chị nhắn "ok" để em đăng, hoặc "thôi" để bỏ.` };
+  },
+};
+
 /* ---------- Danh sách công cụ ---------- */
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mỗi công cụ có kiểu tham số riêng; kiểu được kiểm bằng schema lúc chạy
-const TOOLS: ToolDef<any>[] = [timKhach, xemLichSu, taoTheoLichSu, taoThietKe, taoCatalog, taoThietKeTuCatalog, xacNhan, huy, guiLaiAnh, guiMauPinterest, tienDo, hanMuc, hoiKienThuc];
+const TOOLS: ToolDef<any>[] = [timKhach, xemLichSu, taoTheoLichSu, taoThietKe, taoCatalog, taoThietKeTuCatalog, xacNhan, huy, tinhGia, luuBaoGia, xemKichBan, lenKichBan, suaBai, themBai, boBai, dangBai, guiLaiAnh, guiMauPinterest, tienDo, hanMuc, hoiKienThuc];
 
 export const TOOL_SPECS: ToolSpec[] = TOOLS.map(({ name, usage, description }) => ({ name, usage, description }));
 export const TOOL_NAMES: ReadonlySet<string> = new Set(TOOLS.map((t) => t.name));
+
+type Who = Pick<ToolCtx, "botRole" | "access" | "isGroup">;
+
+/**
+ * Các lệnh đưa vào lời dặn của lượt này (D138): đúng vai trò của bot, đúng quyền của người ra lệnh, đúng nơi nhắn. Lệnh không
+ * có mặt ở đây mà AI vẫn gọi thì runTool từ chối bằng một câu rõ lý do.
+ */
+export function toolSpecsFor(who: Who): ToolSpec[] {
+  const role = who.botRole ?? "FULL";
+  const access = who.access ?? "FULL";
+  // có việc nào phải chờ xác nhận không: tạo ảnh, hoặc đăng bài chăm sóc (chỉ ở chat riêng)
+  const canPend = access === "FULL" && (roleHas(role, "IMAGES") || (roleHas(role, "CARE") && !who.isGroup));
+  return TOOLS.filter((t) => {
+    if (t.name === "xac_nhan" || t.name === "huy") return canPend;
+    if (!roleAllows(role, t.name) || !toolAllowed(access, t.name)) return false;
+    return !(who.isGroup && TOOL_CAPABILITY[t.name] === "CARE"); // kịch bản chăm sóc chỉ làm ở chat riêng
+  }).map(({ name, usage, description }) => ({ name, usage, description }));
+}
+
+/** Dòng bối cảnh thêm cho lời dặn, tùy vai trò của bot và nơi nhắn. */
+export function promptNotesFor(who: Who): string[] {
+  const careHere = roleHas(who.botRole ?? "FULL", "CARE") && (who.access ?? "FULL") !== "NONE";
+  return who.isGroup && careHere ? ["Kịch bản chăm sóc nhóm chỉ làm ở chat riêng với bot: họ nhắc tới thì bảo họ nhắn riêng cho bot."] : [];
+}
 
 /** Chạy một công cụ theo tên với tham số AI đưa. Tham số sai kiểu hay công cụ ném lỗi đều thành `error` cho AI, không làm sập lượt. */
 export async function runTool(ctx: ToolCtx, name: string, rawArgs: Record<string, unknown>): Promise<ToolOutcome> {
   const tool = TOOLS.find((t) => t.name === name);
   if (!tool) return { error: `Không có lệnh "${name}".` };
+  // Vai trò của bot (D138): bot chỉ chạy lệnh thuộc nhóm việc của nó. Máy chủ tự từ chối và tự trả lời.
+  const role = ctx.botRole ?? "FULL";
+  const pendingCap = name === "xac_nhan" && ctx.thread.pending ? execCapability(ctx.thread.pending.exec) : null;
+  if (!roleAllows(role, name, pendingCap)) return { final: roleRefusal(ctx.botName ?? null, role, name) };
   // Quyền "Chỉ tra cứu" (D133): máy chủ tự từ chối và tự trả lời, không để AI quyết định hay nói sai lý do
   if (!toolAllowed(ctx.access ?? "FULL", name)) {
-    return { final: `Tài khoản của ${ctx.user.name} đang ở quyền "${BOT_ACCESS_LABELS.LOOKUP}" nên em chưa tạo ảnh qua Zalo được. Nhờ quản trị viên đổi ở Cài đặt Zalo > Nhân viên và quyền.` };
+    const what = CARE_WRITE_TOOLS.has(name) ? "sửa hay đăng kịch bản chăm sóc" : "tạo ảnh";
+    return { final: `Tài khoản của ${ctx.user.name} đang ở quyền "${BOT_ACCESS_LABELS.LOOKUP}" nên em chưa ${what} qua Zalo được. Nhờ quản trị viên đổi ở Cài đặt Zalo > Nhân viên và quyền.` };
   }
   const parsed = tool.schema.safeParse(rawArgs);
   if (!parsed.success) {

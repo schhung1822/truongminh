@@ -58,7 +58,14 @@ export type PlanExec =
   | { kind: "catalog_new_logo"; imageMessageId: string; customerName: string; brandName: string; mode: "ai" | "sheets" | "all"; sheetIds: string[] }
   | { kind: "design_catalog"; parentSessionId: string; materialIds: string[]; productType: string; variants: number; note: string }
   | { kind: "design_direct"; logoId: string; materialIds: string[]; pinIds: string[]; productType: string; variants: number; note: string }
-  | { kind: "design_pins"; logoId: string; pinIds: string[]; materialCount: number; productType: string; variants: number; note: string };
+  | { kind: "design_pins"; logoId: string; pinIds: string[]; materialCount: number; productType: string; variants: number; note: string }
+  /** đăng NGAY một bài chăm sóc vào nhóm khách (D138): không tốn lượt tạo ảnh nhưng không rút lại được, nên cũng hỏi xác nhận */
+  | { kind: "care_publish"; postId: string; groupName: string };
+
+/** Việc đang chờ thuộc nhóm việc nào của bot (để kiểm vai trò của bot khi người ra lệnh đồng ý). */
+export function execCapability(exec: PlanExec): "IMAGES" | "CARE" {
+  return exec.kind === "care_publish" ? "CARE" : "IMAGES";
+}
 
 export type PendingPlan = {
   exec: PlanExec;

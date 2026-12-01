@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPlanPrompt, extractJson, parsePlan, PLAN_MARKER, summarizeWeather, upcomingHolidays, zonedDateTime } from "./care-plan";
+import { buildPlanPrompt, buildPostPrompt, extractJson, parsePlan, PLAN_MARKER, POST_MARKER, readPostText, summarizeWeather, upcomingHolidays, zonedDateTime } from "./care-plan";
 
 const TZ = "Asia/Ho_Chi_Minh";
 
@@ -135,5 +135,75 @@ describe("buildPlanPrompt", () => {
     expect(user).toContain("chưa có mô tả");
     expect(user).toContain("không có, hãy dựa vào mùa");
     expect(user).toContain("chỉ dùng TEXT");
+  });
+});
+
+describe("yêu cầu riêng của nhân viên khi lên kịch bản (ra lệnh qua Zalo)", () => {
+  const base = { now: "Thứ Ba 01/12/2026 15:00", days: ["2026-12-02"], postsPerDay: 2, groupName: "Cà phê Gió", insight: "", workshopName: "Xưởng A", location: "Hà Nội", weather: [], holidays: [], recentPosts: [], recentGroupMessages: [], materials: "", media: [], knowledge: "" };
+
+  it("có yêu cầu thì đưa nguyên văn vào lời nhờ AI, kèm lời dặn vẫn giữ nguyên tắc", () => {
+    const { user } = buildPlanPrompt({ ...base, brief: "Chủ đề Giáng sinh, giọng vui vẻ" });
+    expect(user).toContain("YÊU CẦU RIÊNG CỦA NHÂN VIÊN CHO ĐỢT NÀY");
+    expect(user).toContain("không bịa giá hay khuyến mãi");
+    expect(user).toContain("Chủ đề Giáng sinh, giọng vui vẻ");
+  });
+
+  it("không có yêu cầu thì lời nhờ AI y như trước", () => {
+    expect(buildPlanPrompt({ ...base, brief: "  " }).user).toBe(buildPlanPrompt(base).user);
+    expect(buildPlanPrompt(base).user).not.toContain("YÊU CẦU RIÊNG");
+  });
+});
+
+describe("viết hoặc viết lại một bài theo yêu cầu", () => {
+  const input = { workshopName: "Xưởng A", groupName: "Cà phê Gió", insight: "Chủ quán cà phê", knowledge: "", instruction: "ngắn gọn hơn, thêm lời mời nhắn xưởng" };
+
+  it("viết lại: có bài đang có, dặn giữ ý chính; viết mới: không có khối bài đang có", () => {
+    const re = buildPostPrompt({ ...input, current: "Bài cũ rất dài..." });
+    expect(re.system).toContain(POST_MARKER);
+    expect(re.system).toContain("VIẾT LẠI một bài");
+    expect(re.system).toContain("Giữ ý chính của bài đang có");
+    expect(re.system).toContain('{"text": "nội dung bài"}');
+    expect(re.user).toContain("BÀI ĐANG CÓ:\nBài cũ rất dài...");
+    expect(re.user).toContain("YÊU CẦU CỦA NHÂN VIÊN:\nngắn gọn hơn, thêm lời mời nhắn xưởng");
+    const fresh = buildPostPrompt(input);
+    expect(fresh.system).toContain("VIẾT một bài");
+    expect(fresh.user).not.toContain("BÀI ĐANG CÓ");
+    expect(fresh.system).toContain("Không bịa giá, khuyến mãi");
+  });
+
+  it("đọc bài từ JSON chuẩn, kể cả khi bọc thẻ hoặc khối mã", () => {
+    expect(readPostText('{"text":"Chào cả nhà!\\nChúc ngày mới vui."}')).toBe("Chào cả nhà!\nChúc ngày mới vui.");
+    expect(readPostText('<escape>{"text":"Chào cả nhà!"}</escape>')).toBe("Chào cả nhà!");
+    expect(readPostText('```json\n{"text": "Chào cả nhà!"}\n```')).toBe("Chào cả nhà!");
+  });
+
+  it("đọc được dạng JSON.stringify với tên khóa không nháy mà model của kie.ai hay viết", () => {
+    expect(readPostText('<text preserveWhitespace>{JSON.stringify({text:"Chào cả nhà! \\"Gió\\" có mẫu mới."})}</text>')).toBe('Chào cả nhà! "Gió" có mẫu mới.');
+    expect(readPostText('{JSON.stringify({ text: "Dòng 1\\nDòng 2" }, null, 2)}')).toBe("Dòng 1\nDòng 2");
+  });
+
+  it("model quên JSON, trả thẳng bài viết: vẫn dùng; rỗng hoặc JSON không có text thì null", () => {
+    expect(readPostText("Chào cả nhà, cuối tuần vui vẻ nhé!")).toBe("Chào cả nhà, cuối tuần vui vẻ nhé!");
+    expect(readPostText('"Chào cả nhà!"')).toBe("Chào cả nhà!");
+    expect(readPostText("   ")).toBeNull();
+    expect(readPostText('{"noi_dung":"x"}')).toBeNull();
+    expect(readPostText('{"text":""}')).toBeNull();
+  });
+});
+
+
+describe("extractJson chịu được kiểu trả lời của model kie.ai", () => {
+  it("bọc thẻ <escape> quanh JSON chuẩn", () => {
+    expect(extractJson('<escape>{"posts":[{"date":"2026-12-01","time":"08:15","kind":"TEXT","text":"Chào!"}]}</escape>')).toEqual({ posts: [{ date: "2026-12-01", time: "08:15", kind: "TEXT", text: "Chào!" }] });
+  });
+
+  it("kiểu JSON.stringify với tên khóa không nháy, có tham số thụt lề", () => {
+    const raw = '<text preserveWhitespace>{JSON.stringify({posts:[{date:"2026-12-01",time:"08:15",kind:"TEXT",text:"Chào cả nhà, lưu ý: nghỉ lễ nhé",media:null,reason:"Buổi sáng"}]}, null, 2)}</text>';
+    expect(extractJson(raw)).toEqual({ posts: [{ date: "2026-12-01", time: "08:15", kind: "TEXT", text: "Chào cả nhà, lưu ý: nghỉ lễ nhé", media: null, reason: "Buổi sáng" }] });
+  });
+
+  it("khối hỏng thật thì vẫn báo lỗi để nơi gọi hỏi lại AI", () => {
+    expect(() => extractJson('{"posts":[{"date":"2026-12-01","time":')).toThrow();
+    expect(() => extractJson("Em chưa lên được kịch bản.")).toThrow("AI không trả về dữ liệu kịch bản.");
   });
 });

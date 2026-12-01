@@ -1,5 +1,7 @@
-import type { CsvValue, MaterialCsvRow } from "@/lib/csv/materials";
-import { materialStockSchema, type MaterialStockInput } from "@/lib/quoting/schemas";
+import { csvHeaderOf, rollPriceHeader, type CsvValue, type MaterialCsvRow } from "@/lib/csv/materials";
+import { parseProcesses } from "@/lib/quoting/config";
+import { materialPricingSchema, materialStockSchema, parseNumberInput, type MaterialPricingInput, type MaterialStockInput } from "@/lib/quoting/schemas";
+import { isStockForm } from "@/lib/quoting/types";
 import { normalizeClassification, parseBoolean, type ClassifyPatch } from "./classify";
 import type { OptionRow } from "./option-types";
 import { parseThickness } from "./thickness";
@@ -10,6 +12,9 @@ import { parseThickness } from "./thickness";
  *
  * Thông số tấm (stockWidthMm, stockHeightMm, stockPrice, edgeMarginMm, gapMm, allowRotate; mm và đồng) KHÔNG nằm trong `data` để ghi thẳng:
  * kế hoạch chỉ mang giá trị đã gộp trong `stock`, nơi ghi phải gọi saveMaterialStock để có lịch sử thay đổi và tăng phiên bản thông số.
+ *
+ * Giá vật liệu CUỘN cũng vậy: các cột "giaMet_kho<cm>cm" (giá 1 mét dài của từng khổ) và cột hao hụt được gộp vào `pricing`,
+ * nơi ghi gọi saveMaterialPricing.
  */
 export type ExistingMaterial = {
   id: string;
@@ -46,6 +51,11 @@ export type ExistingMaterial = {
   edgeMarginMm: number | null;
   gapMm: number | null;
   allowRotate: boolean;
+  // báo giá theo cuộn (D135): dạng vật liệu, hao hụt (%), công đoạn (chuỗi đang lưu, trống = theo công nghệ), các khổ và giá 1 mét
+  stockForm: string;
+  wastePct: number | null;
+  processes: string | null;
+  rollWidths: { widthMm: number; pricePerMeter: number | null }[];
 };
 
 export type ImportMode = "create-only" | "upsert";
@@ -53,9 +63,12 @@ export type ImportMode = "create-only" | "upsert";
 /** Thông số tấm sau khi gộp (cột CSV để trống thì giữ giá trị hiện có), chỉ có khi có ít nhất một trường đổi. */
 export type StockPlan = { input: MaterialStockInput; changed: string[] };
 
+/** Khổ cuộn, giá 1 mét và hao hụt sau khi gộp với giá trị hiện có; chỉ có khi có ít nhất một ô đổi. `changed` ghi tên cột đã đổi. */
+export type PricingPlan = { input: MaterialPricingInput; changed: string[] };
+
 export type PlanItem =
-  | { kind: "create"; line: number; code: string; data: Record<string, string | number | boolean | null>; styleTags: string[]; warnings: string[]; stock?: StockPlan }
-  | { kind: "update"; line: number; id: string; code: string; data: Record<string, string | number | boolean | null>; styleTags?: string[]; changed: string[]; stock?: StockPlan }
+  | { kind: "create"; line: number; code: string; data: Record<string, string | number | boolean | null>; styleTags: string[]; warnings: string[]; stock?: StockPlan; pricing?: PricingPlan }
+  | { kind: "update"; line: number; id: string; code: string; data: Record<string, string | number | boolean | null>; styleTags?: string[]; changed: string[]; stock?: StockPlan; pricing?: PricingPlan }
   | { kind: "unchanged"; line: number; code: string }
   | { kind: "skip"; line: number; code: string; reason: string }
   | { kind: "error"; line: number; code: string; message: string };
@@ -105,6 +118,74 @@ function planStock(values: MaterialCsvRow["values"], target: ExistingMaterial | 
 
   const changed = STOCK_FIELDS.filter((f) => input[f] !== current[f]);
   return { stock: changed.length ? { input, changed: [...changed] } : undefined, problems };
+}
+
+/**
+ * Đọc số tiền gõ trong Excel: "100000", "100.000" hoặc "100,000" (dấu ngăn nghìn theo nhóm 3 chữ số), "1500000.5". Sai thì null.
+ * Giá 1 mét luôn là số lớn nên "100.000" được hiểu là một trăm nghìn chứ không phải 100 phẩy 000.
+ */
+export function parseCsvMoney(text: string): number | null {
+  const t = text.trim().replace(/\s+/g, "").replace(/(₫|đ|vnđ|vnd)$/i, "");
+  if (/^\d{1,3}([.,]\d{3})+$/.test(t)) return Number(t.replace(/[.,]/g, ""));
+  if (/^\d+([.,]\d+)?$/.test(t)) return Number(t.replace(",", "."));
+  return null;
+}
+
+const widthCmText = (widthMm: number): string => String(Math.round(widthMm * 1000) / 10000).replace(".", ",");
+
+/**
+ * Gộp các cột giá 1 mét theo khổ và cột hao hụt của một dòng CSV với giá trị hiện có.
+ * Ô trống = giữ nguyên; số = đặt giá cho khổ đó (vật liệu chưa có khổ đó thì thêm khổ); "[xoa]" = bỏ khổ đó khỏi vật liệu.
+ * Dạng vật liệu và công đoạn giữ nguyên như đang có (chất liệu mới: cuộn, công đoạn theo công nghệ).
+ */
+function planPricing(row: MaterialCsvRow, target: ExistingMaterial | undefined): { pricing?: PricingPlan; problems: string[] } {
+  const prices = row.rollPrices ?? {};
+  const waste = row.values.wastePct;
+  if (Object.keys(prices).length === 0 && waste === undefined) return { problems: [] };
+
+  const problems: string[] = [];
+  const changed: string[] = [];
+  const widths = new Map<number, number | null>((target?.rollWidths ?? []).map((w) => [w.widthMm, w.pricePerMeter]));
+  for (const [key, value] of Object.entries(prices)) {
+    const widthMm = Number(key);
+    const column = rollPriceHeader(widthMm);
+    if (value === undefined) continue;
+    if (value === null) {
+      if (widths.delete(widthMm)) changed.push(column);
+      continue;
+    }
+    const price = parseCsvMoney(value);
+    if (price === null || !(price > 0) || price > 1_000_000_000_000) {
+      problems.push(`Giá 1 mét khổ ${widthCmText(widthMm)} cm: "${value}" không phải số tiền lớn hơn 0 (cột ${column}).`);
+      continue;
+    }
+    const rounded = Math.round(price * 100) / 100; // cột giá trong CSDL có 2 chữ số thập phân
+    if (widths.get(widthMm) !== rounded) {
+      widths.set(widthMm, rounded);
+      changed.push(column);
+    }
+  }
+
+  let wastePct = target?.wastePct ?? null;
+  if (waste !== undefined) {
+    const next = waste === null ? null : parseNumberInput(waste);
+    if (next === "invalid" || (next !== null && (next < 0 || next > 100))) problems.push(`Hao hụt: "${waste}" không hợp lệ, cần số từ 0 đến 100 (cột ${csvHeaderOf("wastePct")}).`);
+    else if (next !== wastePct) {
+      wastePct = next;
+      changed.push(csvHeaderOf("wastePct"));
+    }
+  }
+  if (problems.length) return { problems };
+  if (changed.length === 0) return { problems: [] };
+
+  const parsed = materialPricingSchema.safeParse({
+    stockForm: target && isStockForm(target.stockForm) ? target.stockForm : "ROLL",
+    wastePct,
+    processes: target ? parseProcesses(target.processes) : null,
+    rollWidths: [...widths].sort((a, b) => a[0] - b[0]).map(([widthMm, pricePerMeter]) => ({ widthMm, pricePerMeter })),
+  });
+  if (!parsed.success) return { problems: parsed.error.issues.map((i) => i.message) };
+  return { pricing: { input: parsed.data, changed }, problems: [] };
 }
 
 export function planMaterialsImport(
@@ -206,6 +287,10 @@ export function planMaterialsImport(
     const st = planStock(v, target);
     problems.push(...st.problems);
 
+    // 3c) giá vật liệu cuộn (giá 1 mét theo khổ) và hao hụt: cũng không ghi thẳng, nơi ghi gọi saveMaterialPricing
+    const pr = planPricing(row, target);
+    problems.push(...pr.problems);
+
     if (problems.length) {
       err(problems.join(" "));
       continue;
@@ -247,7 +332,7 @@ export function planMaterialsImport(
       if (typeof data.descHuman !== "string") data.descHuman = ""; // cột bắt buộc ở CSDL
       data.sortOrder = typeof data.sortOrder === "number" ? data.sortOrder : nextOrder++;
       claimed.set(v.code.toLowerCase(), String(line));
-      plan.push({ kind: "create", line, code: v.code, data, styleTags: cls.styleTags ?? [], warnings, stock: st.stock });
+      plan.push({ kind: "create", line, code: v.code, data, styleTags: cls.styleTags ?? [], warnings, stock: st.stock, pricing: pr.pricing });
       continue;
     }
 
@@ -266,11 +351,12 @@ export function planMaterialsImport(
     const tagsChanged = cls.styleTags !== undefined && !sameSet(cls.styleTags, target.styleTags);
     if (tagsChanged) changed.push("styleTags");
     if (st.stock) changed.push(...st.stock.changed);
+    if (pr.pricing) changed.push(...pr.pricing.changed);
     if (changed.length === 0) {
       plan.push({ kind: "unchanged", line, code: target.code });
       continue;
     }
-    plan.push({ kind: "update", line, id: target.id, code: target.code, data: delta, styleTags: tagsChanged ? cls.styleTags : undefined, changed, stock: st.stock });
+    plan.push({ kind: "update", line, id: target.id, code: target.code, data: delta, styleTags: tagsChanged ? cls.styleTags : undefined, changed, stock: st.stock, pricing: pr.pricing });
   }
   return plan;
 }
@@ -289,9 +375,9 @@ export function summarizePlan(plan: PlanItem[]): PlanSummary {
   return s;
 }
 
-/** Số dòng (thêm mới hoặc cập nhật) có đổi thông số tấm. */
+/** Số dòng (thêm mới hoặc cập nhật) có đổi thông số báo giá: giá 1 mét theo khổ, hao hụt, hoặc thông số tấm, lề, khe. */
 export function countStockChanges(plan: PlanItem[]): number {
-  return plan.filter((p) => (p.kind === "create" || p.kind === "update") && p.stock !== undefined).length;
+  return plan.filter((p) => (p.kind === "create" || p.kind === "update") && (p.stock !== undefined || p.pricing !== undefined)).length;
 }
 
 export type { CsvValue };

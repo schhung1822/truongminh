@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { decryptSecret } from "@/lib/crypto/secret-box";
 import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
+import { botRoleOf, type BotRole } from "./bot-roles";
 import { ZaloClient } from "./client";
 import { meterFor } from "./usage";
 
@@ -59,6 +60,22 @@ export async function botIdOfChat(chatId: string): Promise<string | null> {
   if (contact?.botId) return contact.botId;
   const group = await db.zaloGroup.findUnique({ where: { chatId }, select: { botId: true } });
   return group?.botId ?? null;
+}
+
+/**
+ * Vai trò và tên của bot đang ở một cuộc chat (D138). Bot kết nối ở Hệ thống > Kết nối > Zalo có vai trò riêng trong bảng
+ * zalo_bots; bot đặt trong .env không có dòng ở bảng đó nên lấy `envBotRole` (cấu hình zalo.envBotRole). Cách chọn bot giống
+ * hệt getBotClient: bot của cuộc chat, không có thì bot .env, không có nữa thì bot đang bật được kết nối sớm nhất.
+ */
+export async function botRoleOfChat(chatId: string, envBotRole: BotRole): Promise<{ role: BotRole; name: string | null }> {
+  const botId = await botIdOfChat(chatId);
+  if (botId) {
+    const row = await db.zaloBot.findUnique({ where: { id: botId }, select: { role: true, name: true } });
+    if (row) return { role: botRoleOf(row.role), name: row.name };
+  }
+  if (getEnv().ZALO_BOT_TOKEN) return { role: envBotRole, name: null };
+  const first = await db.zaloBot.findFirst({ where: { isActive: true }, orderBy: { createdAt: "asc" }, select: { role: true, name: true } });
+  return first ? { role: botRoleOf(first.role), name: first.name } : { role: envBotRole, name: null };
 }
 
 /** Client để gửi tin vào một cuộc chat (đúng bot đang ở trong cuộc chat đó). */

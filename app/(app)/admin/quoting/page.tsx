@@ -3,21 +3,22 @@ import Link from "next/link";
 import { ArrowRightIcon } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/auth/dal";
+import { PROCESSES } from "@/lib/quoting/types";
+import { cn } from "@/lib/utils";
 import { loadQuotingData } from "./data";
 import { formatDateTime } from "./format";
-import { configChecks, MATERIAL_MISSING_CODES, MATERIAL_MISSING_SHORT } from "./status";
-import { MachineStateBadge, StateIcon } from "./status-bits";
-import { cn } from "@/lib/utils";
+import { configChecks, MATERIAL_MISSING_CODES, MATERIAL_MISSING_SHORT, rateChecks, type ConfigCheck } from "./status";
+import { StateIcon } from "./status-bits";
 
 export const metadata: Metadata = { title: "Tình trạng thông số báo giá" };
 
 const MISSING_LONG: Record<string, string> = {
-  stockWidthMm: "Chưa có rộng tấm",
-  stockHeightMm: "Chưa có cao tấm",
-  stockPrice: "Chưa có giá tấm",
-  edgeMarginMm: "Chưa có lề tấm",
-  gapMm: "Chưa có khoảng cách giữa logo (và cũng chưa có mặc định chung)",
-  technique: "Chưa có công nghệ (để tìm thông số máy)",
+  stockWidthMm: "Vật liệu tấm chưa có rộng tấm",
+  stockHeightMm: "Vật liệu tấm chưa có cao tấm",
+  stockPrice: "Vật liệu tấm chưa có giá tấm",
+  rollWidths: "Chưa nhập khổ cuộn và giá 1 mét",
+  rollPrice: "Có khổ chưa có giá 1 mét",
+  processes: "Chưa xác định được công đoạn (chưa có công nghệ, chưa đặt riêng)",
 };
 
 function GoLink({ href, children }: { href: string; children: React.ReactNode }) {
@@ -28,33 +29,55 @@ function GoLink({ href, children }: { href: string; children: React.ReactNode })
   );
 }
 
+function CheckList({ checks }: { checks: ConfigCheck[] }) {
+  return (
+    <ul className="divide-y">
+      {checks.map((c) => (
+        <li key={c.code} className="flex items-start gap-3 py-2">
+          <StateIcon state={c.state} className="mt-0.5" />
+          <div className="flex flex-col sm:flex-row sm:gap-3">
+            <span className="text-sm font-medium">{c.label}</span>
+            <span className={cn("text-sm", c.state === "missing" ? "text-red-700 dark:text-red-400" : c.state === "warn" ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>{c.detail}</span>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default async function QuotingOverviewPage() {
   await requireAdmin();
   const data = await loadQuotingData();
-  const { rows, techniques, config } = data;
+  const { rows, config } = data;
 
-  const withoutGap = rows.filter((r) => r.gapMm === null).length;
-  const checks = configChecks(config, withoutGap);
+  const sheets = rows.filter((r) => r.form === "SHEET").length;
+  const rolls = rows.length - sheets;
+  const checks = configChecks(config, sheets);
   const configMissing = checks.filter((c) => c.state === "missing").length;
 
-  const used = techniques.filter((t) => t.activeMaterials > 0);
-  const machineBad = used.filter((t) => t.state === "none" || t.state === "missing").length;
-  const machinePartial = used.filter((t) => t.state === "partial").length;
+  const usedProcesses = PROCESSES.filter((p) => rows.some((r) => r.processes?.includes(p)));
+  const rates = rateChecks(data.rates, data.table, usedProcesses);
+  const ratesMissing = rates.filter((c) => c.state === "missing").length;
+  const ratesWarn = rates.filter((c) => c.state === "warn").length;
 
-  const stockComplete = rows.filter((r) => r.missing.length === 0).length;
-  const stockMissingRows = rows.length - stockComplete;
+  const complete = rows.filter((r) => r.missing.length === 0).length;
+  const missingRows = rows.length - complete;
   const missCount = (code: string) => rows.filter((r) => r.missing.includes(code)).length;
 
-  const blocked = rows.length === 0 || configMissing > 0 || machineBad > 0 || stockMissingRows > 0;
-  const level: "ok" | "warn" | "missing" = blocked ? "missing" : machinePartial > 0 ? "warn" : "ok";
+  const blocked = rows.length === 0 || configMissing > 0 || ratesMissing > 0 || complete === 0;
+  const level: "ok" | "warn" | "missing" = blocked ? "missing" : missingRows > 0 || ratesWarn > 0 ? "warn" : "ok";
   const headline =
     rows.length === 0
       ? "Chưa có chất liệu nào đang bật nên chưa có gì để báo giá."
-      : level === "ok"
-        ? "Đã đủ thông số để báo giá cho mọi chất liệu đang bật."
-        : level === "warn"
-          ? "Báo giá được kiểu chỉ cắt; báo giá có khắc còn thiếu tốc độ khắc của máy."
-          : "Chưa đủ thông số: chất liệu nào còn thiếu thì công cụ báo giá chưa ra giá.";
+      : configMissing > 0 || ratesMissing > 0
+        ? "Chưa đủ thông số chung: công cụ báo giá chưa ra giá."
+        : complete === 0
+          ? "Chưa có vật liệu nào có giá: nhập giá 1 mét cho từng khổ cuộn ở mục Vật liệu."
+          : missingRows > 0
+            ? `Báo giá được ${complete}/${rows.length} vật liệu đang bật; ${missingRows} vật liệu còn thiếu giá.`
+            : ratesWarn > 0
+              ? "Đã báo giá được mọi vật liệu đang bật; một số mức phức tạp chưa có số nên sẽ phải chờ đo."
+              : "Đã đủ thông số để báo giá cho mọi vật liệu đang bật.";
 
   return (
     <div className="flex flex-col gap-6">
@@ -76,6 +99,9 @@ export default async function QuotingOverviewPage() {
           {data.updatedAt ? <>cập nhật gần nhất {formatDateTime(data.updatedAt)}</> : "chưa có thay đổi nào được lưu"}
         </p>
       </div>
+      <p className="max-w-3xl text-sm text-muted-foreground">
+        Công thức của xưởng: <b>Giá = giá vật liệu + phí thời gian máy</b>. Phí mỗi công đoạn = giây/cái × số lượng ÷ 60 × đơn giá 1 phút. Giây/cái lấy từ số đo của chính báo giá, rồi lịch sử đo của logo, rồi bảng mức phức tạp (giá tạm tính); chưa có thì báo giá chờ đo.
+      </p>
       {data.truncated && <p className="text-sm text-amber-700 dark:text-amber-400">Có hơn {rows.length} chất liệu đang bật; chỉ kiểm tra {rows.length} chất liệu đầu tiên.</p>}
 
       <Card>
@@ -86,75 +112,39 @@ export default async function QuotingOverviewPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <ul className="divide-y">
-            {checks.map((c) => (
-              <li key={c.code} className="flex items-start gap-3 py-2">
-                <StateIcon state={c.state} className="mt-0.5" />
-                <div className="flex flex-col sm:flex-row sm:gap-3">
-                  <span className="text-sm font-medium">{c.label}</span>
-                  <span className={cn("text-sm", c.state === "ok" ? "text-muted-foreground" : "text-red-700 dark:text-red-400")}>{c.detail}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <CheckList checks={checks} />
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle>2. Thông số máy của các công nghệ đang dùng</CardTitle>
+          <CardTitle>2. Đơn giá phút và bảng mức phức tạp</CardTitle>
           <CardDescription>
-            Chỉ tính công nghệ có chất liệu đang bật. <GoLink href="/admin/quoting/machines">Mở Thông số máy</GoLink>
+            Chỉ kiểm tra công đoạn mà vật liệu đang bật có dùng. <GoLink href="/admin/quoting/rates">Mở Đơn giá và mức phức tạp</GoLink>
           </CardDescription>
         </CardHeader>
-        <CardContent>
-          {used.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Chưa có chất liệu đang bật nào có công nghệ. Gán công nghệ cho chất liệu ở Chất liệu &gt; Phân loại.</p>
-          ) : (
-            <ul className="divide-y">
-              {used.map((t) => (
-                <li key={t.value} className="flex flex-col gap-1 py-2.5 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="flex flex-col gap-0.5">
-                    <span className="text-sm font-medium">
-                      {t.label} <span className="font-normal text-muted-foreground">({t.activeMaterials} chất liệu đang bật)</span>
-                    </span>
-                    {t.state !== "ok" && (
-                      <span className="text-xs text-muted-foreground">
-                        {t.state === "none" ? "Chưa có dòng thông số máy nào cho công nghệ này." : `Thiếu: ${t.missingLabels.join(", ")}.`}
-                      </span>
-                    )}
-                  </div>
-                  <MachineStateBadge state={t.state} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
+        <CardContent>{rates.length === 0 ? <p className="text-sm text-muted-foreground">Chưa có vật liệu đang bật nào có công đoạn máy.</p> : <CheckList checks={rates} />}</CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle>3. Thông số tấm của các chất liệu đang bật</CardTitle>
+          <CardTitle>3. Vật liệu đang bật</CardTitle>
           <CardDescription>
-            {rows.length === 0 ? "Chưa có chất liệu đang bật." : `${stockComplete}/${rows.length} chất liệu đã đủ thông số tấm.`}{" "}
-            <GoLink href="/admin/quoting/materials">Mở Tấm vật liệu</GoLink>
+            {rows.length === 0 ? "Chưa có chất liệu đang bật." : `${complete}/${rows.length} vật liệu đã đủ thông số (${rolls} cuộn, ${sheets} tấm).`} <GoLink href="/admin/quoting/materials">Mở Vật liệu</GoLink>
           </CardDescription>
         </CardHeader>
         <CardContent>
           {MATERIAL_MISSING_CODES.every((c) => missCount(c) === 0) ? (
-            <p className="text-sm text-muted-foreground">Không có chất liệu nào còn thiếu thông số tấm.</p>
+            <p className="text-sm text-muted-foreground">Không có vật liệu nào còn thiếu thông số.</p>
           ) : (
             <ul className="divide-y">
               {MATERIAL_MISSING_CODES.filter((c) => missCount(c) > 0).map((c) => (
                 <li key={c} className="flex flex-wrap items-center justify-between gap-2 py-2">
                   <span className="flex items-center gap-2 text-sm">
                     <StateIcon state="missing" />
-                    {MISSING_LONG[c] ?? `Thiếu ${MATERIAL_MISSING_SHORT[c]}`}: <b className="tabular-nums">{missCount(c)}</b> chất liệu
+                    {MISSING_LONG[c] ?? `Thiếu ${MATERIAL_MISSING_SHORT[c]}`}: <b className="tabular-nums">{missCount(c)}</b> vật liệu
                   </span>
-                  <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                    <GoLink href={`/admin/quoting/materials?miss=${c}`}>Xem các chất liệu này</GoLink>
-                    {c === "technique" && <GoLink href="/admin/materials">Gán công nghệ ở Chất liệu</GoLink>}
-                  </span>
+                  <GoLink href={`/admin/quoting/materials?miss=${c}`}>Xem các vật liệu này</GoLink>
                 </li>
               ))}
             </ul>
