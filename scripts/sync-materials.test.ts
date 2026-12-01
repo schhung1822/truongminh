@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { buildSyncPlan, DATA_FIELDS, formatPlan, imageKeysOf, STOCK_FIELDS, type CurrentMaterial, type ExportedMaterial, type MaterialData, type MaterialsExport, type StockData } from "./sync-materials-plan";
+import { buildSyncPlan, DATA_FIELDS, EXPORT_VERSION, formatPlan, imageKeysOf, STOCK_FIELDS, type CurrentMaterial, type ExportedMaterial, type MaterialData, type MaterialsExport, type RollWidth, type StockData } from "./sync-materials-plan";
 
 function data(over: Partial<MaterialData> = {}): MaterialData {
   const base = Object.fromEntries(DATA_FIELDS.map((f) => [f, null])) as MaterialData;
   return { ...base, name: "Da nâu", groupName: "Da", printTech: "Khắc laser", descHuman: "", isActive: true, sortOrder: 1, needsReview: false, layer1Path: "materials/a/layer1-old.webp", layer2Path: "materials/a/layer2-old.webp", referencePath: "materials/a/reference-old.webp", ...over };
 }
 function stock(over: Partial<StockData> = {}): StockData {
-  return { ...(Object.fromEntries(STOCK_FIELDS.map((f) => [f, null])) as StockData), allowRotate: true, ...over };
+  return { ...(Object.fromEntries(STOCK_FIELDS.map((f) => [f, null])) as StockData), allowRotate: true, stockForm: "ROLL", ...over };
 }
-const mat = (code: string, d: Partial<MaterialData> = {}, s: Partial<StockData> = {}, tags: string[] = []): ExportedMaterial => ({ code, data: data(d), stock: stock(s), styleTags: tags });
+const mat = (code: string, d: Partial<MaterialData> = {}, s: Partial<StockData> = {}, tags: string[] = [], rolls: RollWidth[] = []): ExportedMaterial => ({ code, data: data(d), stock: stock(s), rollWidths: rolls, styleTags: tags });
 const here = (id: string, m: ExportedMaterial): CurrentMaterial => ({ id, ...m });
-const file = (materials: ExportedMaterial[], options: MaterialsExport["options"] = []): MaterialsExport => ({ version: 1, exportedAt: "2026-11-27T02:00:00.000Z", options, materials });
+const file = (materials: ExportedMaterial[], options: MaterialsExport["options"] = []): MaterialsExport => ({ version: EXPORT_VERSION, exportedAt: "2026-11-27T02:00:00.000Z", options, materials });
 const plan = (f: MaterialsExport, current: CurrentMaterial[], extra: Partial<Parameters<typeof buildSyncPlan>[0]> = {}) => buildSyncPlan({ file: f, current, currentOptions: [], missingKeys: new Set(), withStock: false, ...extra });
 
 describe("buildSyncPlan: chất liệu", () => {
@@ -29,7 +29,7 @@ describe("buildSyncPlan: chất liệu", () => {
 
   it("mã chưa có ở máy đích thì tạo mới kèm thông số tấm và tag; mã chỉ có ở máy đích thì để nguyên và liệt kê", () => {
     const p = plan(file([mat("MOI", {}, { stockPrice: 120000 }, ["sang-trong"])]), [here("x", mat("CU"))]);
-    expect(p.materialOps).toEqual([{ kind: "create", code: "MOI", data: data(), stock: stock({ stockPrice: 120000 }), styleTags: ["sang-trong"] }]);
+    expect(p.materialOps).toEqual([{ kind: "create", code: "MOI", data: data(), stock: stock({ stockPrice: 120000 }), rollWidths: [], styleTags: ["sang-trong"] }]);
     expect(p.onlyHere).toEqual(["CU"]);
   });
 
@@ -52,6 +52,36 @@ describe("buildSyncPlan: chất liệu", () => {
     const f = file([mat("A1", { thicknessMm: 0.5 }, { stockPrice: 120000 }, ["b", "a"])]);
     const cur = [here("x", mat("A1", { thicknessMm: 0.5 }, { stockPrice: "120000.00" }, ["a", "b"]))];
     expect(plan(f, cur, { withStock: true })).toMatchObject({ materialOps: [], unchanged: ["A1"] });
+  });
+
+  it("khổ cuộn và giá 1 mét: mặc định giữ của máy đích, --with-stock thì thay bằng đúng bộ trong file", () => {
+    const rolls = [{ widthMm: 450, pricePerMeter: 79000 }, { widthMm: 670, pricePerMeter: null }];
+    const f = file([mat("A1", {}, {}, [], rolls)]);
+    const cur = [here("x", mat("A1", {}, {}, [], [{ widthMm: 450, pricePerMeter: 60000 }]))];
+    expect(plan(f, cur)).toMatchObject({ materialOps: [], unchanged: ["A1"] });
+    const p = plan(f, cur, { withStock: true });
+    expect(p.materialOps).toEqual([{ kind: "update", id: "x", code: "A1", changed: ["rollWidths"], data: {}, rollWidths: rolls, imagesChanged: false }]);
+  });
+
+  it("máy đích chưa có khổ cuộn nào (vừa cập nhật mã) thì --with-stock ghi cả bộ; file không có khổ nào thì bỏ khổ của máy đích", () => {
+    const rolls = [{ widthMm: 450, pricePerMeter: 39500 }];
+    expect(plan(file([mat("A1", {}, {}, [], rolls)]), [here("x", mat("A1"))], { withStock: true }).materialOps[0]).toMatchObject({ changed: ["rollWidths"], rollWidths: rolls });
+    expect(plan(file([mat("A1")]), [here("x", mat("A1", {}, {}, [], rolls))], { withStock: true }).materialOps[0]).toMatchObject({ changed: ["rollWidths"], rollWidths: [] });
+  });
+
+  it("khổ cuộn giống nhau thì không đổi, dù khác thứ tự hay giá ghi kiểu chữ (cột Decimal)", () => {
+    const f = file([mat("A1", {}, {}, [], [{ widthMm: 670, pricePerMeter: 158000 }, { widthMm: 450, pricePerMeter: 79000 }])]);
+    const cur = [here("x", { ...mat("A1"), rollWidths: [{ widthMm: 450, pricePerMeter: "79000.00" as unknown as number }, { widthMm: 670, pricePerMeter: 158000 }] })];
+    expect(plan(f, cur, { withStock: true })).toMatchObject({ materialOps: [], unchanged: ["A1"] });
+  });
+
+  it("dạng vật liệu, hao hụt, công đoạn đi cùng nhóm thông số báo giá; chất liệu tạo mới mang theo cả khổ cuộn", () => {
+    const f = file([mat("A1", {}, { stockForm: "SHEET", wastePct: 5, processes: "ENGRAVE,CUT" })]);
+    const cur = [here("x", mat("A1"))];
+    expect(plan(f, cur)).toMatchObject({ materialOps: [], unchanged: ["A1"] });
+    expect(plan(f, cur, { withStock: true }).materialOps[0]).toMatchObject({ changed: ["stockForm", "wastePct", "processes"], stock: { stockForm: "SHEET", wastePct: 5, processes: "ENGRAVE,CUT" } });
+    const rolls = [{ widthMm: 450, pricePerMeter: 79000 }];
+    expect(plan(file([mat("MOI", {}, {}, [], rolls)]), []).materialOps[0]).toMatchObject({ kind: "create", rollWidths: rolls });
   });
 
   it("đổi tag phong cách thì thay cả bộ tag", () => {

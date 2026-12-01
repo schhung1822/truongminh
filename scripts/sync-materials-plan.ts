@@ -6,7 +6,8 @@
  * vẫn trỏ đúng); mã chưa có thì tạo mới; mã chỉ có ở máy đích thì để nguyên và liệt kê ra.
  */
 
-export const EXPORT_VERSION = 1;
+/** Phiên bản 2 (D135): thêm dạng vật liệu, hao hụt, công đoạn và các khổ cuộn kèm giá 1 mét. File bản 1 phải xuất lại. */
+export const EXPORT_VERSION = 2;
 
 /** Các cột được đồng bộ: ảnh, mô tả, phân loại. Thêm cột mới của bảng materials thì thêm vào đây nếu muốn nó đi theo. */
 export const DATA_FIELDS = [
@@ -44,15 +45,22 @@ export type DataField = (typeof DATA_FIELDS)[number];
 /** Các cột ảnh: file của chúng phải có trong kho ảnh của máy đích thì mới được ghi vào CSDL máy đích. */
 export const IMAGE_FIELDS = ["layer1Path", "layer2Path", "referencePath"] as const satisfies readonly DataField[];
 
-/** Thông số tấm và giá (bảng báo giá): chủ xưởng có thể đã nhập riêng ở máy đích, nên mặc định KHÔNG ghi đè. */
-export const STOCK_FIELDS = ["stockWidthMm", "stockHeightMm", "stockPrice", "edgeMarginMm", "gapMm", "allowRotate"] as const;
+/**
+ * Thông số vật liệu để báo giá: tấm (kích thước, giá tấm) và phần của D135 (dạng cuộn hay tấm, hao hụt, công đoạn). Chủ xưởng
+ * có thể đã nhập riêng ở máy đích, nên mặc định KHÔNG ghi đè. Khổ cuộn và giá 1 mét nằm ở bảng riêng, đi cùng nhóm này
+ * (xem RollWidth).
+ */
+export const STOCK_FIELDS = ["stockWidthMm", "stockHeightMm", "stockPrice", "edgeMarginMm", "gapMm", "allowRotate", "stockForm", "wastePct", "processes"] as const;
 export type StockField = (typeof STOCK_FIELDS)[number];
 
 type Scalar = string | number | boolean | null;
 export type MaterialData = Record<DataField, Scalar>;
 export type StockData = Record<StockField, Scalar>;
 
-export type ExportedMaterial = { code: string; data: MaterialData; stock: StockData; styleTags: string[] };
+/** Một khổ cuộn của chất liệu (bảng material_roll_widths): bề ngang cuộn (mm) và giá 1 mét dài; giá trống = chưa nhập. */
+export type RollWidth = { widthMm: number; pricePerMeter: number | null };
+
+export type ExportedMaterial = { code: string; data: MaterialData; stock: StockData; rollWidths: RollWidth[]; styleTags: string[] };
 export type ExportedOption = { type: string; value: string; label: string; sortOrder: number; isActive: boolean };
 export type MaterialsExport = { version: number; exportedAt: string; options: ExportedOption[]; materials: ExportedMaterial[] };
 
@@ -60,7 +68,7 @@ export type CurrentMaterial = ExportedMaterial & { id: string };
 export type CurrentOption = ExportedOption & { id: string };
 
 export type MaterialOp =
-  | { kind: "create"; code: string; data: MaterialData; stock: StockData; styleTags: string[] }
+  | { kind: "create"; code: string; data: MaterialData; stock: StockData; rollWidths: RollWidth[]; styleTags: string[] }
   | {
       kind: "update";
       id: string;
@@ -70,6 +78,8 @@ export type MaterialOp =
       data: Partial<MaterialData>;
       /** có khi chạy với --with-stock và thông số tấm khác nhau */
       stock?: Partial<StockData>;
+      /** có khi chạy với --with-stock và bộ khổ cuộn (khổ hoặc giá 1 mét) khác nhau: thay bằng đúng bộ này */
+      rollWidths?: RollWidth[];
       styleTags?: string[];
       /** ảnh đổi: xóa địa chỉ đệm đã upload lên nhà cung cấp AI của bản cũ */
       imagesChanged: boolean;
@@ -103,6 +113,15 @@ function same(a: Scalar | undefined, b: Scalar | undefined): boolean {
 }
 
 const sameTags = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join("\n") === [...b].sort().join("\n");
+
+/** Hai bộ khổ cuộn giống nhau khi cùng các khổ và cùng giá 1 mét ở từng khổ (không kể thứ tự). */
+function sameRolls(a: RollWidth[], b: RollWidth[]): boolean {
+  if (a.length !== b.length) return false;
+  const sorted = (rolls: RollWidth[]) => [...rolls].sort((x, y) => x.widthMm - y.widthMm);
+  const x = sorted(a);
+  const y = sorted(b);
+  return x.every((roll, i) => roll.widthMm === y[i].widthMm && same(roll.pricePerMeter, y[i].pricePerMeter));
+}
 
 export function buildSyncPlan(input: {
   file: MaterialsExport;
@@ -153,7 +172,7 @@ export function buildSyncPlan(input: {
     }
     const cur = curByCode.get(m.code);
     if (!cur) {
-      plan.materialOps.push({ kind: "create", code: m.code, data: m.data, stock: m.stock, styleTags: m.styleTags });
+      plan.materialOps.push({ kind: "create", code: m.code, data: m.data, stock: m.stock, rollWidths: m.rollWidths, styleTags: m.styleTags });
       continue;
     }
     const data: Partial<MaterialData> = {};
@@ -166,6 +185,10 @@ export function buildSyncPlan(input: {
       if (Object.keys(stock).length > 0) {
         op.stock = stock;
         changed.push(...Object.keys(stock));
+      }
+      if (!sameRolls(cur.rollWidths, m.rollWidths)) {
+        op.rollWidths = m.rollWidths;
+        changed.push("rollWidths");
       }
     }
     if (!sameTags(cur.styleTags, m.styleTags)) {
@@ -210,6 +233,6 @@ export function formatPlan(plan: SyncPlan, opts: { applied: boolean; withStock: 
     for (const m of plan.missingFiles) lines.push(`  ${m.code}: ${m.keys.join(" | ")}`);
   }
   if (plan.onlyHere.length > 0) lines.push(`Chỉ có ở máy này, không có trong file (để nguyên): ${plan.onlyHere.join(", ")}`);
-  if (!opts.withStock) lines.push("Thông số tấm và giá của chất liệu đã có được GIỮ NGUYÊN theo máy này (thêm --with-stock nếu muốn lấy theo file).");
+  if (!opts.withStock) lines.push("Thông số báo giá của chất liệu đã có (tấm, dạng cuộn, khổ cuộn và giá 1 mét, hao hụt, công đoạn) được GIỮ NGUYÊN theo máy này (thêm --with-stock nếu muốn lấy theo file).");
   return lines.join("\n");
 }
