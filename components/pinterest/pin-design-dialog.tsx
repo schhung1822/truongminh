@@ -29,6 +29,7 @@ import { estimateCost, formatCostLabel } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 import { ACTION_BUTTON_CLASS, ActionLabel } from "@/components/customers/action-label";
 import { PinLibraryBrowser, usePinLibrary } from "./pin-library";
+import { PinThumb } from "./pin-thumb";
 
 /** Dữ liệu máy chủ cần cho hộp "Thiết kế theo mẫu Pinterest" (lib/wizard-data.ts). */
 export type PinDesignData = {
@@ -145,7 +146,7 @@ export function PinDesignDialog({
             <div className="flex flex-wrap gap-2" aria-label="Mẫu đã chọn">
               {selected.map((pin) => (
                 <div key={pin.id} className="relative size-16 overflow-hidden rounded-lg border ring-2 ring-primary">
-                  <img src={pin.sourceImageUrl} alt={pin.title ?? "Mẫu đã chọn"} className="size-full object-cover" />
+                  <PinThumb src={pin.sourceImageUrl} alt={pin.title ?? "Mẫu đã chọn"} className="size-full object-cover" />
                   <Button
                     type="button"
                     variant="destructive"

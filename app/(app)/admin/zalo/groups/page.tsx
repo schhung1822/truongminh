@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { PinThumb } from "@/components/pinterest/pin-thumb";
 import { requireAdmin } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
@@ -104,7 +105,7 @@ export default async function ZaloGroupsPage() {
                     <TableCell className="whitespace-nowrap">{fmt.format(d.updatedAt)}</TableCell>
                     <TableCell>
                       <span className="flex items-center gap-2">
-                        <img src={d.pin.sourceImageUrl} alt="" className="size-10 shrink-0 rounded-md border object-cover" loading="lazy" />
+                        <PinThumb src={d.pin.sourceImageUrl} alt="" className="size-10 shrink-0 rounded-md border object-cover" loading="lazy" />
                         <span className="min-w-0">
                           <span className="block max-w-56 truncate text-sm">{d.pin.title || d.pin.altText || "Mẫu Pinterest"}</span>
                           <span className="block text-xs text-muted-foreground">{d.pin.board.name}</span>

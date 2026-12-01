@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { PinIcon, PlusIcon, XIcon } from "lucide-react";
 import { PinLibraryBrowser, usePinLibrary } from "@/components/pinterest/pin-library";
+import { PinThumb } from "@/components/pinterest/pin-thumb";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { MAX_STYLE_REF_PINS } from "@/lib/image-options";
@@ -49,7 +50,7 @@ export function PinterestStylePicker({
         <div className="flex flex-wrap gap-2">
           {selected.map((pin) => (
             <div key={pin.id} className="group relative size-16 overflow-hidden rounded-lg border">
-              <img src={pin.sourceImageUrl} alt={pin.title ?? "Ảnh phong cách tham khảo"} className="size-full object-cover" />
+              <PinThumb src={pin.sourceImageUrl} alt={pin.title ?? "Ảnh phong cách tham khảo"} className="size-full object-cover" />
               <Button
                 type="button"
                 variant="destructive"

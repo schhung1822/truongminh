@@ -11,7 +11,7 @@ export default function Loading() {
         <Skeleton className="h-4 w-80 max-w-full" />
       </div>
 
-      <div className="flex gap-4 overflow-x-auto border-b pb-2.5">
+      <div className="flex gap-5 overflow-hidden border-b pb-2.5">
         {["w-14", "w-16", "w-10", "w-16"].map((w, i) => (
           <Skeleton key={i} className={cn("h-5 shrink-0", w)} />
         ))}

@@ -5,6 +5,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { PinThumb } from "@/components/pinterest/pin-thumb";
 import { requireAdmin } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { getPinterestConfig } from "@/lib/env";
@@ -148,7 +149,7 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
                 <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {topRefPins.map(({ count, pin }) => (
                     <li key={pin.id} className="flex items-center gap-3 rounded-lg border p-2">
-                      <img src={pin.sourceImageUrl} alt={pin.title ?? pin.altText ?? "Pin"} className="size-12 shrink-0 rounded-md border object-cover" loading="lazy" />
+                      <PinThumb src={pin.sourceImageUrl} alt={pin.title ?? pin.altText ?? "Pin"} className="size-12 shrink-0 rounded-md border object-cover" loading="lazy" />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium">{pin.title || pin.altText || "Mẫu Pinterest"}</p>
                         <p className="text-xs text-muted-foreground">{pin.board.name}</p>

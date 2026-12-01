@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Form from "next/form";
 import Link from "next/link";
 import { ExternalLinkIcon, ImageOffIcon, PinIcon, SearchIcon, SparklesIcon } from "lucide-react";
 import { CopyImageIconButton, CopyImagesButton } from "@/components/copy-images";
@@ -9,6 +10,7 @@ import { requireUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { pageWindow } from "@/lib/pagination";
 import { cn } from "@/lib/utils";
+import { BoardTabs } from "./board-tabs";
 import { FavoritePinButton } from "./favorite-pin-button";
 import { PinImage } from "./pin-image";
 import { PinStyleTagEditor } from "./pin-style-tags";
@@ -71,28 +73,33 @@ export default async function PinterestLibraryPage({ searchParams }: { searchPar
         ...(tag ? { styleTags: { some: { value: tag } } } : {}),
       }
     : null;
-  const total = where ? await db.pinterestPin.count({ where }) : 0;
+  const parsedPage = Number.parseInt(params.page ?? "1", 10);
+  const requestedPage = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+  const loadPins = (pageNumber: number) =>
+    where
+      ? db.pinterestPin.findMany({
+          where,
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          skip: (pageNumber - 1) * PAGE_SIZE,
+          take: PAGE_SIZE,
+          select: {
+            id: true,
+            pinterestPinId: true,
+            title: true,
+            description: true,
+            altText: true,
+            sourceImageUrl: true,
+            createdAt: true,
+            styleTags: isAdmin ? { select: { value: true } } : false,
+          },
+        })
+      : Promise.resolve([]);
+  // Đếm và lấy pin cùng lúc (trước đây chờ đếm xong mới lấy). Chỉ khi số trang trên link vượt quá trang cuối (link cũ,
+  // board vừa bớt pin) mới phải lấy lại đúng trang cuối.
+  const [total, requestedPins] = await Promise.all([where ? db.pinterestPin.count({ where }) : 0, loadPins(requestedPage)]);
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const requestedPage = Number.parseInt(params.page ?? "1", 10);
-  const page = Math.min(Number.isFinite(requestedPage) && requestedPage > 0 ? requestedPage : 1, totalPages);
-  const pins = where
-    ? await db.pinterestPin.findMany({
-        where,
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        skip: (page - 1) * PAGE_SIZE,
-        take: PAGE_SIZE,
-        select: {
-          id: true,
-          pinterestPinId: true,
-          title: true,
-          description: true,
-          altText: true,
-          sourceImageUrl: true,
-          createdAt: true,
-          styleTags: isAdmin ? { select: { value: true } } : false,
-        },
-      })
-    : [];
+  const page = Math.min(requestedPage, totalPages);
+  const pins = page === requestedPage ? requestedPins : await loadPins(page);
 
   const favoritedPinIds = logoId && pins.length
     ? new Set((await db.logoFavoritePin.findMany({ where: { logoId, pinId: { in: pins.map((p) => p.id) } }, select: { pinId: true } })).map((f) => f.pinId))
@@ -137,28 +144,10 @@ export default async function PinterestLibraryPage({ searchParams }: { searchPar
         </div>
       ) : (
         <>
-          <nav className="flex gap-4 overflow-x-auto border-b" aria-label="Chọn board Pinterest">
-            {boards.map((board) => {
-              const active = board.id === selected?.id;
-              return (
-                <Link
-                  key={board.id}
-                  href={linkHref({ boardId: board.id, q, tag, logoId })}
-                  className={cn(
-                    "flex shrink-0 items-center gap-1.5 border-b-2 px-0.5 pb-2.5 text-sm font-medium whitespace-nowrap transition-colors",
-                    active ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
-                  )}
-                  aria-current={active ? "page" : undefined}
-                >
-                  {board.name}
-                  {/* số ảnh của board, trong chấm tròn màu đỏ Pinterest */}
-                  <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#E60023] px-1.5 text-[11px] leading-none font-semibold text-white tabular-nums" aria-label={`${board._count.pins} ảnh`}>
-                    {board._count.pins}
-                  </span>
-                </Link>
-              );
-            })}
-          </nav>
+          <BoardTabs
+            tabs={boards.map((board) => ({ id: board.id, name: board.name, pinCount: board._count.pins, href: linkHref({ boardId: board.id, q, tag, logoId }) }))}
+            activeId={selected?.id ?? null}
+          />
 
           {styleTagOptions.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5" aria-label="Lọc theo phong cách">
@@ -180,16 +169,18 @@ export default async function PinterestLibraryPage({ searchParams }: { searchPar
             </div>
           )}
 
-          <form method="get" className="flex gap-2">
+          {/* <Form> của Next: tìm kiếm chỉ đổi nội dung trang (không tải lại cả trang như <form method="get">) */}
+          <Form action="/pinterest" className="flex gap-2">
             <input type="hidden" name="board" value={selected?.id} />
             <input type="hidden" name="tag" value={tag} />
             <input type="hidden" name="logoId" value={logoId} />
             <div className="relative flex-1 sm:max-w-sm">
               <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input name="q" defaultValue={q} placeholder="Tìm theo tên hoặc mô tả pin" className="pl-9" aria-label="Tìm pin" />
+              {/* key theo từ khóa trên link: vào lại trang không kèm từ khóa (bấm menu) thì ô tìm trống lại, không giữ chữ cũ */}
+              <Input key={q} name="q" defaultValue={q} placeholder="Tìm theo tên hoặc mô tả pin" className="pl-9" aria-label="Tìm pin" />
             </div>
             <Button type="submit" variant="outline">Tìm</Button>
-          </form>
+          </Form>
 
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="font-semibold">{selected?.name}</h2>

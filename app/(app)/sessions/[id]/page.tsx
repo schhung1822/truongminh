@@ -7,6 +7,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { BackButton } from "@/components/back-button";
 import { FolderTile, TileGrid } from "@/components/folder-ui";
+import { PinThumb } from "@/components/pinterest/pin-thumb";
 import { requireUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { readAiState, readPinIds, standaloneDesignLabel } from "@/lib/jobs/ai-state";
@@ -112,7 +113,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
               <span className="text-muted-foreground">{aiState.kind === "none" ? "Mẫu Pinterest làm phong cách:" : "Mẫu Pinterest đã chọn:"}</span>
               {samplePins.map((p) => (
                 <a key={p.id} href={p.sourceImageUrl} target="_blank" rel="noreferrer noopener" className="block size-12 overflow-hidden rounded-md border" title={p.title ?? "Mở ảnh mẫu"}>
-                  <img src={p.sourceImageUrl} alt={p.title ?? "Mẫu Pinterest"} className="size-full object-cover" loading="lazy" />
+                  <PinThumb src={p.sourceImageUrl} alt={p.title ?? "Mẫu Pinterest"} className="size-full object-cover" loading="lazy" />
                 </a>
               ))}
             </div>

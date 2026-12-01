@@ -6,6 +6,7 @@ import type { PickerPin } from "@/app/(app)/sessions/[id]/design/pinterest-actio
 import { Button } from "@/components/ui/button";
 import { Explorer } from "@/components/customers/explorer";
 import { LogoPanel } from "@/components/customers/logo-panel";
+import { PinThumb } from "@/components/pinterest/pin-thumb";
 import { preselectedSheets } from "@/lib/default-sheets";
 import type { QuickCreateData } from "@/components/customers/quick-create";
 import {
@@ -126,7 +127,7 @@ export function CustomerBrowser({
           className="flex flex-wrap items-center gap-3 rounded-lg border bg-primary/5 p-2 text-sm"
           role="status"
         >
-          <img
+          <PinThumb
             src={activePin.sourceImageUrl}
             alt={activePin.title ?? "Mẫu Pinterest đã chọn"}
             className="size-14 shrink-0 rounded-md border object-cover"

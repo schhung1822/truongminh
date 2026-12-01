@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { connection } from "next/server";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AppShell } from "@/components/shell/app-shell";
 import { ZALO_INBOX_HREF } from "@/components/shell/nav-config";
@@ -10,9 +11,12 @@ export const instant = false;
 
 // Đọc phiên đăng nhập (cookie) phải nằm trong <Suspense>, nếu không build sẽ lỗi (cacheComponents).
 async function ShellWithUser({ children }: { children: React.ReactNode }) {
-  const user = await requireUser();
   // Hộp thư Zalo đang tắt (Hệ thống > Cấu hình) thì ẩn luôn mục đó khỏi menu, không để một mục bấm vào chỉ thấy "đang tắt".
-  const zalo = await getZaloSettings();
+  // Hỏi CSDL hai việc cùng lúc cho khung trang hiện sớm hơn; chưa đăng nhập thì requireUser vẫn chuyển về /login như cũ.
+  // Phải chờ connection() TRƯỚC: thiếu nó, getZaloSettings chạy luôn lúc build (Next dựng sẵn khung trang) và build lỗi
+  // "unstable value Date.now() while prerendering". Trước đây requireUser đứng trước nên vô tình che việc này.
+  await connection();
+  const [user, zalo] = await Promise.all([requireUser(), getZaloSettings()]);
   const hiddenNav = zalo.inbox ? [] : [ZALO_INBOX_HREF];
   return (
     <AppShell user={{ name: user.name, email: user.email, role: user.role }} hiddenNav={hiddenNav}>

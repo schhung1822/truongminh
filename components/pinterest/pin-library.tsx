@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { cn } from "@/lib/utils";
+import { PinThumb } from "./pin-thumb";
 
 /** Giá trị board ảo đại diện cho "pin khách đã thích" (LogoFavoritePin), hiện ở đầu danh sách board khi có. */
 const FAVORITES_ID = "__favorites__";
@@ -170,7 +171,7 @@ export function PinLibraryBrowser({
                     disabled && "cursor-not-allowed opacity-40",
                   )}
                 >
-                  <img src={p.sourceImageUrl} alt={p.title ?? "Pin"} className="aspect-square w-full object-cover" loading="lazy" />
+                  <PinThumb src={p.sourceImageUrl} alt={p.title ?? "Pin"} sizes="200px" className="aspect-square w-full object-cover" loading="lazy" />
                   {isSelected && (
                     <span className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground">
                       <CheckIcon className="size-3" />

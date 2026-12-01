@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { CircleUserIcon, KeyRoundIcon, LogOutIcon, MenuIcon } from "lucide-react";
+import { CircleUserIcon, KeyRoundIcon, LoaderCircleIcon, LogOutIcon, MenuIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Role } from "@/generated/prisma/enums";
 import { roleLabel } from "@/lib/roles";
@@ -107,18 +107,32 @@ function NavLink({
       aria-current={active ? "page" : undefined}
       className={cn(
         base,
+        // mục vừa bấm sáng lên ngay trong lúc chờ trang mới (xem NavPendingHint), chưa cần đợi đường dẫn đổi
+        "has-data-pending:bg-white/70 has-data-pending:text-neutral-900",
         active ? "bg-white font-medium text-neutral-900 shadow-sm" : "text-neutral-600 hover:bg-white/70 hover:text-neutral-900",
       )}
     >
       <Icon className="size-4" strokeWidth={1.75} />
       {item.label}
-      {!!badgeCount && (
-        <Badge variant="destructive" className="ml-auto h-5 min-w-5 justify-center rounded-full px-1 tabular-nums">
-          {badgeCount > 99 ? "99+" : badgeCount}
-        </Badge>
-      )}
+      <span className="ml-auto flex items-center gap-1.5">
+        <NavPendingHint />
+        {!!badgeCount && (
+          <Badge variant="destructive" className="h-5 min-w-5 justify-center rounded-full px-1 tabular-nums">
+            {badgeCount > 99 ? "99+" : badgeCount}
+          </Badge>
+        )}
+      </span>
     </Link>
   );
+}
+
+/**
+ * Vòng xoay nhỏ ở mục menu vừa bấm, hiện trong lúc chờ trang mới. Phải nằm BÊN TRONG <Link> thì useLinkStatus mới biết
+ * đang nói về link nào. Kiểu dáng ở app/globals.css (.nav-pending-hint).
+ */
+function NavPendingHint() {
+  const { pending } = useLinkStatus();
+  return <LoaderCircleIcon aria-hidden className="nav-pending-hint size-3.5 shrink-0" data-pending={pending ? "" : undefined} />;
 }
 
 /** Một nhóm menu: tiêu đề nhỏ, luôn hiện hết các mục bên dưới (không thu gọn) để danh sách gọn và dễ quét mắt. */

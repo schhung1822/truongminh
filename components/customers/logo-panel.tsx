@@ -13,6 +13,7 @@ import {
 import type { PickerPin } from "@/app/(app)/sessions/[id]/design/pinterest-actions";
 import { FolderTile, TileGrid } from "@/components/folder-ui";
 import { PinDesignDialog } from "@/components/pinterest/pin-design-dialog";
+import { PinThumb } from "@/components/pinterest/pin-thumb";
 import { Button } from "@/components/ui/button";
 import { ACTION_BUTTON_CLASS, ActionLabel } from "./action-label";
 import { QuickCreate, type QuickCreateData } from "./quick-create";
@@ -84,7 +85,7 @@ export function LogoPanel({
           <div className="flex flex-wrap gap-2">
             {favorites.map((f) => (
               <div key={f.id} className="group relative size-16 overflow-hidden rounded-lg border">
-                <img src={f.sourceImageUrl} alt={f.title ?? "Pin"} className="size-full object-cover" loading="lazy" />
+                <PinThumb src={f.sourceImageUrl} alt={f.title ?? "Pin"} className="size-full object-cover" loading="lazy" />
                 <Button
                   type="button"
                   variant="destructive"
