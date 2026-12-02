@@ -45,7 +45,14 @@ async function findGroup(raw: string | undefined): Promise<{ group: ZaloGroup } 
   return { error: `"${raw}" khớp ${hits.length} nhóm: ${hits.slice(0, 8).map((g) => `"${g.name}"`).join(", ")}. Hỏi người ra lệnh chọn nhóm nào.` };
 }
 
-type PostRow = ZaloPost & { asset?: { title: string } | null; image?: { id: string } | null };
+type PostRow = ZaloPost & { asset?: { title: string } | null; image?: { id: string } | null; pin?: { title: string | null; board: { name: string } } | null };
+
+/** Tên tư liệu đính kèm của một bài, để người ra lệnh biết bài lấy ảnh ở đâu (thư viện, mẫu Pinterest hay ảnh xưởng đã tạo). */
+function mediaName(p: PostRow): string | null {
+  if (p.asset) return p.asset.title;
+  if (p.pin) return `mẫu Pinterest ${p.pin.title?.trim() || p.pin.board.name}`;
+  return p.image ? "ảnh mẫu đã tạo" : null;
+}
 
 /** Đổi một bài thành dòng hiển thị, cấp mã B cho bài còn sửa được. */
 function viewOf(ctx: ToolCtx, p: PostRow, groupName: string): CarePostView {
@@ -56,7 +63,7 @@ function viewOf(ctx: ToolCtx, p: PostRow, groupName: string): CarePostView {
     kind: p.kind,
     text: p.text,
     status: p.status,
-    media: p.asset?.title ?? (p.image ? "ảnh mẫu đã tạo" : null),
+    media: mediaName(p),
     error: p.error,
   };
 }
@@ -68,7 +75,7 @@ async function upcoming(groupId: string): Promise<PostRow[]> {
     where: { groupId, status: { not: "SKIPPED" }, scheduledAt: { gte: from } },
     orderBy: { scheduledAt: "asc" },
     take: 30,
-    include: { asset: { select: { title: true } }, image: { select: { id: true } } },
+    include: { asset: { select: { title: true } }, image: { select: { id: true } }, pin: { select: { title: true, board: { select: { name: true } } } } },
   });
 }
 
@@ -102,17 +109,21 @@ export async function showCare(ctx: ToolCtx, args: { nhom?: string }): Promise<T
 
 export const MAX_PLAN_DAYS = 3;
 
-export async function planCare(ctx: ToolCtx, args: { nhom?: string; so_ngay?: number; tu_hom_nay?: boolean; yeu_cau?: string }): Promise<ToolOutcome> {
+export async function planCare(ctx: ToolCtx, args: { nhom?: string; so_ngay?: number; tu_hom_nay?: boolean; yeu_cau?: string; anh_da_tao?: boolean }): Promise<ToolOutcome> {
   const blocked = gate(ctx);
   if (blocked) return blocked;
   const g = await findGroup(args.nhom);
   if ("error" in g) return g;
   const days = args.so_ngay === undefined ? undefined : Math.min(MAX_PLAN_DAYS, Math.max(1, args.so_ngay));
-  const r = await generateCarePlan(g.group.id, { includeToday: !!args.tu_hom_nay, days, brief: args.yeu_cau?.trim() || null });
+  // anh_da_tao (D139): chỉ còn true khi chính người ra lệnh nhắc tới ảnh xưởng đã tạo (vòng lệnh đã bỏ cờ do AI tự bật)
+  const useGenerated = args.anh_da_tao === true;
+  const r = await generateCarePlan(g.group.id, { includeToday: !!args.tu_hom_nay, days, brief: args.yeu_cau?.trim() || null, useGenerated });
   if (!r.ok) return { final: `Em chưa lên được kịch bản cho nhóm "${g.group.name}": ${r.error}` };
   const posts = await upcoming(g.group.id);
   const notes: string[] = [];
   if (args.so_ngay !== undefined && args.so_ngay > MAX_PLAN_DAYS) notes.push(`Mỗi lần em lên tối đa ${MAX_PLAN_DAYS} ngày; muốn dài hơn thì vài hôm nữa anh/chị nhắn em lên tiếp.`);
+  if (useGenerated) notes.push("Lần này ảnh lấy từ ảnh xưởng đã tạo cho khách 30 ngày gần đây (theo lời anh/chị): anh/chị xem kỹ từng ảnh trên web trước khi bài lên nhóm.");
+  else if (posts.some((p) => p.pin && p.status === "PLANNED")) notes.push('Ảnh trong bài em lấy từ kho mẫu Pinterest. Muốn dùng ảnh xưởng đã tạo thì nhắn rõ, ví dụ "lên kịch bản nhóm này, dùng ảnh đã tạo".');
   if (!g.group.insight?.trim()) notes.push("Nhóm này chưa có mô tả (khách là ai, quan tâm gì) nên bài còn chung chung. Anh/chị thêm mô tả ở web mục Kịch bản chăm sóc, hoặc nói rõ yêu cầu mỗi lần nhờ em lên kịch bản.");
   return {
     final: planText({

@@ -290,6 +290,10 @@ export default async function ZaloGuidePage() {
           <li>Xem từng bài: sửa chữ, đổi giờ, gắn ảnh/video từ Thư viện, hoặc bỏ qua. Bài nào ổn thì bấm <b>Đăng ngay</b>, hoặc bấm <b>Đăng các bài đến giờ</b> để đăng mọi bài đã tới giờ.</li>
           <li>Thư viện: tải lên mẫu mã mới hoặc video giới thiệu (mp4, mov, tối đa 50MB) kèm mô tả ngắn để AI biết dùng khi nào.</li>
         </Steps>
+        <h3>Ảnh cho bài lấy ở đâu</h3>
+        <p>
+          AI tự lấy ảnh từ kho <Link href="/pinterest" className="underline underline-offset-4">Mẫu Pinterest</Link> đã đồng bộ (mỗi board vài mẫu mới nhất mà nhóm đó chưa nhận) và từ Thư viện. AI không nhìn thấy ảnh, chỉ đọc tên board, tiêu đề và tag phong cách của mẫu, nên đặt tên board rõ ràng và gắn tag thì bài viết sát ảnh hơn; trong bài, mẫu Pinterest được giới thiệu là mẫu gợi ý chứ không phải hàng xưởng vừa làm. Ảnh xưởng đã tạo cho khách chỉ được dùng khi bạn bảo: tick <b>Lần này dùng ảnh xưởng đã tạo</b> trước khi bấm Lên kịch bản, nhắn bot kiểu “lên kịch bản nhóm ..., dùng ảnh đã tạo”, hoặc tự chọn ở tab Ảnh đã tạo khi bấm vào ô ảnh của từng bài.
+        </p>
         <h3>Tự đăng đúng giờ (chỉ trên VPS)</h3>
         <p>
           Máy cá nhân không tự đăng được vì không có ai gọi định kỳ. Trên VPS: đặt <Code>ZALO_CARE_CRON_SECRET</Code> trong <Code>.env</Code>, bật công tắc “Tự động lên kịch bản và đăng đúng giờ”, rồi thêm lệnh cron theo README (mục “Tự động đăng kịch bản chăm sóc Zalo”).

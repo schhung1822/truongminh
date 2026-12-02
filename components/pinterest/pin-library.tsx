@@ -47,7 +47,8 @@ export function usePinLibrary(logoId: string, preferredTechniques: string[] = []
         }
         const preferredBoard = list.find((b) => b.techniqueHint && preferredTechniques.includes(b.techniqueHint));
         if (preferredBoard) void selectBoard(preferredBoard.id, favs);
-        else if (list.length > 0) void selectBoard(list[0].id, favs);
+        // board đầu danh sách mà trống thì mở board đầu tiên có pin, khỏi hiện ngay một lưới rỗng
+        else if (list.length > 0) void selectBoard((list.find((b) => b.pinCount > 0) ?? list[0]).id, favs);
       })
       .catch((e: unknown) => {
         setBoards([]);
@@ -108,6 +109,7 @@ export function PinLibraryBrowser({
   max,
   onToggle,
   gridClassName,
+  hideCount = false,
 }: {
   lib: PinLibrary;
   selected: PickerPin[];
@@ -115,6 +117,8 @@ export function PinLibraryBrowser({
   onToggle: (pin: PickerPin) => void;
   /** lớp CSS của lưới pin, mặc định 3-4 cột */
   gridClassName?: string;
+  /** ẩn dòng "Đã chọn x/y": dùng khi bấm một pin là chọn xong luôn (ô chọn ảnh cho bài chăm sóc nhóm) */
+  hideCount?: boolean;
 }) {
   const { boards, favorites, boardId, pins, nextOffset, error } = lib;
   const atMax = selected.length >= max;
@@ -139,9 +143,11 @@ export function PinLibraryBrowser({
             </option>
           ))}
         </NativeSelect>
-        <span className="text-sm text-muted-foreground">
-          Đã chọn {selected.length}/{max}
-        </span>
+        {!hideCount && (
+          <span className="text-sm text-muted-foreground">
+            Đã chọn {selected.length}/{max}
+          </span>
+        )}
       </div>
       {error && <p className="rounded-md bg-destructive/10 p-2 text-sm text-destructive">{error}</p>}
       {pins === null ? (

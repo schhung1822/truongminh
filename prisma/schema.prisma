@@ -749,7 +749,8 @@ model ZaloPost {
   kind           ZaloPostKind
   text           String         @db.Text
   assetId        String?
-  imageId        String? // ảnh đã tạo trong hệ thống (mẫu mã mới)
+  imageId        String? // ảnh đã tạo trong hệ thống; AI chỉ chọn loại này khi người ra lệnh bảo dùng (D139)
+  pinId          String? // mẫu trong kho Pinterest đã đồng bộ: nguồn ảnh mặc định của kịch bản (D139)
   status         ZaloPostStatus @default(PLANNED)
   reason         String?        @db.VarChar(300) // vì sao AI chọn nội dung này (trời rét, dịp lễ...)
   error          String?        @db.Text
@@ -763,9 +764,11 @@ model ZaloPost {
   group ZaloGroup       @relation(fields: [groupId], references: [id], onDelete: Cascade)
   asset ZaloAsset?      @relation(fields: [assetId], references: [id], onDelete: SetNull)
   image GeneratedImage? @relation(fields: [imageId], references: [id], onDelete: SetNull)
+  pin   PinterestPin?   @relation(fields: [pinId], references: [id], onDelete: SetNull)
 
   @@index([groupId, scheduledAt])
   @@index([status, scheduledAt])
+  @@index([pinId])
   @@map("zalo_posts")
 }
 
@@ -1703,6 +1706,7 @@ model PinterestPin {
   favoritedByLogos LogoFavoritePin[]
   referenceUses    GeneratedImageStyleRefPin[]
   zaloDeliveries   PinterestPinDelivery[]
+  carePosts        ZaloPost[]
 
   @@index([boardId])
   @@map("pinterest_pins")

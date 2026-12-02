@@ -20,6 +20,7 @@ import {
 } from "./protocol";
 import type { IssueKind } from "./issue-kinds";
 import { CREATE_TOOLS } from "../access";
+import { generatedImagesRequested } from "./care-text";
 import { lastQuoteSummary, PRICE_ONLY_BLOCK, priceOnlyQuestion, quoteAlive, saveIntent } from "./quote-text";
 import { logIssue } from "./issues";
 import { promptNotesFor, runTool, TOOL_NAMES, toolSpecsFor, type ToolCtx } from "./tools";
@@ -193,7 +194,16 @@ export async function runAssistantTurn(input: {
       continue;
     }
 
-    const outcome = await runTool(ctx, action.tool, action.args);
+    // Kịch bản chăm sóc (D139): ảnh xưởng đã tạo là mẫu làm riêng cho từng khách, chỉ đưa vào bài đăng nhóm khi CHÍNH người ra
+    // lệnh nói tới (trong tin này, hoặc tin ngay trước khi tin này chỉ trả lời câu bot hỏi lại). AI tự bật cờ thì bỏ cờ, kịch
+    // bản vẫn được lên bình thường với ảnh từ kho mẫu Pinterest.
+    let args = action.args;
+    if (action.tool === "len_kich_ban" && args.anh_da_tao != null) {
+      const previous = history.filter((m) => m.r === "u").at(-1)?.c ?? null;
+      if (!generatedImagesRequested(input.text, previous)) args = { ...args, anh_da_tao: false };
+    }
+
+    const outcome = await runTool(ctx, action.tool, args);
     if ("final" in outcome) return finish(outcome.final, { byTool: action.tool });
     if ("error" in outcome && outcome.fault) await note(outcome.fault === "crash" ? "TOOL_CRASH" : "BAD_ARGS", { tool: action.tool, detail: outcome.detail });
     turn.push({ r: "t", c: toolResultMessage(action.tool, "error" in outcome ? { loi: outcome.error } : outcome.data) });

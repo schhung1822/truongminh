@@ -18,7 +18,7 @@ export function CareSettings({ initial, tokenSet }: { initial: ZaloSettings; tok
         <CardHeader>
           <CardTitle>Kịch bản chăm sóc nhóm</CardTitle>
           <CardDescription>
-            AI lên kịch bản đăng 2-3 lượt mỗi ngày cho từng nhóm (chữ, kèm ảnh, kèm video) theo insight nhóm, thời tiết và dịp lễ. Người dùng chỉnh rồi đăng ở mục{" "}
+            AI lên kịch bản đăng 2-3 lượt mỗi ngày cho từng nhóm (chữ, kèm ảnh, kèm video) theo insight nhóm, thời tiết và dịp lễ. Ảnh cho bài lấy từ kho Mẫu Pinterest đã đồng bộ và thư viện tải lên; ảnh xưởng đã tạo cho khách chỉ dùng khi người dùng bảo. Người dùng chỉnh rồi đăng ở mục{" "}
             <Link href="/zalo/care" className="underline">Kịch bản chăm sóc</Link>. Nhóm nào được chăm sóc và insight của nhóm thì nhập ở trang đó.
           </CardDescription>
         </CardHeader>

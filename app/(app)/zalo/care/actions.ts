@@ -39,11 +39,11 @@ export async function saveGroupCareAction(groupId: string, input: { insight: str
   }
 }
 
-/** Nhờ AI lên kịch bản cho một nhóm. */
-export async function generatePlanAction(groupId: string, includeToday: boolean): Promise<Result> {
+/** Nhờ AI lên kịch bản cho một nhóm. `useGenerated` = lần này lấy ảnh xưởng đã tạo thay cho mẫu Pinterest (D139). */
+export async function generatePlanAction(groupId: string, includeToday: boolean, useGenerated = false): Promise<Result> {
   try {
     await requireCare();
-    const r = await generateCarePlan(groupId, { includeToday });
+    const r = await generateCarePlan(groupId, { includeToday, useGenerated: useGenerated === true });
     if (!r.ok) return { error: r.error };
     revalidate();
     return { ok: `Đã lên ${r.created} bài${r.kept > 0 ? `, giữ nguyên ${r.kept} bài bạn đã chỉnh hoặc đã đăng` : ""}.` };
@@ -53,7 +53,7 @@ export async function generatePlanAction(groupId: string, includeToday: boolean)
 }
 
 /** Lên kịch bản cho mọi nhóm đang bật chăm sóc. */
-export async function generateAllPlansAction(includeToday: boolean): Promise<Result> {
+export async function generateAllPlansAction(includeToday: boolean, useGenerated = false): Promise<Result> {
   try {
     await requireCare();
     const groups = await db.zaloGroup.findMany({ where: { isActive: true, careEnabled: true }, orderBy: { name: "asc" } });
@@ -61,7 +61,7 @@ export async function generateAllPlansAction(includeToday: boolean): Promise<Res
     let created = 0;
     const errors: string[] = [];
     for (const g of groups) {
-      const r = await generateCarePlan(g.id, { includeToday });
+      const r = await generateCarePlan(g.id, { includeToday, useGenerated: useGenerated === true });
       if (r.ok) created += r.created;
       else errors.push(`${g.name}: ${r.error}`);
     }
@@ -77,8 +77,8 @@ const editSchema = z.object({
   text: z.string().trim().min(1, "Nội dung không được để trống.").max(4000),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Ngày không hợp lệ."),
   time: z.string().regex(/^\d{2}:\d{2}$/, "Giờ không hợp lệ."),
-  /** "asset:<id>" | "image:<id>" | null (chỉ chữ) */
-  media: z.string().nullable(),
+  /** "asset:<id>" | "pin:<id>" | "image:<id>" | null (chỉ chữ) */
+  media: z.string().max(200).nullable(),
 });
 
 /** Sửa nội dung, giờ và tư liệu của một bài chưa đăng. */
@@ -92,6 +92,7 @@ export async function updatePostAction(postId: string, input: z.input<typeof edi
 
     let assetId: string | null = null;
     let imageId: string | null = null;
+    let pinId: string | null = null;
     let kind: "TEXT" | "IMAGE" | "VIDEO" = "TEXT";
     if (p.data.media) {
       const [type, id] = p.data.media.split(":");
@@ -100,6 +101,11 @@ export async function updatePostAction(postId: string, input: z.input<typeof edi
         if (!a) return { error: "Không tìm thấy tư liệu đã chọn." };
         assetId = a.id;
         kind = a.kind;
+      } else if (type === "pin") {
+        const pin = await db.pinterestPin.findUnique({ where: { id }, select: { id: true } });
+        if (!pin) return { error: "Không tìm thấy mẫu Pinterest đã chọn (có thể đã bị gỡ khỏi board)." };
+        pinId = pin.id;
+        kind = "IMAGE";
       } else if (type === "image") {
         const img = await db.generatedImage.findUnique({ where: { id }, select: { id: true, status: true } });
         if (!img || img.status !== "SUCCESS") return { error: "Không tìm thấy ảnh đã chọn." };
@@ -110,7 +116,7 @@ export async function updatePostAction(postId: string, input: z.input<typeof edi
 
     const res = await db.zaloPost.updateMany({
       where: { id: postId, status: { in: ["PLANNED", "FAILED"] } },
-      data: { text: p.data.text, scheduledAt: at, kind, assetId, imageId, status: "PLANNED", error: null, editedAt: new Date(), editedByUserId: user.id },
+      data: { text: p.data.text, scheduledAt: at, kind, assetId, imageId, pinId, status: "PLANNED", error: null, editedAt: new Date(), editedByUserId: user.id },
     });
     if (res.count === 0) return { error: "Bài này đã đăng hoặc đang đăng nên không sửa được." };
     revalidate();
@@ -190,11 +196,14 @@ export async function deletePostAction(postId: string): Promise<Result> {
 
 export type MediaPick = { value: string; kind: "IMAGE" | "VIDEO"; label: string; url: string | null };
 
-/** Danh sách tư liệu để chọn đính kèm cho bài (thư viện + ảnh đã tạo gần đây). */
+/**
+ * Tư liệu để người dùng tự chọn đính kèm cho bài: thư viện + ảnh đã tạo gần đây (`value` bắt đầu bằng "asset:" / "image:").
+ * Mẫu Pinterest không nằm ở đây: ô chọn duyệt kho mẫu theo board bằng các action của trang thiết kế (pinterest-actions.ts).
+ */
 export async function listMediaPicksAction(): Promise<{ picks: MediaPick[]; error?: string }> {
   try {
     await requireCare();
-    const options = await loadMediaOptions();
+    const options = await loadMediaOptions({ generated: true });
     const assets = await db.zaloAsset.findMany({ where: { id: { in: options.map((o) => o.assetId).filter((x): x is string => !!x) } } });
     const images = await db.generatedImage.findMany({ where: { id: { in: options.map((o) => o.imageId).filter((x): x is string => !!x) } }, select: { id: true, finalPath: true } });
     const assetMap = new Map(assets.map((a) => [a.id, a]));

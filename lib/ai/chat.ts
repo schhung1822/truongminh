@@ -146,7 +146,8 @@ export class MockChat implements ChatProvider {
     if (sys.includes(PLAN_MARKER)) {
       const usr = input.messages.find((m) => m.role === "user")?.content.map((p) => (p.type === "text" ? p.text : "")).join(" ") ?? "";
       const days = /NGÀY CẦN LÊN KỊCH BẢN: ([^\n]+)/.exec(usr)?.[1].split(",").map((d) => d.trim()) ?? [];
-      const code = /\b(I1) \(ảnh\)/.exec(usr)?.[1] ?? null;
+      // ảnh đầu tiên trong danh sách tư liệu: mẫu Pinterest (M1, nguồn mặc định từ D139) hoặc ảnh xưởng đã tạo (I1)
+      const code = /\b([MI]1) \(ảnh\)/.exec(usr)?.[1] ?? null;
       const posts = days.flatMap((date, i) => [
         { date, time: "08:00", kind: "TEXT", text: `(Mock) Chào buổi sáng cả nhà! Ngày ${date}, trời lạnh nhớ giữ ấm nhé.`, media: null, reason: "Trời lạnh, chào buổi sáng" },
         { date, time: "19:30", kind: code ? "IMAGE" : "TEXT", text: `(Mock) Mẫu mới tối nay (${i + 1}): logo trên mica trong suốt rất đẹp. Nhắn xưởng để được tư vấn.`, media: code, reason: "Giờ vàng buổi tối" },

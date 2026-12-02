@@ -7,11 +7,24 @@ import { addDays } from "@/lib/stats/range";
 import { todayKey } from "@/lib/jobs/limits";
 import { getZaloSettings } from "@/lib/zalo/settings";
 import { zonedStartOfDay } from "@/lib/time";
-import { CareBoard, type AssetVM, type GroupVM } from "./care-board";
+import { CareBoard, type AssetVM, type GroupVM, type PostVM } from "./care-board";
 
 export const metadata: Metadata = { title: "Kịch bản chăm sóc" };
 
 const fileUrl = (p: string | null | undefined) => (p ? `/api/files/${p.split("/").map(encodeURIComponent).join("/")}` : null);
+
+/** Tư liệu đang gắn với một bài: thư viện, mẫu Pinterest (D139) hoặc ảnh xưởng đã tạo. */
+function mediaOf(p: {
+  asset: { id: string; kind: string; title: string; path: string } | null;
+  pin: { id: string; title: string | null; sourceImageUrl: string; board: { name: string } } | null;
+  image: { id: string; finalPath: string | null } | null;
+}): PostVM["media"] {
+  if (p.asset) return { value: `asset:${p.asset.id}`, kind: p.asset.kind === "VIDEO" ? "VIDEO" : "IMAGE", label: p.asset.title, url: p.asset.kind === "IMAGE" ? fileUrl(p.asset.path) : null };
+  // url của mẫu Pinterest là ảnh gốc trên CDN của Pinterest; bảng tự đổi sang bản thu nhỏ khi hiển thị (PinThumb)
+  if (p.pin) return { value: `pin:${p.pin.id}`, kind: "IMAGE", label: p.pin.title?.trim() || `Mẫu Pinterest · ${p.pin.board.name}`, url: p.pin.sourceImageUrl };
+  if (p.image) return { value: `image:${p.image.id}`, kind: "IMAGE", label: "Ảnh mẫu đã tạo", url: fileUrl(p.image.finalPath) };
+  return null;
+}
 
 export default async function CarePage() {
   const user = await requireUser();
@@ -49,7 +62,11 @@ export default async function CarePage() {
         posts: {
           where: { scheduledAt: { gte: since } },
           orderBy: { scheduledAt: "asc" },
-          include: { asset: true, image: { select: { id: true, finalPath: true } } },
+          include: {
+            asset: true,
+            image: { select: { id: true, finalPath: true } },
+            pin: { select: { id: true, title: true, sourceImageUrl: true, board: { select: { name: true } } } },
+          },
         },
       },
     }),
@@ -74,11 +91,7 @@ export default async function CarePage() {
       aiGenerated: p.aiGenerated,
       edited: !!p.editedAt,
       sentAt: p.sentAt ? sentFmt.format(p.sentAt) : null,
-      media: p.asset
-        ? { value: `asset:${p.asset.id}`, kind: p.asset.kind === "VIDEO" ? "VIDEO" : "IMAGE", label: p.asset.title, url: p.asset.kind === "IMAGE" ? fileUrl(p.asset.path) : null }
-        : p.image
-          ? { value: `image:${p.image.id}`, kind: "IMAGE", label: "Ảnh mẫu đã tạo", url: fileUrl(p.image.finalPath) }
-          : null,
+      media: mediaOf(p),
     })),
   }));
 
@@ -96,7 +109,8 @@ export default async function CarePage() {
       <div>
         <h1 className="text-2xl font-semibold">Kịch bản chăm sóc nhóm Zalo</h1>
         <p className="text-muted-foreground">
-          AI lên kịch bản 2-3 lượt đăng mỗi ngày cho từng nhóm theo insight nhóm, thời tiết và dịp lễ. Bạn chỉnh nội dung rồi bấm đăng. Chạy trên máy cá nhân nên chưa tự đăng đúng giờ, hãy bấm &quot;Đăng các bài đến giờ&quot; hoặc &quot;Đăng ngay&quot;.
+          AI lên kịch bản 2-3 lượt đăng mỗi ngày cho từng nhóm theo insight nhóm, thời tiết và dịp lễ; ảnh cho bài lấy từ kho Mẫu Pinterest đã đồng bộ. Bạn chỉnh nội dung rồi bấm đăng
+          {s.careAutoRun ? ", hoặc để máy chủ tự đăng đúng giờ." : ". Chưa bật tự đăng đúng giờ, hãy bấm \"Đăng các bài đến giờ\" hoặc \"Đăng ngay\"."}
         </p>
       </div>
       <CareBoard groups={groupVMs} assets={assetVMs} autoRun={s.careAutoRun} timeZone={tz} />

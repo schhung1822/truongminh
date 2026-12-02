@@ -983,12 +983,12 @@ const xemKichBan: ToolDef<{ nhom?: string }> = {
   run: (ctx, args) => showCare(ctx, args),
 };
 
-const lenKichBan: ToolDef<{ nhom?: string; so_ngay?: number; tu_hom_nay?: boolean; yeu_cau?: string }> = {
+const lenKichBan: ToolDef<{ nhom?: string; so_ngay?: number; tu_hom_nay?: boolean; yeu_cau?: string; anh_da_tao?: boolean }> = {
   name: "len_kich_ban",
-  usage: "nhom*: tên nhóm, so_ngay (tối đa 3), tu_hom_nay, yeu_cau",
+  usage: "nhom*: tên nhóm, so_ngay (tối đa 3), tu_hom_nay, yeu_cau, anh_da_tao",
   description:
-    'Nhờ AI soạn kịch bản bài đăng cho một nhóm rồi tự gửi danh sách bài. yeu_cau = chủ đề, giọng văn, điều cần nhấn, chép nguyên ý họ ("chủ đề Giáng sinh, giọng vui"). tu_hom_nay = true khi họ muốn có bài ngay hôm nay.',
-  schema: z.object({ nhom: opt(150), so_ngay: z.preprocess(numberish, z.number().int().min(1).max(31).optional()), tu_hom_nay: flag, yeu_cau: opt(1000) }),
+    'Nhờ AI soạn kịch bản bài đăng cho một nhóm rồi tự gửi danh sách bài. yeu_cau = chủ đề, giọng văn, điều cần nhấn, chép nguyên ý họ ("chủ đề Giáng sinh, giọng vui"). tu_hom_nay = true khi họ muốn có bài ngay hôm nay. Ảnh cho bài tự lấy từ kho mẫu Pinterest; anh_da_tao = true CHỈ khi họ nói rõ muốn dùng ảnh xưởng đã tạo ("dùng ảnh đã tạo", "lấy ảnh thiết kế đã làm cho khách"), không nói thì bỏ trống.',
+  schema: z.object({ nhom: opt(150), so_ngay: z.preprocess(numberish, z.number().int().min(1).max(31).optional()), tu_hom_nay: flag, yeu_cau: opt(1000), anh_da_tao: flag }),
   run: (ctx, args) => planCare(ctx, args),
 };
 

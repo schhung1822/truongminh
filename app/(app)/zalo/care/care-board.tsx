@@ -19,6 +19,8 @@ import {
   XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
+import { PinLibraryBrowser, usePinLibrary } from "@/components/pinterest/pin-library";
+import { PinThumb } from "@/components/pinterest/pin-thumb";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -26,6 +28,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import {
@@ -55,6 +58,7 @@ export type PostVM = {
   aiGenerated: boolean;
   edited: boolean;
   sentAt: string | null;
+  /** value: "asset:<id>" (thư viện), "pin:<id>" (mẫu Pinterest, url là ảnh gốc trên CDN của Pinterest) hoặc "image:<id>" (ảnh xưởng đã tạo) */
   media: { value: string; kind: "IMAGE" | "VIDEO"; label: string; url: string | null } | null;
 };
 export type GroupVM = { id: string; name: string; insight: string; careEnabled: boolean; postsPerDay: number; posts: PostVM[] };
@@ -85,17 +89,22 @@ const dayLabel = (d: string) => {
 export function CareBoard({ groups, assets, autoRun, timeZone }: { groups: GroupVM[]; assets: AssetVM[]; autoRun: boolean; timeZone: string }) {
   const { act, pending } = useAct();
   const [includeToday, setIncludeToday] = useState(false);
+  const [useGenerated, setUseGenerated] = useState(false);
 
   return (
     <div className="flex flex-col gap-6">
       <Card>
         <CardContent className="flex flex-wrap items-center gap-3">
-          <Button type="button" onClick={() => act(() => generateAllPlansAction(includeToday))} disabled={pending}>
+          <Button type="button" onClick={() => act(() => generateAllPlansAction(includeToday, useGenerated))} disabled={pending}>
             {pending ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />} Lên kịch bản cho các nhóm đang bật
           </Button>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={includeToday} onChange={(e) => setIncludeToday(e.target.checked)} className="size-4" />
             Gồm cả hôm nay
+          </label>
+          <label className="flex items-center gap-2 text-sm" title="Bình thường AI lấy ảnh cho bài từ kho Mẫu Pinterest. Tick ô này thì lần lên kịch bản tới AI chọn trong ảnh xưởng đã tạo 30 ngày gần đây.">
+            <input type="checkbox" checked={useGenerated} onChange={(e) => setUseGenerated(e.target.checked)} className="size-4" />
+            Lần này dùng ảnh xưởng đã tạo
           </label>
           <Button
             type="button"
@@ -109,14 +118,17 @@ export function CareBoard({ groups, assets, autoRun, timeZone }: { groups: Group
             <PlayIcon /> Đăng các bài đến giờ
           </Button>
           <p className="basis-full text-xs text-muted-foreground">
-            Múi giờ {timeZone}. {autoRun ? "Chạy tự động đang bật (khi máy chủ gọi định kỳ)." : "Chạy tự động đang tắt: bạn bấm đăng bằng tay."} Lên lại kịch bản chỉ thay các bài chưa đăng và chưa bị bạn sửa.
+            Múi giờ {timeZone}. {autoRun ? "Chạy tự động đang bật (khi máy chủ gọi định kỳ)." : "Chạy tự động đang tắt: bạn bấm đăng bằng tay."} Lên lại kịch bản chỉ thay các bài chưa đăng và chưa bị bạn sửa.{" "}
+            {useGenerated
+              ? "Lần lên kịch bản tới AI chọn ảnh trong ảnh xưởng đã tạo cho khách 30 ngày gần đây: xem kỹ từng ảnh trước khi đăng vào nhóm khác."
+              : "Ảnh cho bài AI lấy từ kho Mẫu Pinterest (mẫu nhóm chưa nhận) và Thư viện bên dưới."}
           </p>
         </CardContent>
       </Card>
 
       {groups.length === 0 && <p className="text-sm text-muted-foreground">Chưa có nhóm Zalo nào đang bật. Thêm nhóm ở Quản trị &gt; Zalo.</p>}
       {groups.map((g) => (
-        <GroupCard key={g.id} group={g} includeToday={includeToday} />
+        <GroupCard key={g.id} group={g} includeToday={includeToday} useGenerated={useGenerated} />
       ))}
 
       <AssetLibrary assets={assets} />
@@ -124,7 +136,7 @@ export function CareBoard({ groups, assets, autoRun, timeZone }: { groups: Group
   );
 }
 
-function GroupCard({ group, includeToday }: { group: GroupVM; includeToday: boolean }) {
+function GroupCard({ group, includeToday, useGenerated }: { group: GroupVM; includeToday: boolean; useGenerated: boolean }) {
   const { act, pending } = useAct();
   const [insight, setInsight] = useState(group.insight);
   const [enabled, setEnabled] = useState(group.careEnabled);
@@ -181,7 +193,7 @@ function GroupCard({ group, includeToday }: { group: GroupVM; includeToday: bool
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" disabled={pending || !enabled} onClick={() => act(() => generatePlanAction(group.id, includeToday))}>
+          <Button type="button" size="sm" disabled={pending || !enabled} onClick={() => act(() => generatePlanAction(group.id, includeToday, useGenerated))}>
             {pending ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />} Lên kịch bản nhóm này
           </Button>
           <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => act(() => addPostAction(group.id))}>
@@ -252,7 +264,9 @@ function PostCard({ post, groupName }: { post: PostVM; groupName: string }) {
             className="flex aspect-square w-full items-center justify-center overflow-hidden rounded-lg border border-dashed bg-muted/40 text-xs text-muted-foreground hover:bg-muted disabled:cursor-default"
             aria-label="Chọn ảnh hoặc video đính kèm"
           >
-            {media?.url ? (
+            {media?.url && media.value.startsWith("pin:") ? (
+              <PinThumb src={media.url} alt="" sizes="144px" className="size-full object-cover" />
+            ) : media?.url ? (
               <img src={media.url} alt="" className="size-full object-cover" />
             ) : media ? (
               <span className="flex flex-col items-center gap-1 p-2 text-center"><FilmIcon className="size-6" /> {media.label}</span>
@@ -299,8 +313,17 @@ function PostCard({ post, groupName }: { post: PostVM; groupName: string }) {
   );
 }
 
+type PickerTab = "pin" | "asset" | "image";
+
+/**
+ * Hộp chọn tư liệu cho một bài, ba nguồn (D139): kho Mẫu Pinterest đã đồng bộ (duyệt theo board), Thư viện tải lên, và ảnh
+ * xưởng đã tạo 30 ngày gần đây. Người dùng tự chọn nên nguồn nào cũng được; chỉ AI mới bị giới hạn nguồn mặc định.
+ */
 function MediaPicker({ open, onOpenChange, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; onPick: (m: PostVM["media"]) => void }) {
+  const [tab, setTab] = useState<PickerTab>("pin");
   const [picks, setPicks] = useState<MediaPick[] | null>(null);
+  const lib = usePinLibrary("");
+
   useEffect(() => {
     if (!open) return;
     let alive = true;
@@ -310,32 +333,68 @@ function MediaPicker({ open, onOpenChange, onPick }: { open: boolean; onOpenChan
     };
   }, [open]);
 
+  // kho mẫu chỉ nạp khi thật sự mở tab Mẫu Pinterest; load() tự bỏ qua các lần gọi sau
+  useEffect(() => {
+    if (open && tab === "pin") lib.load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- lib đổi tham chiếu mỗi lần vẽ lại
+  }, [open, tab]);
+
+  const grid = (list: MediaPick[] | undefined, empty: string) => (
+    <div className="grid max-h-96 grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4">
+      {picks === null && <p className="col-span-full p-4 text-center text-sm text-muted-foreground">Đang tải...</p>}
+      {list?.length === 0 && <p className="col-span-full p-4 text-center text-sm text-muted-foreground">{empty}</p>}
+      {list?.map((p) => (
+        <button key={p.value} type="button" onClick={() => onPick({ value: p.value, kind: p.kind, label: p.label, url: p.url })} className="flex flex-col gap-1 rounded-lg border p-1.5 text-left hover:border-primary">
+          <span className="flex aspect-square items-center justify-center overflow-hidden rounded bg-muted">
+            {p.url ? (
+              <img src={p.url} alt="" className="size-full object-cover" loading="lazy" />
+            ) : (
+              <FilmIcon className="size-8 text-muted-foreground" />
+            )}
+          </span>
+          <span className="line-clamp-2 text-[11px] leading-tight">{p.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Chọn ảnh hoặc video đính kèm</DialogTitle>
-          <DialogDescription>Gồm tư liệu trong thư viện và ảnh mẫu đã tạo 30 ngày gần đây.</DialogDescription>
+          <DialogDescription>Lấy từ kho Mẫu Pinterest đã đồng bộ, từ Thư viện tải lên, hoặc từ ảnh xưởng đã tạo 30 ngày gần đây.</DialogDescription>
         </DialogHeader>
-        <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => onPick(null)}>
-          Chỉ đăng chữ (không đính kèm)
-        </Button>
-        <div className="grid max-h-96 grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4">
-          {picks === null && <p className="col-span-full p-4 text-center text-sm text-muted-foreground">Đang tải...</p>}
-          {picks?.length === 0 && <p className="col-span-full p-4 text-center text-sm text-muted-foreground">Chưa có tư liệu. Tải lên ở mục Thư viện bên dưới.</p>}
-          {picks?.map((p) => (
-            <button key={p.value} type="button" onClick={() => onPick({ value: p.value, kind: p.kind, label: p.label, url: p.url })} className="flex flex-col gap-1 rounded-lg border p-1.5 text-left hover:border-primary">
-              <span className="flex aspect-square items-center justify-center overflow-hidden rounded bg-muted">
-                {p.url ? (
-                  <img src={p.url} alt="" className="size-full object-cover" loading="lazy" />
-                ) : (
-                  <FilmIcon className="size-8 text-muted-foreground" />
-                )}
-              </span>
-              <span className="line-clamp-2 text-[11px] leading-tight">{p.label}</span>
-            </button>
-          ))}
-        </div>
+        <Tabs value={tab} onValueChange={(v) => setTab(v as PickerTab)}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <TabsList>
+              <TabsTrigger value="pin" className="px-3">Mẫu Pinterest</TabsTrigger>
+              <TabsTrigger value="asset" className="px-3">Thư viện</TabsTrigger>
+              <TabsTrigger value="image" className="px-3">Ảnh đã tạo</TabsTrigger>
+            </TabsList>
+            <Button type="button" variant="outline" size="sm" onClick={() => onPick(null)}>
+              Chỉ đăng chữ (không đính kèm)
+            </Button>
+          </div>
+          <TabsContent value="pin">
+            <div className="max-h-[26rem] overflow-y-auto pr-1">
+              <PinLibraryBrowser
+                lib={lib}
+                selected={[]}
+                max={1}
+                hideCount
+                onToggle={(pin) => onPick({ value: `pin:${pin.id}`, kind: "IMAGE", label: pin.title?.trim() || "Mẫu Pinterest", url: pin.sourceImageUrl })}
+              />
+            </div>
+          </TabsContent>
+          <TabsContent value="asset">
+            {grid(picks?.filter((p) => p.value.startsWith("asset:")), "Thư viện đang trống. Tải ảnh hoặc video lên ở mục Thư viện bên dưới.")}
+          </TabsContent>
+          <TabsContent value="image">
+            <p className="mb-2 text-xs text-muted-foreground">Đây là mẫu xưởng làm riêng cho từng khách, hãy cân nhắc trước khi đăng vào nhóm của khách khác.</p>
+            {grid(picks?.filter((p) => p.value.startsWith("image:")), "Chưa có ảnh nào tạo xong trong 30 ngày gần đây.")}
+          </TabsContent>
+        </Tabs>
       </DialogContent>
     </Dialog>
   );
@@ -382,7 +441,7 @@ function AssetLibrary({ assets }: { assets: AssetVM[] }) {
       <CardHeader>
         <CardTitle>Thư viện ảnh và video</CardTitle>
         <CardDescription>
-          Tải lên mẫu mã mới, video giới thiệu để AI chọn đính kèm. Mô tả ngắn giúp AI biết dùng khi nào. Ảnh đã tạo trong hệ thống 30 ngày gần đây tự có sẵn để chọn. Video gửi dạng file (mp4, mov, tối đa 50MB).
+          Tải lên mẫu mã mới, video giới thiệu để AI chọn đính kèm. Mô tả ngắn giúp AI biết dùng khi nào. Ngoài thư viện này, AI tự lấy ảnh từ kho Mẫu Pinterest; ảnh xưởng đã tạo chỉ dùng khi bạn tick &quot;Lần này dùng ảnh xưởng đã tạo&quot; hoặc tự chọn cho từng bài. Video gửi dạng file (mp4, mov, tối đa 50MB).
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">

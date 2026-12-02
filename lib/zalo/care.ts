@@ -8,7 +8,22 @@ import { getKnowledgeForAI, getMaterialsText, recordKnowledgeUse } from "@/lib/k
 import { addDays } from "@/lib/stats/range";
 import { getStorage } from "@/lib/storage";
 import { zonedStartOfDay } from "@/lib/time";
-import { buildPlanPrompt, buildPostPrompt, parsePlan, readPostText, summarizeWeather, upcomingHolidays, type MediaChoice, type WeatherDay } from "./care-plan";
+import { fetchPinJpeg } from "@/lib/pinterest/pin-image";
+import {
+  buildPlanPrompt,
+  buildPostPrompt,
+  MAX_PIN_CHOICES,
+  mixPinsAcrossBoards,
+  parsePlan,
+  pinLabel,
+  PINS_PER_BOARD,
+  readPostText,
+  summarizeWeather,
+  upcomingHolidays,
+  type MediaChoice,
+  type MediaSource,
+  type WeatherDay,
+} from "./care-plan";
 import { ZaloError } from "./client";
 import { getBotClient, NO_BOT_MESSAGE } from "./index";
 import { getZaloSettings } from "./settings";
@@ -22,28 +37,72 @@ const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 
 /* ---------- Tư liệu để đính kèm ---------- */
 
-export type MediaOption = { code: string; kind: "IMAGE" | "VIDEO"; label: string; assetId?: string; imageId?: string };
+export type MediaOption = { code: string; kind: "IMAGE" | "VIDEO"; label: string; source: MediaSource; assetId?: string; imageId?: string; pinId?: string };
 
-/** Tư liệu AI được chọn: ảnh/video trong thư viện + ảnh đã tạo trong hệ thống 30 ngày gần đây (mẫu mã mới). */
-export async function loadMediaOptions(): Promise<MediaOption[]> {
+/**
+ * Nguồn tư liệu cần lấy (D139). Thư viện tải lên luôn có. `pins`: mẫu trong kho Pinterest đã đồng bộ, kèm `groupId` để bỏ
+ * các mẫu nhóm đó đã nhận. `generated`: ảnh xưởng đã tạo cho khách trong 30 ngày, CHỈ bật khi người dùng bảo dùng (ảnh đó là
+ * mẫu làm riêng cho từng khách, không tự đem đăng vào nhóm khác).
+ */
+export type MediaScope = { pins?: boolean; groupId?: string | null; generated?: boolean };
+
+/** Mẫu Pinterest để AI chọn: mỗi board vài mẫu mới nhất mà nhóm này chưa nhận, trộn đều giữa các board. */
+async function loadPinOptions(groupId: string | null | undefined) {
+  const boards = await db.pinterestBoard.findMany({ where: { pins: { some: {} } }, orderBy: { name: "asc" }, select: { id: true, name: true } });
+  if (boards.length === 0) return [];
+  // chưa nằm trong bài nào còn hiệu lực của nhóm, và chưa được gửi vào nhóm qua "Nhận mẫu Pinterest" (D127)
+  const unused = groupId ? { carePosts: { none: { groupId, status: { not: "SKIPPED" as const } } }, zaloDeliveries: { none: { groupId, status: "SENT" as const } } } : {};
+  const [tagOptions, perBoard] = await Promise.all([
+    db.materialOption.findMany({ where: { type: "STYLE_TAG" }, select: { value: true, label: true } }),
+    Promise.all(
+      boards.map((b) =>
+        db.pinterestPin.findMany({
+          where: { boardId: b.id, ...unused },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: PINS_PER_BOARD,
+          select: { id: true, title: true, description: true, altText: true, styleTags: { select: { value: true } } },
+        }),
+      ),
+    ),
+  ]);
+  const tagLabel = new Map(tagOptions.map((t) => [t.value, t.label]));
+  const byBoard = perBoard.map((pins, i) => pins.map((p) => ({ ...p, boardName: boards[i].name })));
+  // số ngày tính từ mốc 1970: mỗi ngày bắt đầu trộn từ một board khác
+  return mixPinsAcrossBoards(byBoard, MAX_PIN_CHOICES, Math.floor(Date.now() / 86400_000)).map((p) => ({
+    id: p.id,
+    label: pinLabel({ boardName: p.boardName, title: p.title, description: p.description, altText: p.altText, tags: p.styleTags.map((t) => tagLabel.get(t.value) ?? t.value) }),
+  }));
+}
+
+/**
+ * Tư liệu để đính kèm bài: ảnh/video trong thư viện (mã A), mẫu Pinterest đã đồng bộ (mã M) và, chỉ khi được bảo, ảnh xưởng
+ * đã tạo trong 30 ngày gần đây (mã I).
+ */
+export async function loadMediaOptions(scope: MediaScope = {}): Promise<MediaOption[]> {
   const since = new Date(Date.now() - 30 * 86400_000);
-  const [assets, images] = await Promise.all([
+  const [assets, pins, images] = await Promise.all([
     db.zaloAsset.findMany({ orderBy: { createdAt: "desc" }, take: 30 }),
-    db.generatedImage.findMany({
-      where: { status: "SUCCESS", retries: { none: {} }, finalPath: { not: null }, createdAt: { gte: since } },
-      orderBy: { createdAt: "desc" },
-      take: 30,
-      select: { id: true, kind: true, layoutSnapshot: true, session: { select: { logo: { select: { brand: { select: { name: true } } } } } } },
-    }),
+    scope.pins ? loadPinOptions(scope.groupId) : [],
+    scope.generated
+      ? db.generatedImage.findMany({
+          where: { status: "SUCCESS", retries: { none: {} }, finalPath: { not: null }, createdAt: { gte: since } },
+          orderBy: { createdAt: "desc" },
+          take: 30,
+          select: { id: true, kind: true, layoutSnapshot: true, session: { select: { logo: { select: { brand: { select: { name: true } } } } } } },
+        })
+      : [],
   ]);
   const out: MediaOption[] = [];
   assets.forEach((a, i) => {
-    out.push({ code: `A${i + 1}`, kind: a.kind === "VIDEO" ? "VIDEO" : "IMAGE", label: `${a.title}${a.description ? ` - ${a.description.slice(0, 120)}` : ""}`, assetId: a.id });
+    out.push({ code: `A${i + 1}`, kind: a.kind === "VIDEO" ? "VIDEO" : "IMAGE", label: `${a.title}${a.description ? ` - ${a.description.slice(0, 120)}` : ""}`, source: "LIBRARY", assetId: a.id });
+  });
+  pins.forEach((p, i) => {
+    out.push({ code: `M${i + 1}`, kind: "IMAGE", label: p.label, source: "PIN", pinId: p.id });
   });
   images.forEach((img, i) => {
     const snap = img.layoutSnapshot as { title?: string; imageNumber?: number; design?: { styleName?: string } } | null;
     const what = img.kind === "DESIGN" ? `thiết kế ${snap?.design?.styleName ?? ""}`.trim() : `catalog${snap?.imageNumber ? ` ảnh ${snap.imageNumber}` : ""}`;
-    out.push({ code: `I${i + 1}`, kind: "IMAGE", label: `Mẫu của ${img.session.logo.brand.name} (${what})`, imageId: img.id });
+    out.push({ code: `I${i + 1}`, kind: "IMAGE", label: `Mẫu của ${img.session.logo.brand.name} (${what})`, source: "GENERATED", imageId: img.id });
   });
   return out;
 }
@@ -74,8 +133,11 @@ function nowLabel(tz: string): string {
 /**
  * Nhờ AI lên kịch bản cho một nhóm. Bài đã lên sẵn mà người dùng chưa chỉnh và chưa đăng thì được thay mới;
  * bài người dùng đã chỉnh hoặc đã đăng thì giữ nguyên.
+ *
+ * Ảnh cho bài lấy từ kho mẫu Pinterest đã đồng bộ (D139). `useGenerated` = người ra lệnh bảo dùng ảnh xưởng đã tạo: lần đó
+ * AI chọn trong ảnh đã tạo thay cho mẫu Pinterest. Lượt tự động của máy chủ không bao giờ bật cờ này.
  */
-export async function generateCarePlan(groupId: string, opts?: { includeToday?: boolean; days?: number; brief?: string | null }): Promise<PlanResult> {
+export async function generateCarePlan(groupId: string, opts?: { includeToday?: boolean; days?: number; brief?: string | null; useGenerated?: boolean }): Promise<PlanResult> {
   const s = await getZaloSettings();
   if (!s.enabled || !s.care) return { ok: false, error: "Kịch bản chăm sóc đang tắt (Quản trị > Zalo)." };
   const group = await db.zaloGroup.findUnique({ where: { id: groupId } });
@@ -91,7 +153,7 @@ export async function generateCarePlan(groupId: string, opts?: { includeToday?: 
 
   const [knowledge, media, recent, weather, materials, groupChat] = await Promise.all([
     getKnowledgeForAI({ role: "CARE_PLANNER", question: group.insight ?? "" }),
-    loadMediaOptions(),
+    loadMediaOptions(opts?.useGenerated ? { generated: true } : { pins: true, groupId }),
     db.zaloPost.findMany({ where: { groupId, status: { in: ["SENT", "PLANNED"] } }, orderBy: { createdAt: "desc" }, take: 12, select: { text: true } }),
     s.careWeather ? fetchWeather(s.careLatitude, s.careLongitude, tz) : Promise.resolve([]),
     getMaterialsText("CARE_PLANNER", group.insight ?? ""),
@@ -101,7 +163,7 @@ export async function generateCarePlan(groupId: string, opts?: { includeToday?: 
     ? await db.zaloMessage.findMany({ where: { contactId: groupChat.id, direction: "IN", kind: "TEXT" }, orderBy: { createdAt: "desc" }, take: 15, select: { text: true } })
     : [];
 
-  const choices: MediaChoice[] = media.map((m) => ({ code: m.code, kind: m.kind, label: m.label }));
+  const choices: MediaChoice[] = media.map((m) => ({ code: m.code, kind: m.kind, label: m.label, source: m.source }));
   const { system, user } = buildPlanPrompt({
     now: nowLabel(tz),
     days,
@@ -132,7 +194,8 @@ export async function generateCarePlan(groupId: string, opts?: { includeToday?: 
         signal: AbortSignal.timeout(90_000),
       })
     ).text;
-  const read = (raw: string) => parsePlan(raw, { days, postsPerDay, mediaCodes: new Map(media.map((m) => [m.code, m.kind])), now: new Date(), tz });
+  const singleUseCodes = new Set(media.filter((m) => m.source === "PIN").map((m) => m.code));
+  const read = (raw: string) => parsePlan(raw, { days, postsPerDay, mediaCodes: new Map(media.map((m) => [m.code, m.kind])), now: new Date(), tz, singleUseCodes });
 
   // Model thỉnh thoảng trả về khối không đọc được (D121): hỏi lại một lần rồi mới báo lỗi, để người dùng khỏi phải bấm lại
   let planned: ReturnType<typeof parsePlan> | undefined;
@@ -163,7 +226,7 @@ export async function generateCarePlan(groupId: string, opts?: { includeToday?: 
     db.zaloPost.createMany({
       data: planned.map((p) => {
         const m = p.mediaCode ? byCode.get(p.mediaCode) : undefined;
-        return { groupId, scheduledAt: p.scheduledAt, kind: p.kind, text: p.text, assetId: m?.assetId ?? null, imageId: m?.imageId ?? null, reason: p.reason };
+        return { groupId, scheduledAt: p.scheduledAt, kind: p.kind, text: p.text, assetId: m?.assetId ?? null, imageId: m?.imageId ?? null, pinId: m?.pinId ?? null, reason: p.reason };
       }),
     }),
   ]);
@@ -218,7 +281,7 @@ export async function publishPost(postId: string): Promise<PublishResult> {
   const claimed = await db.zaloPost.updateMany({ where: { id: postId, status: { in: ["PLANNED", "FAILED"] } }, data: { status: "SENDING", error: null } });
   if (claimed.count === 0) return { ok: false, error: "Bài này đã đăng, đang đăng hoặc đã bị bỏ qua." };
 
-  const post = await db.zaloPost.findUnique({ where: { id: postId }, include: { group: true, asset: true, image: true } });
+  const post = await db.zaloPost.findUnique({ where: { id: postId }, include: { group: true, asset: true, image: true, pin: { select: { pinterestPinId: true, sourceImageUrl: true } } } });
   if (!post) return { ok: false, error: "Không tìm thấy bài." };
 
   const fail = async (error: string): Promise<PublishResult> => {
@@ -238,6 +301,13 @@ export async function publishPost(postId: string): Promise<PublishResult> {
         for (const chunk of splitMessage(text)) {
           await client.sendMessage(chatId, chunk);
         }
+        return;
+      }
+      // Mẫu Pinterest (D139): tải ảnh gốc từ CDN của Pinterest lúc đăng, đổi sang JPEG, giống lúc bot gửi mẫu mới vào nhóm (D127)
+      if (post.kind === "IMAGE" && post.pin && !post.asset && !post.image) {
+        const image = await fetchPinJpeg(post.pin.sourceImageUrl);
+        await client.sendPhoto({ chatId, image, fileName: `pinterest-${post.pin.pinterestPinId}.jpg`, caption: text.slice(0, 2000) });
+        if (text.length > 2000) for (const chunk of splitMessage(text.slice(2000))) await client.sendMessage(chatId, chunk);
         return;
       }
       const path = post.asset?.path ?? post.image?.finalPath;

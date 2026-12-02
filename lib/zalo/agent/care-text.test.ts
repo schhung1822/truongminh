@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { careFooter, clockOf, dayKeyOf, groupsText, matchGroups, parseClock, parseDay, planText, postLine, whenLabel, type CarePostView } from "./care-text";
+import { asksGeneratedImages, careFooter, clockOf, dayKeyOf, generatedImagesRequested, groupsText, matchGroups, parseClock, parseDay, planText, postLine, whenLabel, type CarePostView } from "./care-text";
 
 const TZ = "Asia/Ho_Chi_Minh";
 // 2026-12-01 là thứ Ba. 01:00 UTC = 08:00 giờ Việt Nam.
@@ -115,5 +115,45 @@ describe("tìm nhóm theo tên", () => {
     expect(matchGroups(groups, "gió").length).toBe(2);
     expect(matchGroups(groups, "xyz")).toEqual([]);
     expect(matchGroups(groups, "")).toEqual([]);
+  });
+});
+
+describe("ảnh xưởng đã tạo chỉ dùng khi người ra lệnh nói tới (D139)", () => {
+  it("nhận ra các cách nói tới ảnh xưởng đã tạo", () => {
+    for (const t of [
+      "lên kịch bản nhóm Cà phê Gió, dùng ảnh đã tạo",
+      "Lên kịch bản nhóm khách sỉ 2 ngày, lấy ảnh mẫu xưởng đã làm nhé",
+      "len kich ban nhom gio dung anh da tao",
+      "lên kịch bản nhóm Gió, dùng mấy mẫu vừa thiết kế cho khách tuần này",
+      "soạn bài cho nhóm Gió bằng ảnh thiết kế của khách Lascote",
+      "lên kịch bản, ảnh lấy trong hệ thống",
+      "dùng catalog mình làm cho nhóm này",
+    ]) {
+      expect(asksGeneratedImages(t), t).toBe(true);
+    }
+  });
+
+  it("tin ngay trước có nói, tin này chỉ trả lời câu bot hỏi lại thì vẫn tính; tin này là lệnh lên kịch bản mới thì không", () => {
+    const asked = "lên kịch bản dùng ảnh đã tạo";
+    expect(generatedImagesRequested(asked, null)).toBe(true);
+    expect(generatedImagesRequested("nhóm Cà phê Gió", asked)).toBe(true);
+    expect(generatedImagesRequested("2 ngày, từ hôm nay", asked)).toBe(true);
+    expect(generatedImagesRequested("lên kịch bản nhóm khách sỉ, chủ đề Tết", asked)).toBe(false);
+    expect(generatedImagesRequested("len kich ban nhom Gio 1 ngay", asked)).toBe(false);
+    expect(generatedImagesRequested("nhóm Cà phê Gió", "lên kịch bản 2 ngày")).toBe(false);
+    expect(generatedImagesRequested("nhóm Cà phê Gió", null)).toBe(false);
+  });
+
+  it("lệnh lên kịch bản bình thường thì không", () => {
+    for (const t of [
+      "lên kịch bản nhóm Cà phê Gió 2 ngày, chủ đề Giáng sinh",
+      "lên kịch bản nhóm khách sỉ, có ảnh đẹp nhé",
+      "lên kịch bản nhóm Gió, giới thiệu mẫu bảng tên mới",
+      "lên kịch bản dùng ảnh Pinterest",
+      "nhóm Cà phê Gió",
+      "",
+    ]) {
+      expect(asksGeneratedImages(t), t).toBe(false);
+    }
   });
 });

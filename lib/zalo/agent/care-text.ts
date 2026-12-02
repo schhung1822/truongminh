@@ -160,6 +160,33 @@ export function groupsText(groups: CareGroupView[]): string {
   return [`Xưởng có ${groups.length} nhóm:`, ...lines, "", 'Anh/chị nhắn kiểu "lên kịch bản nhóm <tên> 2 ngày, chủ đề ..." hoặc "xem kịch bản nhóm <tên>".'].join("\n");
 }
 
+/* ---------- Ảnh xưởng đã tạo: chỉ dùng khi người ra lệnh nói tới (D139) ---------- */
+
+// chữ đã bỏ dấu: "ảnh đã tạo", "ảnh mẫu xưởng đã làm", "mẫu vừa thiết kế", "ảnh thiết kế của khách", "ảnh trong hệ thống"...
+const GENERATED_HINT =
+  /(?:anh|mau|thiet ke|catalog)[^.?!\n]{0,25}(?:da tao|vua tao|moi tao|da lam|vua lam|moi lam|da thiet ke|vua thiet ke|xuong lam|xuong tao|minh lam|minh tao|lam cho khach|tao cho khach|cua khach|he thong)/;
+
+/**
+ * Lời người ra lệnh có nhắc tới ảnh xưởng đã tạo không. Bình thường kịch bản lấy ảnh từ kho mẫu Pinterest; ảnh đã tạo là mẫu
+ * làm riêng cho từng khách nên chỉ đưa vào bài đăng nhóm khi chính người ra lệnh bảo. Vòng lệnh dùng hàm này để bỏ cờ
+ * `anh_da_tao` do AI tự bật (không phó mặc việc này cho AI).
+ */
+export function asksGeneratedImages(text: string): boolean {
+  return GENERATED_HINT.test(fold(text).replace(/\s+/g, " "));
+}
+
+/**
+ * Lượt này người ra lệnh có bảo dùng ảnh xưởng đã tạo không: hoặc nói ngay trong tin này, hoặc tin NGAY TRƯỚC có nói và
+ * tin này chỉ là câu trả lời ngắn cho câu bot hỏi lại ("nhóm Gió", "2 ngày"). Tin này mà tự nó là một lệnh lên kịch bản mới
+ * thì không lấy ý của tin trước: AI hay lặp lại tham số của lượt trước, không để một lần bảo dùng ảnh đã tạo dính sang các
+ * lần lên kịch bản sau.
+ */
+export function generatedImagesRequested(current: string, previous: string | null | undefined): boolean {
+  if (asksGeneratedImages(current)) return true;
+  if (!previous || /kich ban/.test(fold(current))) return false;
+  return asksGeneratedImages(previous);
+}
+
 /* ---------- Tìm nhóm theo tên ---------- */
 
 const groupKey = (s: string) => fold(s).replace(/^nhom\s+/, "").replace(/\s+/g, " ").trim();
