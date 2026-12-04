@@ -4,10 +4,9 @@ import { getEnv } from "@/lib/env";
 import { compareSessionImages } from "@/lib/jobs/order";
 import { readAiState } from "@/lib/jobs/ai-state";
 import { syncSession } from "@/lib/jobs/process";
-import type { LayoutSnapshot } from "@/lib/jobs/snapshot";
 import { shared } from "@/lib/jobs/throttle";
 import { getStorage } from "@/lib/storage";
-import { buildCaption, publicSessionUrl } from "../caption";
+import { publicSessionUrl } from "../caption";
 import { ZaloError } from "../client";
 import { getChatClient } from "../index";
 import { deliverImage } from "../send";
@@ -168,7 +167,7 @@ async function deliver(taskId: string, stillOpen: number): Promise<void> {
   if (stillOpen > 0) notes.push(`${stillOpen} ảnh chưa xong`);
   await sayToChat(
     task.chatId,
-    `Xong rồi ạ. ${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} (${brand.customer.name}): ${rows.length} ảnh${notes.length ? `, ${notes.join(", ")} (xem và tạo lại trên web)` : ""}. Em gửi ngay đây.`,
+    `Xong rồi ạ. ${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} (${brand.customer.name}): ${rows.length} ảnh${notes.length ? `, ${notes.join(", ")} (xem và tạo lại trên web)` : ""}. Em gửi ngay đây.${url ? `\nXem trên web: ${url}` : ""}`,
   );
 
   const settings = await getZaloSettings();
@@ -181,7 +180,7 @@ async function deliver(taskId: string, stillOpen: number): Promise<void> {
   for (const img of rows) {
     if (viaGroup && group) {
       // đi qua đường gửi nhóm chung: có ghi nhận, ảnh đã gửi vào nhóm này rồi thì bỏ qua, không gửi trùng
-      const r = await deliverImage(img.id, group, { force: task.resend }); // "gửi lại ảnh": gửi cả ảnh đã từng vào nhóm này
+      const r = await deliverImage(img.id, group, { force: task.resend, bare: true }); // "gửi lại ảnh": gửi cả ảnh đã từng vào nhóm này
       if (r.outcome === "failed") {
         lastError = r.error;
         if (r.stop) break;
@@ -192,16 +191,13 @@ async function deliver(taskId: string, stillOpen: number): Promise<void> {
       lastError = "Chưa kết nối bot Zalo hoặc bot của cuộc chat này đang tắt.";
       break;
     }
-    const snap = img.layoutSnapshot as unknown as LayoutSnapshot;
-    const label = snap.design ? `${snap.title} · ${snap.design.styleName}` : snap.imageNumber ? `Ảnh ${snap.imageNumber} · ${snap.title}` : snap.title;
-    const caption = buildCaption({ brandName: brand.name, customerName: brand.customer.name, label, saleName: task.user.name, sessionUrl: url }, settings.captionTemplate);
     const r = await shared().zaloSend(async () => {
       let error: Error | undefined;
       try {
         const image = await toJpeg(await getStorage().get(img.finalPath!)); // ảnh lưu là WebP; gửi Zalo bằng JPEG
         for (let attempt = 0; ; attempt++) {
           try {
-            await client.sendPhoto({ chatId: task.chatId, image, fileName: `${img.id}.jpg`, caption });
+            await client.sendPhoto({ chatId: task.chatId, image, fileName: `${img.id}.jpg` }); // chỉ ảnh, không kèm chữ: thông tin đã nằm trong tin "Xong rồi"
             error = undefined;
             break;
           } catch (e) {

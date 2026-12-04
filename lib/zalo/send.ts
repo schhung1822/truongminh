@@ -32,8 +32,9 @@ function errText(e: unknown): string {
 /**
  * Gửi MỘT ảnh vào MỘT nhóm. Ghi lại kết quả để không gửi trùng: ảnh đã gửi thành công vào nhóm này thì bỏ qua,
  * trừ khi `force`. Toàn hệ thống gửi lần lượt từng ảnh theo thứ tự đến (một hàng đợi chung).
+ * `bare`: chỉ gửi ảnh, không kèm chữ (bot trả kết quả việc được giao: thông tin đã nằm trong tin "Xong rồi" trước đó).
  */
-export async function deliverImage(imageId: string, group: GroupRef, opts?: { force?: boolean }): Promise<DeliverResult> {
+export async function deliverImage(imageId: string, group: GroupRef, opts?: { force?: boolean; bare?: boolean }): Promise<DeliverResult> {
   const client = await getBotClient(group.botId);
   if (!client) return { outcome: "failed", error: NO_BOT_MESSAGE, stop: true };
   if (!(await groupSendEnabled())) return { outcome: "failed", error: "Chức năng gửi ảnh vào nhóm Zalo đang tắt (Quản trị > Zalo).", stop: true };
@@ -62,16 +63,18 @@ export async function deliverImage(imageId: string, group: GroupRef, opts?: { fo
         : snapshot.imageNumber
           ? `Ảnh ${snapshot.imageNumber} · ${snapshot.title}`
           : snapshot.title;
-    const caption = buildCaption(
-      {
-        brandName: img.session.logo.brand.name,
-        customerName: img.session.logo.brand.customer.name,
-        label,
-        saleName: img.createdBy.name,
-        sessionUrl: publicSessionUrl(getEnv().APP_URL, img.sessionId),
-      },
-      settings.captionTemplate,
-    );
+    const caption = opts?.bare
+      ? undefined
+      : buildCaption(
+          {
+            brandName: img.session.logo.brand.name,
+            customerName: img.session.logo.brand.customer.name,
+            label,
+            saleName: img.createdBy.name,
+            sessionUrl: publicSessionUrl(getEnv().APP_URL, img.sessionId),
+          },
+          settings.captionTemplate,
+        );
 
     let error: ZaloError | Error | undefined;
     let messageId: string | undefined;
