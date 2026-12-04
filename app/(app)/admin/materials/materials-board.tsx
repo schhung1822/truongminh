@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import {
+  EyeIcon,
   ImageOffIcon,
   Loader2Icon,
   LockIcon,
@@ -74,7 +75,8 @@ function colorsText(m: Pick<BoardItem, "frontColor" | "backColor">): string {
   return f || b;
 }
 
-export function MaterialsBoard({ items, view }: { items: BoardItem[]; view: "grid" | "list" }) {
+/** `canEdit` = quản trị viên. Sale (canEdit false) chỉ xem: không chọn, không sửa, không bật/tắt, không xóa. */
+export function MaterialsBoard({ items, view, canEdit }: { items: BoardItem[]; view: "grid" | "list"; canEdit: boolean }) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [zoom, setZoom] = useState<BoardItem | null>(null);
@@ -107,33 +109,38 @@ export function MaterialsBoard({ items, view }: { items: BoardItem[]; view: "gri
     });
   }
 
-  const actions = (m: BoardItem) => (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <Link href={`/admin/materials/${m.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
-        <PencilIcon /> Sửa
-      </Link>
-      <ActiveToggle id={m.id} isActive={m.isActive} sheets={m.sheets} />
-      {m.locked ? (
-        <span
-          title="Đã dùng trong báo giá nên không xóa được. Hãy bấm Tắt để ẩn khỏi danh sách chọn."
-          className="flex h-7 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground"
-        >
-          <LockIcon className="size-3.5" /> Đã báo giá
-        </span>
-      ) : (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-          onClick={() => setConfirm([m])}
-          aria-label={`Xóa ${m.code}`}
-        >
-          <Trash2Icon /> Xóa
-        </Button>
-      )}
-    </div>
-  );
+  const actions = (m: BoardItem) =>
+    !canEdit ? (
+      <Button type="button" variant="outline" size="sm" onClick={() => setZoom(m)}>
+        <EyeIcon /> Xem chi tiết
+      </Button>
+    ) : (
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Link href={`/admin/materials/${m.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+          <PencilIcon /> Sửa
+        </Link>
+        <ActiveToggle id={m.id} isActive={m.isActive} sheets={m.sheets} />
+        {m.locked ? (
+          <span
+            title="Đã dùng trong báo giá nên không xóa được. Hãy bấm Tắt để ẩn khỏi danh sách chọn."
+            className="flex h-7 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground"
+          >
+            <LockIcon className="size-3.5" /> Đã báo giá
+          </span>
+        ) : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            onClick={() => setConfirm([m])}
+            aria-label={`Xóa ${m.code}`}
+          >
+            <Trash2Icon /> Xóa
+          </Button>
+        )}
+      </div>
+    );
 
   const warnings = (m: BoardItem) => (
     <>
@@ -214,14 +221,16 @@ export function MaterialsBoard({ items, view }: { items: BoardItem[]; view: "gri
                     </span>
                   )}
                 </button>
-                <div className="absolute top-2 left-2 rounded bg-white/90 p-1 shadow-sm">
-                  <Checkbox
-                    checked={selected.has(m.id)}
-                    onCheckedChange={() => toggle(m.id)}
-                    aria-label={`Chọn ${m.code}`}
-                    className="size-5"
-                  />
-                </div>
+                {canEdit && (
+                  <div className="absolute top-2 left-2 rounded bg-white/90 p-1 shadow-sm">
+                    <Checkbox
+                      checked={selected.has(m.id)}
+                      onCheckedChange={() => toggle(m.id)}
+                      aria-label={`Chọn ${m.code}`}
+                      className="size-5"
+                    />
+                  </div>
+                )}
                 <span
                   className={cn(
                     "absolute top-2 right-2 flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium shadow-sm",
@@ -266,12 +275,14 @@ export function MaterialsBoard({ items, view }: { items: BoardItem[]; view: "gri
                 !m.isActive && "opacity-75",
               )}
             >
-              <Checkbox
-                checked={selected.has(m.id)}
-                onCheckedChange={() => toggle(m.id)}
-                aria-label={`Chọn ${m.code}`}
-                className="size-5"
-              />
+              {canEdit && (
+                <Checkbox
+                  checked={selected.has(m.id)}
+                  onCheckedChange={() => toggle(m.id)}
+                  aria-label={`Chọn ${m.code}`}
+                  className="size-5"
+                />
+              )}
               <button
                 type="button"
                 onClick={() => setZoom(m)}
@@ -314,7 +325,7 @@ export function MaterialsBoard({ items, view }: { items: BoardItem[]; view: "gri
       )}
 
       {/* Thanh thao tác khi đã chọn */}
-      {selected.size > 0 && (
+      {canEdit && selected.size > 0 && (
         <div className="sticky bottom-4 z-20 flex flex-wrap items-center gap-2 rounded-xl border bg-background p-3 shadow-lg">
           <span className="text-sm font-medium">Đã chọn {selected.size} chất liệu</span>
           <Button
@@ -430,6 +441,10 @@ export function MaterialsBoard({ items, view }: { items: BoardItem[]; view: "gri
                   <dt className="text-xs font-medium text-muted-foreground">Mô tả</dt>
                   <dd>{zoom.descHuman || "—"}</dd>
                 </div>
+                <div>
+                  <dt className="text-xs font-medium text-muted-foreground">Trang mẫu</dt>
+                  <dd>{usage(zoom)}</dd>
+                </div>
                 {zoom.aiVisualNote && (
                   <div>
                     <dt className="text-xs font-medium text-muted-foreground">Mô tả cho AI (tiếng Anh)</dt>
@@ -446,9 +461,11 @@ export function MaterialsBoard({ items, view }: { items: BoardItem[]; view: "gri
                   </div>
                 )}
               </dl>
-              <Link href={`/admin/materials/${zoom.id}`} className={buttonVariants({ className: "h-10 self-start" })}>
-                <PencilIcon /> Sửa chất liệu này
-              </Link>
+              {canEdit && (
+                <Link href={`/admin/materials/${zoom.id}`} className={buttonVariants({ className: "h-10 self-start" })}>
+                  <PencilIcon /> Sửa chất liệu này
+                </Link>
+              )}
             </>
           )}
         </DialogContent>

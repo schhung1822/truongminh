@@ -19,7 +19,8 @@ import {
 import type { Prisma } from "@/generated/prisma/client";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { requireAdmin } from "@/lib/auth/dal";
+import { redirect } from "next/navigation";
+import { requireUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { loadOptions } from "@/lib/materials/options";
 import { optionLabel, PHOTO_ISSUES } from "@/lib/materials/option-types";
@@ -63,7 +64,10 @@ function href(current: Params, change: Params): string {
 const EXPORT_HREF = `/api/admin/materials/export`;
 
 export default async function MaterialsPage({ searchParams }: { searchParams: Promise<Params> }) {
-  await requireAdmin();
+  // Quản trị viên xem và sửa; sale chỉ xem (không có nút sửa, bật/tắt, xóa, nhập/xuất). Vai trò khác về trang chính.
+  const user = await requireUser();
+  if (user.role !== "ADMIN" && user.role !== "SALE") redirect("/");
+  const canEdit = user.role === "ADMIN";
   const params = await searchParams;
   const q = (params.q ?? "").trim();
   const status = ["active", "inactive", "todo", "review", "stock"].includes(params.status ?? "") ? (params.status as string) : "";
@@ -180,25 +184,27 @@ export default async function MaterialsPage({ searchParams }: { searchParams: Pr
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Chất liệu</h1>
-          <p className="text-muted-foreground">Thư viện chất liệu của xưởng. Bấm vào ảnh để xem lớn.</p>
+          <p className="text-muted-foreground">Thư viện chất liệu của xưởng. Bấm vào ảnh để xem lớn và xem đủ thông tin.</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Link href="/admin/quoting/materials" className={buttonVariants({ variant: "outline", className: "h-10" })}>
-            <CalculatorIcon /> Thiết lập báo giá
-          </Link>
-          <Link href="/admin/materials/options" className={buttonVariants({ variant: "outline", className: "h-10" })}>
-            <TagsIcon /> Danh mục
-          </Link>
-          <a href={EXPORT_HREF} className={buttonVariants({ variant: "outline", className: "h-10" })}>
-            <DownloadIcon /> Xuất CSV
-          </a>
-          <Link href="/admin/materials/import" className={buttonVariants({ variant: "outline", className: "h-10" })}>
-            <UploadIcon /> Nhập từ CSV
-          </Link>
-          <Link href="/admin/materials/new" className={buttonVariants({ className: "h-10" })}>
-            <PlusIcon /> Thêm chất liệu
-          </Link>
-        </div>
+        {canEdit && (
+          <div className="flex flex-wrap gap-2">
+            <Link href="/admin/quoting/materials" className={buttonVariants({ variant: "outline", className: "h-10" })}>
+              <CalculatorIcon /> Thiết lập báo giá
+            </Link>
+            <Link href="/admin/materials/options" className={buttonVariants({ variant: "outline", className: "h-10" })}>
+              <TagsIcon /> Danh mục
+            </Link>
+            <a href={EXPORT_HREF} className={buttonVariants({ variant: "outline", className: "h-10" })}>
+              <DownloadIcon /> Xuất CSV
+            </a>
+            <Link href="/admin/materials/import" className={buttonVariants({ variant: "outline", className: "h-10" })}>
+              <UploadIcon /> Nhập từ CSV
+            </Link>
+            <Link href="/admin/materials/new" className={buttonVariants({ className: "h-10" })}>
+              <PlusIcon /> Thêm chất liệu
+            </Link>
+          </div>
+        )}
       </div>
 
       {/* Thống kê nhanh, bấm để lọc */}
@@ -266,10 +272,10 @@ export default async function MaterialsPage({ searchParams }: { searchParams: Pr
       {items.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed py-16 text-center text-muted-foreground">
           <BoxesIcon className="size-10" />
-          <p>{total === 0 ? 'Chưa có chất liệu nào. Bấm "Thêm chất liệu" hoặc nhập từ CSV.' : "Không có chất liệu khớp bộ lọc."}</p>
+          <p>{total === 0 ? (canEdit ? 'Chưa có chất liệu nào. Bấm "Thêm chất liệu" hoặc nhập từ CSV.' : "Chưa có chất liệu nào.") : "Không có chất liệu khớp bộ lọc."}</p>
         </div>
       ) : (
-        <MaterialsBoard key={`${q}|${status}|${view}|${page}|${base}|${tech}|${finish}|${pattern}|${colors}|${color}|${tag}`} items={items} view={view} />
+        <MaterialsBoard key={`${q}|${status}|${view}|${page}|${base}|${tech}|${finish}|${pattern}|${colors}|${color}|${tag}`} items={items} view={view} canEdit={canEdit} />
       )}
 
       {pages > 1 && (

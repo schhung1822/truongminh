@@ -107,7 +107,8 @@ export const navGroups: NavGroup[] = [
     label: "Thư viện mẫu",
     items: [
       { href: "/pinterest", label: "Mẫu Pinterest", icon: PinIcon, ready: true },
-      { href: "/admin/materials", label: "Chất liệu", icon: BoxesIcon, ready: true, adminOnly: true },
+      // Sale xem được đầy đủ thông tin chất liệu (chỉ xem); thêm, sửa, bật/tắt, xóa vẫn chỉ quản trị viên (trang tự kiểm quyền)
+      { href: "/admin/materials", label: "Chất liệu", icon: BoxesIcon, ready: true, roles: ["SALE"] },
       { href: "/admin/sheets", label: "Trang mẫu", icon: LayoutGridIcon, ready: true, adminOnly: true },
       { href: "/admin/design-styles", label: "Kiểu thiết kế", icon: PaletteIcon, ready: true, adminOnly: true },
       { href: "/admin/prompts", label: "Prompt", icon: ScrollTextIcon, ready: true, adminOnly: true },

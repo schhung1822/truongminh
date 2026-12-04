@@ -424,6 +424,7 @@ export function BotInGroup({ n }: { n: number }) {
           ["Tính giá", <Cmd key="c">@Bot tính giá hình 1 số 3, logo rộng 5 cm, 1000 cái</Cmd>],
           ["Lưu báo giá vừa tính", <Cmd key="c">lưu báo giá</Cmd>],
           ["Gửi lại mẫu cũ (không tốn lượt)", <Cmd key="c">@Bot gửi lại mẫu thiết kế lần trước của Cà phê Gió</Cmd>],
+          ["Xem thông tin một chất liệu (kèm ảnh mẫu)", <Cmd key="c">@Bot chất liệu ZY-11198-1 dày bao nhiêu, màu gì?</Cmd>],
           ["Hỏi kỹ thuật", <Cmd key="c">@Bot mẫu dày 0.3 mm khắc được không?</Cmd>],
           [
             "Hỏi tiến độ, hạn mức",

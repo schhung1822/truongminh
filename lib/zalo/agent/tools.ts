@@ -25,6 +25,9 @@ import { getEnv } from "@/lib/env";
 import { getSettings } from "@/lib/settings";
 import { countSheetTasks } from "@/lib/sheets/split";
 import { getStorage } from "@/lib/storage";
+import { toJpeg } from "@/lib/imaging/webp";
+import { findMaterials, materialInfoText } from "@/lib/materials/describe";
+import { loadOptions } from "@/lib/materials/options";
 import { BOT_ACCESS_LABELS, CARE_WRITE_TOOLS, toolAllowed } from "../access";
 import { roleAllows, roleHas, roleRefusal, TOOL_CAPABILITY, type BotRole } from "../bot-roles";
 import { publishPost } from "../care";
@@ -792,6 +795,65 @@ const hoiKienThuc: ToolDef<{ cau_hoi: string }> = {
   },
 };
 
+/* ---------- Xem thông tin chất liệu ---------- */
+
+const MAX_MATERIALS_LISTED = 15;
+/** "false", "không", 0 thì là không; mọi thứ khác (kể cả bỏ trống) là có. */
+const yesNo = (v: unknown) => (v == null || v === "" ? undefined : !(v === false || v === 0 || /^(false|0|khong|không|no)$/i.test(String(v).trim())));
+
+const xemChatLieu: ToolDef<{ chat_lieu: string; gui_anh?: boolean }> = {
+  name: "xem_chat_lieu",
+  usage: "chat_lieu*: mã hoặc tên, gui_anh=true",
+  description:
+    'Xem đầy đủ thông tin MỘT chất liệu theo mã hoặc tên ("LW102 dày bao nhiêu", "da bò nâu màu gì", "khổ cuộn của LW102", "cho xem chất liệu X"): loại, công nghệ, độ dày và làm được gì, bề mặt, màu, khổ vật liệu, mô tả, kèm ảnh mẫu. Lệnh tự gửi kết quả; tên khớp nhiều chất liệu thì lệnh tự gửi danh sách để người ra lệnh chọn. Không có giá: hỏi giá thì dùng tinh_gia.',
+  schema: z.object({ chat_lieu: text(100).min(1), gui_anh: z.preprocess(yesNo, z.boolean().optional()) }),
+  async run(ctx, args) {
+    const all = await db.material.findMany({ orderBy: [{ sortOrder: "asc" }, { code: "asc" }], select: { id: true, code: true, name: true, groupName: true, printTech: true, isActive: true } });
+    const hits = findMaterials(all, args.chat_lieu);
+    if (hits.length === 0) return { final: `Em không tìm thấy chất liệu nào khớp "${clip(args.chat_lieu, 60)}". Anh/chị gửi giúp em mã chất liệu (in dưới mỗi ô của catalog) nhé.` };
+    if (hits.length > 1) {
+      const shown = hits.slice(0, MAX_MATERIALS_LISTED).map((m) => `• ${m.code} · ${m.name}${m.isActive ? "" : " (đang tắt)"}`);
+      const more = hits.length > MAX_MATERIALS_LISTED ? `\n… và ${hits.length - MAX_MATERIALS_LISTED} chất liệu khác` : "";
+      return { final: `"${clip(args.chat_lieu, 60)}" khớp ${hits.length} chất liệu:\n${shown.join("\n")}${more}\nAnh/chị nói mã chất liệu cần xem để em gửi thông tin nhé.` };
+    }
+
+    const [m, options] = await Promise.all([
+      db.material.findUniqueOrThrow({
+        where: { id: hits[0].id },
+        include: { styleTags: { select: { value: true } }, rollWidths: { select: { widthMm: true } } },
+      }),
+      loadOptions(),
+    ]);
+    const info = materialInfoText(
+      {
+        ...m,
+        colorCount: m.colorCount,
+        styleTags: m.styleTags.map((t) => t.value),
+        rollWidthsMm: m.rollWidths.map((w) => w.widthMm),
+      },
+      options,
+    );
+
+    // Ảnh mẫu đi trước, chữ đi sau (chữ là câu trả lời của lượt, do vòng lệnh gửi và ghi vào mạch hội thoại).
+    // Ảnh không gửi được thì vẫn trả lời bằng chữ, không làm hỏng câu trả lời.
+    if (args.gui_anh !== false && m.referencePath) {
+      const client = await getChatClient(ctx.chat.chatId);
+      if (client) {
+        try {
+          const image = await toJpeg(await getStorage().get(m.referencePath));
+          await shared().zaloSend(async () => {
+            await client.sendPhoto({ chatId: ctx.chat.chatId, image, fileName: `chat-lieu-${m.code}.jpg` });
+            await new Promise((r) => setTimeout(r, ctx.settings.sendGapMs));
+          });
+        } catch (e) {
+          console.error(`Zalo agent: gửi ảnh chất liệu ${m.code} lỗi:`, e instanceof Error ? e.message : e);
+        }
+      }
+    }
+    return { final: info };
+  },
+};
+
 /* ---------- Tính giá sản xuất, lưu báo giá (D137) ---------- */
 
 type QuoteMaterial = { id: string; code: string; name: string };
@@ -1033,7 +1095,7 @@ const dangBai: ToolDef<{ bai: string }> = {
 /* ---------- Danh sách công cụ ---------- */
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mỗi công cụ có kiểu tham số riêng; kiểu được kiểm bằng schema lúc chạy
-const TOOLS: ToolDef<any>[] = [timKhach, xemLichSu, taoTheoLichSu, taoThietKe, taoCatalog, taoThietKeTuCatalog, xacNhan, huy, tinhGia, luuBaoGia, xemKichBan, lenKichBan, suaBai, themBai, boBai, dangBai, guiLaiAnh, guiMauPinterest, tienDo, hanMuc, hoiKienThuc];
+const TOOLS: ToolDef<any>[] = [timKhach, xemLichSu, taoTheoLichSu, taoThietKe, taoCatalog, taoThietKeTuCatalog, xacNhan, huy, tinhGia, luuBaoGia, xemKichBan, lenKichBan, suaBai, themBai, boBai, dangBai, guiLaiAnh, guiMauPinterest, tienDo, hanMuc, xemChatLieu, hoiKienThuc];
 
 export const TOOL_SPECS: ToolSpec[] = TOOLS.map(({ name, usage, description }) => ({ name, usage, description }));
 export const TOOL_NAMES: ReadonlySet<string> = new Set(TOOLS.map((t) => t.name));

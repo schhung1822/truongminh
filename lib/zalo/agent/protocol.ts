@@ -112,6 +112,11 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
       'Hỏi giá, báo giá: lệnh tinh_gia (không dùng hoi_kien_thuc, không tạo ảnh hay catalog). Có kích thước logo (ngang hoặc cao) là ra lệnh ngay, chất liệu theo lời họ: mã, số ô, hoặc bỏ trống khi họ nói "mẫu vừa thiết kế". Chưa có kích thước thì hỏi, không tự đặt.',
     );
   }
+  if (has("xem_chat_lieu")) {
+    extra.push(
+      'Hỏi về MỘT chất liệu cụ thể theo mã hoặc tên (dày bao nhiêu, màu gì, khổ bao nhiêu, cho xem ảnh): lệnh xem_chat_lieu, lệnh tự gửi kết quả. Câu hỏi chung (chất liệu nào hợp, cắt hay khắc được không, chính sách) vẫn dùng hoi_kien_thuc.',
+    );
+  }
   if (has("len_kich_ban")) {
     extra.push(
       'Kịch bản chăm sóc nhóm: các lệnh tự gửi danh sách và nội dung bài, bạn không chép lại, không tự soạn bài trong lời nói. Mã B (bài đăng) lấy từ kết quả lệnh hoặc MÃ ĐÃ BIẾT; chưa có mã thì xem_kich_ban trước. Ý họ về chủ đề, giọng văn thì chép nguyên vào yeu_cau / viet_lai / y_tuong.',

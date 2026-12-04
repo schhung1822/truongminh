@@ -50,7 +50,7 @@ describe("toolAllowed", () => {
 
   it("Chỉ tra cứu: tra khách, lịch sử, kỹ thuật, gửi lại ảnh thì được; tạo ảnh và xác nhận tạo ảnh thì không", () => {
     // tính giá và lưu báo giá không tạo ảnh, không tốn lượt: quyền Chỉ tra cứu vẫn dùng được (D137)
-    for (const t of ["tim_khach", "xem_lich_su", "gui_lai_anh", "gui_mau_pinterest", "tien_do", "han_muc", "hoi_kien_thuc", "huy", "tinh_gia", "luu_bao_gia"]) {
+    for (const t of ["tim_khach", "xem_lich_su", "gui_lai_anh", "gui_mau_pinterest", "tien_do", "han_muc", "hoi_kien_thuc", "xem_chat_lieu", "huy", "tinh_gia", "luu_bao_gia"]) {
       expect(names, t).toContain(t);
       expect(toolAllowed("LOOKUP", t), t).toBe(true);
     }

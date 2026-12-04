@@ -42,7 +42,7 @@ describe("vai trò của bot", () => {
     const names = toolNames().filter((x) => x !== "xac_nhan" && x !== "huy");
     for (const n of names) expect(roleAllows("FULL", n), n).toBe(true);
     // Trợ lý bán hàng: tra cứu, tạo ảnh, báo giá; không đụng kịch bản chăm sóc
-    for (const n of ["tim_khach", "tao_catalog", "tao_thiet_ke", "tinh_gia", "luu_bao_gia", "hoi_kien_thuc"]) expect(roleAllows("SALES", n), n).toBe(true);
+    for (const n of ["tim_khach", "tao_catalog", "tao_thiet_ke", "tinh_gia", "luu_bao_gia", "hoi_kien_thuc", "xem_chat_lieu"]) expect(roleAllows("SALES", n), n).toBe(true);
     for (const n of ["xem_kich_ban", "len_kich_ban", "sua_bai", "them_bai", "bo_bai", "dang_bai"]) expect(roleAllows("SALES", n), n).toBe(false);
     // Chăm sóc nhóm: chỉ kịch bản
     for (const n of ["xem_kich_ban", "len_kich_ban", "sua_bai", "them_bai", "bo_bai", "dang_bai"]) expect(roleAllows("CARE", n), n).toBe(true);
