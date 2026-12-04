@@ -254,7 +254,7 @@ export function AdminSetup({ n }: { n: number }) {
           Vào <MenuPath path={["Hệ thống", "Kết nối"]} />, chọn thẻ <B>Zalo</B>, bấm <B>Thêm bot</B>.
         </li>
         <li>
-          Nhập <B>Tên gợi nhớ</B> (ví dụ: Bot nhóm khách sỉ), dán <B>Token của bot</B> rồi bấm <B>Kiểm tra và lưu</B>. Token đúng thì hệ thống mới lưu và tự đăng ký webhook (đường để bot nhận tin). Nếu dòng Webhook chưa ghi “Đã đăng ký”, bấm <B>Đăng ký webhook</B>.
+          Nhập <B>Tên gợi nhớ</B> (ví dụ: Bot nhóm khách sỉ), dán <B>Token của bot</B> rồi bấm <B>Kiểm tra và lưu</B>. Token đúng thì hệ thống mới lưu và tự đăng ký webhook (đường để bot nhận tin). Nếu bot hiện nhãn “Chưa nhận được tin”, bấm nút <B>⋯</B> ở cuối dòng của bot rồi chọn <B>Đăng ký webhook</B>.
         </li>
         <li>
           Chọn <B>Vai trò</B> cho bot (bảng ở mục phân quyền phía trên).
@@ -780,7 +780,7 @@ const TROUBLES: Trouble[] = [
     sale: null,
     admin: (
       <>
-        Token của bot sai hoặc đã đổi. Vào <MenuPath path={["Hệ thống", "Kết nối", "Zalo"]} />, bấm <B>Kiểm tra token</B>; token đã đổi thì bấm <B>Đổi token</B>.
+        Token của bot sai hoặc đã đổi. Vào <MenuPath path={["Hệ thống", "Kết nối", "Zalo"]} />, bấm nút <B>⋯</B> ở bot đó rồi chọn <B>Kiểm tra token</B>; token đã đổi thì chọn <B>Đổi token</B>.
       </>
     ),
     who: "Quản trị viên",

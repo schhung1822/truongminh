@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Loader2Icon, PlugZapIcon, PlusIcon, QrCodeIcon, Trash2Icon, UnplugIcon, UserRoundIcon } from "lucide-react";
 import { toast } from "sonner";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -57,30 +57,19 @@ export function AccountsBoard({ accounts }: { accounts: AccountRow[] }) {
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <Alert>
-        <AlertTitle>Tài khoản Zalo cá nhân (dùng thử nghiệm)</AlertTitle>
-        <AlertDescription>
-          <p>
-            Đăng nhập bằng mã QR như Zalo Web, mỗi số điện thoại là một tài khoản; hội thoại của mọi tài khoản gom về <b>Hộp thư Zalo</b>, trả lời qua đúng số
-            của hội thoại. Đây là cách <b>không chính thức</b> (thư viện mô phỏng Zalo Web), có nguy cơ tài khoản bị khóa, chỉ nên dùng thử nghiệm.
-          </p>
-          <ul className="mt-1 list-disc pl-5 text-xs">
-            <li>Mỗi tài khoản chỉ giữ được MỘT kết nối nghe tin: mở Zalo Web cùng tài khoản sẽ làm kết nối ở đây bị ngắt (bấm Kết nối lại).</li>
-            <li>Máy chủ khởi động lại thì tự nối lại bằng cookie đã lưu (mã hóa), không cần quét lại nếu phiên còn hạn.</li>
-            <li>Tin được nhận từ lúc kết nối; chưa tải lại tin cũ trước đó.</li>
-          </ul>
-        </AlertDescription>
-      </Alert>
-
+    <>
       <Card>
-        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
-          <div>
-            <CardTitle>Tài khoản đã đăng nhập</CardTitle>
-            <CardDescription>{accounts.length === 0 ? "Chưa có tài khoản nào." : `${accounts.length} tài khoản.`}</CardDescription>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <CardTitle className="flex items-center gap-2">
+              Tài khoản Zalo cá nhân <Badge variant="outline">Thử nghiệm</Badge>
+            </CardTitle>
+            <CardDescription className="mt-1">
+              {accounts.length === 0 ? "Chưa có tài khoản nào." : `${accounts.length} tài khoản.`} Đăng nhập bằng QR như Zalo Web, tin nhắn gom về Hộp thư Zalo.
+            </CardDescription>
           </div>
-          <Button type="button" onClick={() => setAdding(true)}>
-            <PlusIcon /> Thêm tài khoản (quét QR)
+          <Button type="button" variant="outline" onClick={() => setAdding(true)}>
+            <PlusIcon /> Thêm tài khoản
           </Button>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
@@ -144,6 +133,15 @@ export function AccountsBoard({ accounts }: { accounts: AccountRow[] }) {
               </div>
             );
           })}
+          <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer font-medium text-foreground">Lưu ý trước khi dùng</summary>
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              <li>Đây là cách không chính thức (mô phỏng Zalo Web), có nguy cơ tài khoản bị khóa: chỉ nên dùng thử.</li>
+              <li>Mở Zalo Web bằng cùng tài khoản sẽ làm kết nối ở đây bị ngắt: bấm Kết nối lại.</li>
+              <li>Máy chủ khởi động lại thì tự nối lại, không cần quét QR nếu phiên còn hạn.</li>
+              <li>Chỉ nhận tin từ lúc kết nối, chưa tải tin cũ.</li>
+            </ul>
+          </details>
         </CardContent>
       </Card>
 
@@ -154,7 +152,7 @@ export function AccountsBoard({ accounts }: { accounts: AccountRow[] }) {
           router.refresh();
         }}
       />
-    </div>
+    </>
   );
 }
 

@@ -97,36 +97,28 @@ export default async function ZaloConnectionPage() {
   }));
 
   return (
-    <div className="flex flex-col gap-8">
-      <p className="max-w-3xl text-sm text-muted-foreground">
-        Trang này chỉ lo việc kết nối: bot nào, tài khoản nào đang nối với hệ thống. Bật/tắt Zalo và cấu hình từng chức năng (gửi ảnh vào nhóm, trợ lý AI, nhân viên và quyền dùng bot, chăm sóc nhóm) vẫn ở{" "}
-        <Link href="/admin/zalo" className="underline underline-offset-4">
-          Cài đặt Zalo
-        </Link>
-        .
-      </p>
-
-      {!settings.enabled && (
-        <p className="rounded-lg border border-dashed border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">
-          Zalo đang tắt (công tắc tổng ở{" "}
+    <div className="flex flex-col gap-6">
+      {settings.enabled ? (
+        <p className="text-sm text-muted-foreground">
+          Cài đặt từng chức năng (gửi ảnh vào nhóm, trợ lý AI, nhân viên, chăm sóc nhóm) nằm ở{" "}
           <Link href="/admin/zalo" className="underline underline-offset-4">
-            Cài đặt Zalo &gt; Tổng quan
+            Cài đặt Zalo
           </Link>
-          ). Bot đã kết nối vẫn được giữ nhưng chưa gửi, chưa nhận tin cho tới khi bật.
+          .
+        </p>
+      ) : (
+        <p className="rounded-lg border border-dashed border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">
+          Zalo đang tắt: bot chưa gửi, chưa nhận tin. Bật lại ở{" "}
+          <Link href="/admin/zalo" className="underline underline-offset-4">
+            Cài đặt Zalo
+          </Link>
+          .
         </p>
       )}
 
-      <section className="flex flex-col gap-3" aria-labelledby="zalo-bots">
-        <h2 id="zalo-bots" className="text-lg font-semibold">
-          Bot Zalo
-        </h2>
-        <BotsBoard bots={bots} isHttps={env.APP_URL.startsWith("https://")} />
-      </section>
+      <BotsBoard bots={bots} isHttps={env.APP_URL.startsWith("https://")} />
 
-      <section className="flex scroll-mt-20 flex-col gap-3" id="tai-khoan-ca-nhan" aria-labelledby="zalo-personal">
-        <h2 id="zalo-personal" className="text-lg font-semibold">
-          Tài khoản Zalo cá nhân
-        </h2>
+      <section className="scroll-mt-20" id="tai-khoan-ca-nhan" aria-label="Tài khoản Zalo cá nhân">
         <AccountsBoard accounts={accounts} />
       </section>
     </div>

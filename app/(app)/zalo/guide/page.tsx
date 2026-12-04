@@ -117,7 +117,7 @@ export default async function ZaloGuidePage() {
             Vào <AdminLink admin={admin} href="/admin/connections/zalo">Hệ thống &gt; Kết nối &gt; Zalo</AdminLink>, bấm <b>Thêm bot</b>, đặt tên gợi nhớ và dán token. Hệ thống hỏi Zalo ngay, token đúng mới lưu (lưu ở dạng mã hóa, không hiện lại).
           </li>
           <li>
-            Ở bot vừa thêm bấm <b>Đăng ký webhook</b> để bot nhận được tin và tự nhận ra nhóm. Việc này cần <Code>APP_URL</Code> là địa chỉ https công khai của web.
+            Bot hiện nhãn “Chưa nhận được tin” thì bấm nút <b>⋯</b> ở cuối dòng của bot, chọn <b>Đăng ký webhook</b> để bot nhận được tin và tự nhận ra nhóm. Việc này cần <Code>APP_URL</Code> là địa chỉ https công khai của web.
           </li>
           <li>
             Vào <AdminLink admin={admin} href="/admin/zalo">Quản trị &gt; Cài đặt Zalo &gt; Tổng quan</AdminLink>, gạt công tắc <b>Bật Zalo</b>. Sau đó bật từng chức năng bạn muốn ở các mục còn lại.
@@ -320,7 +320,7 @@ export default async function ZaloGuidePage() {
       <Section id="su-co" title="Xử lý sự cố">
         <ul>
           <li><b>Gửi ảnh báo lỗi 429</b>: bot đã hết hạn mức tin tháng của Zalo (xem số tin đã gửi ở Hệ thống &gt; Kết nối &gt; Zalo). Kết nối thêm bot khác rồi mời bot đó vào nhóm, hoặc chờ Zalo làm mới hạn mức.</li>
-          <li><b>Gửi ảnh báo lỗi 401</b>: token sai hoặc đã bị đổi. Vào Hệ thống &gt; Kết nối &gt; Zalo, bấm “Kiểm tra token” ở bot của nhóm đó; token đã đổi thì bấm “Đổi token” (bot trong <Code>.env</Code> thì sửa <Code>ZALO_BOT_TOKEN</Code>).</li>
+          <li><b>Gửi ảnh báo lỗi 401</b>: token sai hoặc đã bị đổi. Vào Hệ thống &gt; Kết nối &gt; Zalo, bấm nút ⋯ ở bot của nhóm đó rồi chọn “Kiểm tra token”; token đã đổi thì chọn “Đổi token” (bot trong <Code>.env</Code> thì sửa <Code>ZALO_BOT_TOKEN</Code>).</li>
           <li><b>Nhóm không hiện trong danh sách</b>: chưa có webhook, hoặc chưa có ai @bot / trả lời tin của bot trong nhóm. Có thể thêm nhóm bằng tay bằng mã nhóm.</li>
           <li><b>Bot không nhận lệnh của nhân viên</b>: kiểm tra lần lượt (1) công tắc Bật Zalo và Trợ lý nhận lệnh đều bật, (2) webhook đã đăng ký và <Code>ZALO_WEBHOOK_SECRET</Code> khớp, (3) nhân viên đã ghép nối Zalo với tài khoản web của mình <b>với đúng bot đó</b>, tài khoản không bị khóa và quyền dùng bot không phải “Không dùng bot”, (4) bấm Thử AI.</li>
           <li><b>AI trả lời “chưa có thông tin”</b>: kho kiến thức chưa có bài đó, hoặc bài đang ở trạng thái Nháp/Ngừng, hoặc bài không dành cho AI đó. Xem “Câu hỏi chưa trả lời được” và trang Thử AI ở Thông tin doanh nghiệp.</li>
