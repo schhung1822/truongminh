@@ -41,14 +41,10 @@ export const PUBLIC_COMMANDS: ReadonlySet<CommandName> = new Set(["pair"]);
 
 /** Mô tả từng lệnh (cho /help và trang hướng dẫn). */
 export const COMMAND_INFO: Record<ToggleableCommand, { usage: string; desc: string }> = {
-  help: { usage: "/help", desc: "xem danh sách lệnh" },
+  help: { usage: "/help", desc: "xem hướng dẫn dùng bot kèm câu mẫu; thêm tên mục để xem kỹ một việc (/help anh, /help gia, /help tracuu, /help chamsoc, /help nhom, /help lenh)" },
   status: { usage: "/status", desc: "tình trạng hệ thống (token kie.ai, ảnh đang tạo)" },
   today: { usage: "/today", desc: "số lượt tạo ảnh hôm nay theo từng người" },
   reset: { usage: "/reset", desc: "xóa ngữ cảnh của cuộc trò chuyện này (AI soạn nháp bắt đầu lại từ đầu)" },
 };
 
-/** Nội dung /help cho nhân viên đã ghép nối: các lệnh đang bật. */
-export function helpText(enabled: readonly string[]): string {
-  const on = TOGGLEABLE_COMMANDS.filter((c) => enabled.includes(c) && c !== "help");
-  return ["Lệnh dành cho nhân viên:", ...on.map((c) => `${COMMAND_INFO[c].usage} - ${COMMAND_INFO[c].desc}`)].join("\n");
-}
+// Nội dung /help nằm ở help.ts (theo vai trò của bot và quyền của người hỏi).

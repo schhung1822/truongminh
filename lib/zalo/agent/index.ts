@@ -34,6 +34,7 @@ const AGENT_HELP = [
   '• "Khách Lascote từng làm gì?", "gửi lại mẫu lần trước", "xong chưa?", "còn bao nhiêu lượt?".',
   '• Hỏi kỹ thuật: "mẫu dày 0.3 mm khắc được không?".',
   '• Kịch bản chăm sóc (nhắn riêng cho em): "lên kịch bản nhóm Gió 2 ngày, chủ đề Giáng sinh", rồi "sửa B2 ngắn hơn", "bỏ B5", "đăng B1 ngay".',
+  "Nhắn riêng cho em /help để xem hướng dẫn đầy đủ kèm câu mẫu.",
 ].join("\n");
 
 export type AgentInput = {

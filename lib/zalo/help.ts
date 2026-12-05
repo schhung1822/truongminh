@@ -1,0 +1,286 @@
+/**
+ * Nội dung lệnh /help của bot Zalo (file thuần, có test). /help không kèm gì là phần tổng quan: cách ra lệnh, vài câu thử ngay,
+ * danh sách mục; "/help anh", "/help gia"... là hướng dẫn chi tiết một việc kèm câu mẫu chép dùng được.
+ *
+ * Chỉ nói những việc người hỏi làm được với ĐÚNG bot này: theo vai trò của bot (bot-roles.ts), quyền dùng bot của người hỏi
+ * (access.ts) và các công tắc trong Cài đặt Zalo. Câu mẫu phải khớp với lệnh thật của trợ lý (agent/tools.ts); con số giới hạn
+ * lấy từ hằng số của trợ lý để đổi một chỗ là /help đổi theo.
+ */
+import type { ZaloBotAccess } from "@/generated/prisma/enums";
+import { CONFIRM_FROM_TASKS, PENDING_MAX_AGE_MS } from "./agent/plan";
+import { MAX_DESIGN_MATERIALS } from "./agent/parse";
+import { MAX_QUOTE_MATERIALS, MAX_QUOTE_QUANTITIES } from "./agent/quote-text";
+import { MAX_PLAN_DAYS } from "./agent/care-text";
+import { THREAD_IDLE_RESET_MS } from "./agent/protocol";
+import { BOT_ACCESS_LABELS } from "./access";
+import { BOT_ROLE_LABEL, roleHas, type BotRole, type Capability } from "./bot-roles";
+import { COMMAND_INFO, TOGGLEABLE_COMMANDS } from "./commands";
+import { fold } from "./text";
+
+export type HelpCtx = {
+  /** công tắc "Trợ lý nhận lệnh" (nhắn việc bằng lời thường) */
+  agent: boolean;
+  /** công tắc "Kịch bản chăm sóc nhóm" */
+  care: boolean;
+  /** vai trò của bot đang được hỏi */
+  role: BotRole;
+  botName: string | null;
+  /** quyền dùng bot của người hỏi; ghép nối kiểu cũ chưa gắn tài khoản web thì null (trợ lý chưa nhận lệnh của họ) */
+  access: ZaloBotAccess | null;
+  /** lệnh gõ nhanh đang bật (rỗng khi công tắc Lệnh gõ nhanh tắt) */
+  commands: readonly string[];
+  /** tên để tag bot trong nhóm (Cài đặt Zalo); trống thì viết "@Bot" */
+  tagName: string;
+};
+
+export const HELP_TOPICS = ["anh", "gia", "tracuu", "chamsoc", "nhom", "lenh"] as const;
+export type HelpTopic = (typeof HELP_TOPICS)[number];
+
+const TOPIC_TITLE: Record<HelpTopic, string> = {
+  anh: "tạo catalog, ảnh thiết kế",
+  gia: "tính giá, lưu báo giá",
+  tracuu: "tìm khách, lịch sử, chất liệu, hỏi kỹ thuật",
+  chamsoc: "kịch bản chăm sóc nhóm",
+  nhom: "dùng bot trong nhóm khách",
+  lenh: "lệnh gõ nhanh",
+};
+
+/** Nhóm việc của bot mà mỗi mục cần. */
+const TOPIC_CAP: Partial<Record<HelpTopic, Capability>> = { anh: "IMAGES", gia: "QUOTE", tracuu: "LOOKUP", chamsoc: "CARE" };
+
+/** Cách gõ tên mục (đã bỏ dấu, bỏ khoảng trắng): "/help tạo ảnh", "/help bao gia", "/help kịch bản"... */
+const TOPIC_ALIASES: Record<string, HelpTopic> = {
+  anh: "anh",
+  taoanh: "anh",
+  catalog: "anh",
+  thietke: "anh",
+  gia: "gia",
+  baogia: "gia",
+  tinhgia: "gia",
+  tracuu: "tracuu",
+  tra: "tracuu",
+  tim: "tracuu",
+  timkhach: "tracuu",
+  khach: "tracuu",
+  chatlieu: "tracuu",
+  chamsoc: "chamsoc",
+  kichban: "chamsoc",
+  care: "chamsoc",
+  nhom: "nhom",
+  group: "nhom",
+  lenh: "lenh",
+  command: "lenh",
+};
+
+/** "tạo ảnh" -> "anh"; không nhận ra thì null. */
+export function parseHelpTopic(args: string): HelpTopic | null {
+  const key = fold(args).replace(/[^a-z0-9]/g, "");
+  return key ? (TOPIC_ALIASES[key] ?? null) : null;
+}
+
+const hours = (ms: number) => Math.round(ms / 3_600_000);
+const minutes = (ms: number) => Math.round(ms / 60_000);
+
+/** Người hỏi có được dùng trợ lý (nhắn việc bằng lời) không. */
+const canAsk = (c: HelpCtx) => c.agent && c.access !== null && c.access !== "NONE";
+/** Được tạo ảnh mới, sửa và đăng kịch bản (quyền Đầy đủ). */
+const canWrite = (c: HelpCtx) => c.access === "FULL";
+
+/** Mục này có dùng được với bot này, người này không; không thì trả lý do (câu cho người đọc). */
+function topicBlocked(t: HelpTopic, c: HelpCtx): string | null {
+  if (t === "lenh") return null;
+  if (!c.agent) return "Trợ lý nhận lệnh đang tắt nên bot chỉ nhận lệnh gõ nhanh. Nhờ quản trị viên bật ở Cài đặt Zalo nếu cần.";
+  if (c.access === null) return "Zalo này chưa gắn với tài khoản trên web nên bot chưa nhận việc của bạn. Nhắn /ghepnoi kèm mã ở trang Tài khoản của tôi trên web.";
+  if (c.access === "NONE") return "Tài khoản của bạn đang ở quyền “Không dùng bot”. Nhờ quản trị viên xem ở Cài đặt Zalo > Nhân viên và quyền.";
+  const cap = TOPIC_CAP[t];
+  const bot = c.botName ? `Bot ${c.botName}` : "Bot này";
+  if (t === "nhom" && !(["LOOKUP", "IMAGES", "QUOTE"] as const).some((x) => roleHas(c.role, x)))
+    return `${bot} (vai trò ${BOT_ROLE_LABEL[c.role]}) không nhận việc trong nhóm khách.`;
+  if (cap && !roleHas(c.role, cap)) return `${bot} (vai trò ${BOT_ROLE_LABEL[c.role]}) không nhận việc ${TOPIC_TITLE[t]}. Nhắn cho bot khác của xưởng nếu cần.`;
+  if (t === "chamsoc" && !c.care) return "Kịch bản chăm sóc nhóm đang tắt. Nhờ quản trị viên bật ở Cài đặt Zalo > Chăm sóc nhóm nếu cần.";
+  if (t === "anh" && !canWrite(c)) return `Quyền dùng bot của bạn là “${BOT_ACCESS_LABELS[c.access]}”: không tạo được ảnh mới. Bạn vẫn gửi lại được ảnh cũ (gõ /help tracuu).`;
+  return null;
+}
+
+export function availableTopics(c: HelpCtx): HelpTopic[] {
+  return HELP_TOPICS.filter((t) => !topicBlocked(t, c));
+}
+
+/** Nội dung trả lời /help. `args` = phần gõ sau /help (tên mục), có thể trống. */
+export function helpText(c: HelpCtx, args = ""): string {
+  const raw = args.trim();
+  if (!raw) return overview(c);
+  const topic = parseHelpTopic(raw);
+  if (!topic) return [`Không có mục “${raw.slice(0, 40)}”.`, "", topicMenu(c)].join("\n");
+  const blocked = topicBlocked(topic, c);
+  if (blocked) return blocked;
+  return TOPIC_TEXT[topic](c);
+}
+
+function tag(c: HelpCtx): string {
+  return `@${c.tagName.trim() || "Bot"}`;
+}
+
+function topicMenu(c: HelpCtx): string {
+  return ["Xem kỹ từng việc, gõ:", ...availableTopics(c).map((t) => `/help ${t} - ${TOPIC_TITLE[t]}`)].join("\n");
+}
+
+function overview(c: HelpCtx): string {
+  const head = `📖 HƯỚNG DẪN DÙNG BOT${c.botName ? ` ${c.botName.toUpperCase()}` : ""}`;
+  if (!canAsk(c)) {
+    const why = topicBlocked("tracuu", c);
+    return [head, why ?? "", "", commandList(c)].filter((l, i) => i !== 1 || l).join("\n");
+  }
+  if (!(["LOOKUP", "IMAGES", "QUOTE", "CARE"] as const).some((x) => roleHas(c.role, x))) {
+    return [head, `Bot này (vai trò ${BOT_ROLE_LABEL[c.role]}) chỉ dùng để gửi tin, không nhận việc.`, "", commandList(c)].join("\n");
+  }
+
+  const tries: string[] = [];
+  if (roleHas(c.role, "LOOKUP")) tries.push("• khách Cà phê Gió từng làm gì?");
+  if (roleHas(c.role, "IMAGES") && canWrite(c)) tries.push("• làm catalog cho Cà phê Gió");
+  if (roleHas(c.role, "QUOTE")) tries.push("• tính giá hình 1 số 3, logo rộng 5 cm");
+  if (roleHas(c.role, "CARE") && c.care) tries.push(canWrite(c) ? "• lên kịch bản nhóm Cà phê Gió 2 ngày" : "• xem kịch bản nhóm Cà phê Gió");
+  if (roleHas(c.role, "LOOKUP")) tries.push("• chất liệu ZY-12 dày bao nhiêu?");
+
+  const lines = [
+    head,
+    "Cứ nhắn việc bằng lời thường như nhắn cho đồng nghiệp, không cần nhớ cú pháp. Thiếu gì bot sẽ hỏi lại.",
+    `• Chat riêng với bot: nhắn thẳng.`,
+    roleHas(c.role, "LOOKUP") || roleHas(c.role, "IMAGES") || roleHas(c.role, "QUOTE") ? `• Trong nhóm khách: tag bot trước, ví dụ “${tag(c)} làm catalog cho logo này”.` : null,
+    "",
+    "Thử ngay (thay tên khách của bạn):",
+    ...tries,
+    "",
+    topicMenu(c),
+  ];
+  if (c.access === "LOOKUP") lines.push("", `Quyền của bạn: ${BOT_ACCESS_LABELS.LOOKUP}. Không tạo ảnh mới, không sửa hay đăng kịch bản.`);
+  return lines.filter((l) => l !== null).join("\n");
+}
+
+function commandList(c: HelpCtx): string {
+  const on = TOGGLEABLE_COMMANDS.filter((x) => c.commands.includes(x) && x !== "help");
+  return [
+    "⌨️ LỆNH GÕ NHANH (nhắn riêng cho bot)",
+    "/help - hướng dẫn này; thêm tên mục để xem kỹ, ví dụ /help gia",
+    ...on.map((x) => `${COMMAND_INFO[x].usage} - ${COMMAND_INFO[x].desc}`),
+    "/ghepnoi 123456 - ghép nối Zalo này với tài khoản web (mã 6 số ở trang Tài khoản của tôi)",
+  ].join("\n");
+}
+
+const TOPIC_TEXT: Record<HelpTopic, (c: HelpCtx) => string> = {
+  anh: (c) =>
+    [
+      "🖼 TẠO CATALOG VÀ ẢNH THIẾT KẾ",
+      "Mỗi ảnh tạo mới tính 1 lượt vào hạn mức ngày của bạn.",
+      "",
+      "1) Catalog cho logo mới: gửi ảnh logo, rồi nhắn",
+      "   làm catalog cho logo này, khách Anh Nam, thương hiệu Gió",
+      "   (AI tự chọn chất liệu hợp logo; muốn bộ chất liệu mặc định thì nói thêm “bộ mặc định”)",
+      "2) Catalog cho khách đã có:",
+      "   làm catalog cho Cà phê Gió",
+      "3) Thiết kế từ catalog vừa gửi (số in trên ảnh):",
+      "   ảnh 2 số 3 và 5 làm móc khóa",
+      "4) Thiết kế bằng mã chất liệu:",
+      "   làm bảng tên cho Cà phê Gió bằng ZY-12 và SU-BAC",
+      "5) Theo mẫu khách từng ưng:",
+      "   tạo ảnh cho Cà phê Gió theo mẫu khách từng ưng",
+      "",
+      "Bot nêu đề xuất (khách nào, chất liệu nào, tốn mấy lượt) thì nhắn:",
+      "   ok → làm · thôi → bỏ · hoặc nói cần đổi gì",
+      "",
+      "Trong lúc chờ:",
+      "   xong chưa? · còn bao nhiêu lượt?",
+      "",
+      `Lưu ý: mỗi lần tối đa ${MAX_DESIGN_MATERIALS} chất liệu; việc tốn từ ${CONFIRM_FROM_TASKS} lượt bot hỏi lại trước; đề xuất để quá ${minutes(PENDING_MAX_AGE_MS)} phút tự hết hiệu lực.`,
+      `Trong nhóm khách thì tag bot trước: ${tag(c)} làm catalog cho logo này`,
+    ].join("\n"),
+
+  gia: (c) =>
+    [
+      "💰 TÍNH GIÁ VÀ LƯU BÁO GIÁ",
+      "Không tốn lượt tạo ảnh. Chỉ cần bề ngang HOẶC chiều cao logo, bot tự tính chiều kia.",
+      "",
+      "• Theo số trên catalog:",
+      "   tính giá hình 1 số 3, logo rộng 5 cm",
+      "• Nhiều chất liệu, nhiều số lượng:",
+      "   tính giá ảnh 2 số 3 và 5, cao 3 cm, 500 1000 2000 cái",
+      "• Mẫu vừa thiết kế:",
+      "   tính giá mẫu vừa thiết kế, logo rộng 5 cm",
+      "• Theo mã chất liệu:",
+      "   tính giá logo Gió bằng ZY-12, rộng 4,5 cm",
+      "• Mẫu khó làm thì nói thêm: mẫu phức tạp (hoặc đơn giản; mặc định là vừa)",
+      "",
+      "Ưng thì nhắn:",
+      "   lưu báo giá",
+      "→ bot lưu thành báo giá nháp dưới tên bạn, xem ở mục Báo giá sản xuất trên web.",
+      "",
+      `Lưu ý: mỗi lần tối đa ${MAX_QUOTE_MATERIALS} chất liệu và ${MAX_QUOTE_QUANTITIES} mốc số lượng; không nói số lượng thì bot tính theo các mốc chuẩn.`,
+      `Trong nhóm khách (${tag(c)} tính giá ...) bot chỉ gửi số lượng, đơn giá, thành tiền. Nhắn riêng thì có thêm tiền vật liệu và phí từng công đoạn.`,
+    ].join("\n"),
+
+  tracuu: (c) =>
+    [
+      "🔎 TRA CỨU",
+      "• Tìm khách:",
+      "   tìm khách Cà phê Gió",
+      "• Khách từng làm gì:",
+      "   khách Cà phê Gió từng làm gì?",
+      "• Mẫu Pinterest khách đã thích:",
+      "   gửi mẫu Pinterest khách Gió đã thích",
+      "• Gửi lại ảnh cũ (không tốn lượt):",
+      "   gửi lại mẫu thiết kế lần trước của Cà phê Gió",
+      "• Thông tin chất liệu (độ dày, màu, khổ, ảnh mẫu):",
+      "   chất liệu ZY-12 dày bao nhiêu?",
+      "   cho xem chất liệu da bò nâu",
+      "• Hỏi kỹ thuật, chính sách xưởng:",
+      "   mẫu dày 0.3 mm khắc được không?",
+      "• Tiến độ, hạn mức:",
+      "   xong chưa? · còn bao nhiêu lượt?",
+      "",
+      "Lưu ý: bot làm đúng như bạn thao tác trên web, sale chỉ thấy khách mình phụ trách.",
+      `Trong nhóm khách (${tag(c)} ...) bot chỉ tra khi bạn gõ đúng tên đầy đủ của khách hoặc thương hiệu, và không nhắc tới khách khác. Muốn tìm gần đúng thì nhắn riêng.`,
+    ].join("\n"),
+
+  chamsoc: (c) =>
+    [
+      "📅 KỊCH BẢN CHĂM SÓC NHÓM",
+      "Nhắn RIÊNG cho bot, đừng nhắn trong nhóm khách (khách sẽ thấy bản nháp).",
+      "",
+      "• Xem:",
+      "   xem kịch bản → danh sách các nhóm",
+      "   xem kịch bản nhóm Gió → các bài kèm mã B1, B2...",
+      ...(canWrite(c)
+        ? [
+            "• Lên kịch bản:",
+            "   lên kịch bản nhóm Cà phê Gió 2 ngày, chủ đề Giáng sinh, giọng vui vẻ",
+            "   lên kịch bản nhóm Gió từ hôm nay",
+            "• Sửa bài (theo mã B):",
+            "   sửa B2 ngắn gọn hơn, thêm lời mời nhắn xưởng",
+            "   đổi B3 sang 8 giờ tối · dời B3 sang thứ 6",
+            "• Thêm, bỏ bài:",
+            "   thêm bài thông báo nghỉ Tết, đăng 9h sáng 31/12",
+            "   bỏ B4",
+            "• Đăng ngay (bot hỏi lại trước khi đăng):",
+            "   đăng B1 ngay",
+            "",
+            `Lưu ý: mỗi lần lên tối đa ${MAX_PLAN_DAYS} ngày. Ảnh cho bài lấy từ kho mẫu Pinterest; muốn dùng ảnh xưởng đã tạo cho khách thì nói thêm “dùng ảnh đã tạo”.`,
+          ]
+        : ["", `Quyền của bạn (${BOT_ACCESS_LABELS.LOOKUP}) chỉ xem được kịch bản; lên, sửa, đăng bài cần quyền ${BOT_ACCESS_LABELS.FULL}.`]),
+      "Xem và sửa trên web: Zalo > Kịch bản chăm sóc.",
+    ].join("\n"),
+
+  nhom: (c) =>
+    [
+      "👥 DÙNG BOT TRONG NHÓM KHÁCH",
+      `• Luôn tag bot trước: gõ @ rồi chọn bot, sau đó nói việc. Không tag thì bot không làm gì.`,
+      `   ${tag(c)} làm catalog cho logo này, thương hiệu Gió`,
+      `   ${tag(c)} tính giá hình 1 số 3, logo rộng 5 cm`,
+      `• Logo mới: gửi ảnh logo vào nhóm, phần chữ kèm ảnh ghi “${tag(c)} làm catalog cho logo này”. Ảnh gửi không tag thì bot không thấy (Zalo chỉ đưa bot tin có tag).`,
+      "• Bot gửi ảnh và giá vào đúng nhóm đó, khách trong nhóm đọc được.",
+      "• Khách nhắn hay tag bot thì bot không trả lời; tin của khách hiện ở Hộp thư Zalo trên web để bạn trả lời.",
+      "• Kịch bản chăm sóc, giá vốn chi tiết, tìm khách gần đúng: nhắn riêng cho bot.",
+      `• Bot nhớ mạch trò chuyện khoảng ${hours(THREAD_IDLE_RESET_MS)} giờ. Thấy bot hiểu lẫn chuyện cũ thì nhắn riêng /reset.`,
+    ].join("\n"),
+
+  lenh: (c) => commandList(c),
+};

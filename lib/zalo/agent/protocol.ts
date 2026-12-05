@@ -236,6 +236,8 @@ export type ThreadMsg = { r: "u" | "a" | "t"; c: string };
 
 export const MAX_TOOL_RESULT_CHARS = 2500;
 /** Giữ lại tối đa ngần này ký tự của các lượt cũ khi gửi cho AI. */
+/** Mạch trò chuyện để yên quá ngần này thì coi như chuyện mới: bỏ các lượt cũ và bảng mã tham chiếu (thread.ts). */
+export const THREAD_IDLE_RESET_MS = 2 * 60 * 60_000;
 export const THREAD_CHAR_BUDGET = 3500;
 export const THREAD_MAX_MESSAGES = 16;
 

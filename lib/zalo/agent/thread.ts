@@ -2,7 +2,7 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { pendingAlive, type PendingPlan } from "./plan";
-import { trimThread, type RefTable, type ThreadMsg } from "./protocol";
+import { THREAD_IDLE_RESET_MS, trimThread, type RefTable, type ThreadMsg } from "./protocol";
 import { quoteAlive, readLastQuote, type LastQuote } from "./quote-text";
 
 /**
@@ -10,8 +10,8 @@ import { quoteAlive, readLastQuote, type LastQuote } from "./quote-text";
  * Nhờ nó bot hỏi lại rồi làm tiếp được, và nhớ việc đang chờ xác nhận.
  */
 
-/** Để yên quá ngần này thì coi như chuyện mới: bỏ các lượt cũ và bảng mã tham chiếu. */
-export const THREAD_IDLE_RESET_MS = 2 * 60 * 60_000;
+// THREAD_IDLE_RESET_MS nằm ở protocol.ts (file thuần) để /help đọc được con số mà không kéo theo CSDL
+export { THREAD_IDLE_RESET_MS } from "./protocol";
 
 /** `quote` = bảng giá vừa tính trong mạch này (D137), để lệnh lưu báo giá chạy lại đúng các tham số đó; trống = không có. */
 export type ThreadState = RefTable & { messages: ThreadMsg[]; quote?: LastQuote | null };

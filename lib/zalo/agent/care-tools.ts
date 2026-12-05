@@ -7,7 +7,7 @@ import { zonedStartOfDay } from "@/lib/time";
 import { generateCarePlan, writeCarePost } from "../care";
 import { zonedDateTime } from "../care-plan";
 import { preview } from "../text";
-import { clockOf, dayKeyOf, groupsText, matchGroups, parseClock, parseDay, planText, whenLabel, type CarePostView } from "./care-text";
+import { MAX_PLAN_DAYS, clockOf, dayKeyOf, groupsText, matchGroups, parseClock, parseDay, planText, whenLabel, type CarePostView } from "./care-text";
 import { refFor, resolveRef } from "./protocol";
 import type { ToolCtx, ToolOutcome } from "./tools";
 
@@ -107,7 +107,8 @@ export async function showCare(ctx: ToolCtx, args: { nhom?: string }): Promise<T
 
 /* ---------- Lên kịch bản bằng AI ---------- */
 
-export const MAX_PLAN_DAYS = 3;
+// MAX_PLAN_DAYS nằm ở care-text.ts (file thuần) để /help đọc được con số mà không kéo theo CSDL
+export { MAX_PLAN_DAYS } from "./care-text";
 
 export async function planCare(ctx: ToolCtx, args: { nhom?: string; so_ngay?: number; tu_hom_nay?: boolean; yeu_cau?: string; anh_da_tao?: boolean }): Promise<ToolOutcome> {
   const blocked = gate(ctx);

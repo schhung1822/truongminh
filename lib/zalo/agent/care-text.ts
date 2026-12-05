@@ -7,6 +7,9 @@
  */
 import { fold } from "../text";
 
+/** Mỗi lần trợ lý lên kịch bản chăm sóc tối đa ngần này ngày (care-tools.ts, /help). */
+export const MAX_PLAN_DAYS = 3;
+
 export type CarePostKind = "TEXT" | "IMAGE" | "VIDEO";
 export type CarePostStatus = "PLANNED" | "SENDING" | "SENT" | "FAILED" | "SKIPPED";
 

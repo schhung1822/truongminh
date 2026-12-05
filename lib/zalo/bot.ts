@@ -20,8 +20,9 @@ import { handleAgentMessage } from "./agent";
 import { resetThreads } from "./agent/thread";
 import { buildChatMessages } from "./bot-prompt";
 import { ZaloError, type ZaloClient } from "./client";
-import { helpText, parseCommand, PUBLIC_COMMANDS, type CommandName } from "./commands";
-import { envBotClient, getBotClient, NO_BOT_MESSAGE } from "./index";
+import { parseCommand, PUBLIC_COMMANDS, type CommandName } from "./commands";
+import { helpText } from "./help";
+import { botRoleOfChat, envBotClient, getBotClient, NO_BOT_MESSAGE } from "./index";
 import { PAIR_CODE_LENGTH, PAIR_MAX_FAILS, readPairCode } from "./pairing";
 import { sendPersonalAttachments, sendPersonalText, type PersonalAttachment } from "./personal/send";
 import { getZaloSettings, type ZaloSettings } from "./settings";
@@ -165,7 +166,7 @@ async function handleIncoming(client: ZaloClient, s: ZaloSettings, ev: ZaloEvent
 
   // Nhân viên đã ghép nối nhắn chữ thường: gợi ý lệnh (người đã bị khóa hoặc bị tắt quyền dùng bot thì bot im)
   if (contact.role === "STAFF" && !isGroup) {
-    if (s.commands && kind === "TEXT" && (await staffAllowed(contact))) await replySystem(client, contact, "Gõ /help để xem các lệnh.", recording);
+    if (s.commands && kind === "TEXT" && (await staffAllowed(contact))) await replySystem(client, contact, "Gõ /help để xem hướng dẫn và câu mẫu.", recording);
     return;
   }
 
@@ -305,7 +306,7 @@ async function runCommand(client: ZaloClient, s: ZaloSettings, contact: ZaloCont
 
   switch (name) {
     case "help":
-      return say(helpText(s.enabledCommands));
+      return say(await helpFor(s, contact, args));
     case "reset":
       await db.zaloContact.update({ where: { id: contact.id }, data: { contextResetAt: new Date() } });
       await resetThreads(contact.chatId, contact.id); // quên luôn các mạch trò chuyện với trợ lý của người này (ở đây và trong các nhóm)
@@ -315,6 +316,29 @@ async function runCommand(client: ZaloClient, s: ZaloSettings, contact: ZaloCont
     case "today":
       return say(await todayText());
   }
+}
+
+/**
+ * /help và "/help <mục>": hướng dẫn kèm câu mẫu, chỉ nói những việc người này làm được với đúng bot này (vai trò của bot,
+ * quyền dùng bot của tài khoản web, các công tắc). Ghép nối kiểu cũ chưa gắn tài khoản web thì trợ lý chưa nhận việc của họ.
+ */
+async function helpFor(s: ZaloSettings, contact: ZaloContact, args: string): Promise<string> {
+  const [bot, user] = await Promise.all([
+    botRoleOfChat(contact.chatId, s.envBotRole),
+    contact.userId ? db.user.findUnique({ where: { id: contact.userId }, select: { zaloBotAccess: true } }) : null,
+  ]);
+  return helpText(
+    {
+      agent: s.agent,
+      care: s.care,
+      role: bot.role,
+      botName: bot.name,
+      access: user?.zaloBotAccess ?? null,
+      commands: s.commands ? s.enabledCommands : [],
+      tagName: s.agentTagName,
+    },
+    args,
+  );
 }
 
 /**
@@ -348,7 +372,7 @@ async function runPair(s: ZaloSettings, contact: ZaloContact, args: string, say:
     case "paired": {
       if (r.already) return say(`Zalo này đã ghép nối với tài khoản ${r.user.name} rồi.`);
       await logActivity({ actor: r.user, action: "ZALO_PAIR", target: contact.displayName, detail: "Tự ghép nối bằng mã cá nhân" });
-      const next = [s.agent ? "Anh/chị nhắn việc cần làm bằng lời thường; trong nhóm thì tag em." : null, s.commands ? "Gõ /help để xem các lệnh." : null].filter(Boolean).join(" ");
+      const next = [s.agent ? "Anh/chị nhắn việc cần làm bằng lời thường; trong nhóm thì tag em." : null, s.commands ? "Gõ /help để xem hướng dẫn và câu mẫu." : null].filter(Boolean).join(" ");
       return say(`Đã ghép nối Zalo này với tài khoản ${r.user.name} (${roleLabel(r.user.role)}).${next ? ` ${next}` : ""}`);
     }
   }

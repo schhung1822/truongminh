@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { helpText, parseCommand, PUBLIC_COMMANDS, TOGGLEABLE_COMMANDS } from "./commands";
+import { parseCommand, PUBLIC_COMMANDS } from "./commands";
 
 describe("parseCommand", () => {
   it("nhận lệnh có dấu, không dấu, có @tên bot và tham số", () => {
@@ -23,20 +23,5 @@ describe("parseCommand", () => {
 describe("quyền dùng lệnh", () => {
   it("người chưa ghép nối chỉ được xin ghép nối", () => {
     expect([...PUBLIC_COMMANDS]).toEqual(["pair"]);
-  });
-});
-
-describe("helpText", () => {
-  it("chỉ liệt kê các lệnh đang bật, không có /help", () => {
-    const t = helpText(["status", "reset"]);
-    expect(t).toContain("/status");
-    expect(t).toContain("/reset");
-    expect(t).not.toContain("/today");
-    expect(t).not.toContain("/help");
-  });
-
-  it("bật hết thì có đủ lệnh", () => {
-    const t = helpText([...TOGGLEABLE_COMMANDS]);
-    for (const c of ["/status", "/today", "/reset"]) expect(t).toContain(c);
   });
 });
