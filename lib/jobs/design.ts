@@ -8,6 +8,7 @@ import { finishKindOf, finishRuleOf } from "@/lib/prompts/finish";
 import { renderDesignPrompt, styleReferenceNote } from "@/lib/prompts/render";
 import { getSettings, type Settings } from "@/lib/settings";
 import { MAX_STYLE_REF_PINS } from "@/lib/image-options";
+import { DESIGN_BOARD } from "@/lib/pinterest/board-use";
 import type { BuiltImage } from "./built";
 import { assertQuota, todayKey } from "./limits";
 import { getStyleRefPinIds, type LayoutSnapshot } from "./snapshot";
@@ -33,6 +34,15 @@ const STYLE_REF_INDEX = 3;
  * Câu dặn kiểu hàng cho ảnh thiết kế, kèm màu hai mặt của chất liệu bằng chữ (D123) để AI không lấy nhầm mặt sau làm mặt
  * chính: ảnh tham chiếu chỉ là hai ô trái/phải, thêm chữ là thêm một điểm đối chiếu.
  */
+/**
+ * Giữ lại (đúng thứ tự) các pin thuộc board quản trị viên để "Dùng khi tạo ảnh" và không bị ẩn. Ảnh phong cách không bắt buộc
+ * nên pin của board đã tắt bị bỏ qua lặng lẽ, phiên vẫn tạo được (ví dụ trợ lý Zalo lấy lại mẫu khách từng thích).
+ */
+async function designablePins(ids: string[]): Promise<string[]> {
+  const ok = new Set((await db.pinterestPin.findMany({ where: { id: { in: ids }, board: DESIGN_BOARD }, select: { id: true } })).map((p) => p.id));
+  return ids.filter((id) => ok.has(id));
+}
+
 function designFinish(material: Parameters<typeof finishRuleOf>[0] & Parameters<typeof faceClause>[1], badge: boolean): string {
   const faces = faceClause(finishKindOf(material), material);
   return faces ? `${finishRuleOf(material, badge)} Colours of this material, as a cross-check (quoted Vietnamese names are our workshop's labels): ${faces}. Never swap the two faces.` : finishRuleOf(material, badge);
@@ -118,7 +128,7 @@ export async function createDesignSession(
   const materialIds = [...new Set(input.materialIds)];
   const productType = input.productType.trim().slice(0, 200);
   const note = input.note.trim().slice(0, 1000);
-  const styleRefPinIds = [...new Set(input.styleRefPinIds ?? [])].slice(0, MAX_STYLE_REF_PINS);
+  let styleRefPinIds = [...new Set(input.styleRefPinIds ?? [])].slice(0, MAX_STYLE_REF_PINS);
 
   const invalid = validateDesignRequest({ materialCount: materialIds.length, variants: input.variants, productType });
   if (invalid) return { error: invalid };
@@ -126,6 +136,7 @@ export async function createDesignSession(
   if (styleRefPinIds.length > 0) {
     const found = await db.pinterestPin.count({ where: { id: { in: styleRefPinIds } } });
     if (found !== styleRefPinIds.length) return { error: "Không tìm thấy một ảnh phong cách tham khảo đã chọn. Hãy chọn lại." };
+    styleRefPinIds = await designablePins(styleRefPinIds);
   }
 
   const parent = await db.consultSession.findUnique({
@@ -161,13 +172,14 @@ export async function createDirectDesignSession(
   const materialIds = [...new Set(input.materialIds)];
   const productType = input.productType.trim().slice(0, 200);
   const note = input.note.trim().slice(0, 1000);
-  const styleRefPinIds = [...new Set(input.styleRefPinIds ?? [])].slice(0, MAX_STYLE_REF_PINS);
+  let styleRefPinIds = [...new Set(input.styleRefPinIds ?? [])].slice(0, MAX_STYLE_REF_PINS);
 
   const invalid = validateDesignRequest({ materialCount: materialIds.length, variants: input.variants, productType });
   if (invalid) return { error: invalid };
   if (styleRefPinIds.length > 0) {
     const found = await db.pinterestPin.count({ where: { id: { in: styleRefPinIds } } });
     if (found !== styleRefPinIds.length) return { error: "Một mẫu Pinterest đã chọn không còn trong thư viện." };
+    styleRefPinIds = await designablePins(styleRefPinIds);
   }
   const logo = await db.logo.findUnique({ where: { id: input.logoId }, select: { id: true, isBadge: true } });
   if (!logo) return { error: "Không tìm thấy logo." };

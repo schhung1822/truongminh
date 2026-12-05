@@ -1645,6 +1645,9 @@ model PinterestAccount {
   lastSyncError         String?   @db.Text
   // lỗi của lần gần nhất máy chủ hỏi Pinterest xem board đang theo dõi có pin mới không (D127); trống = lần đó ổn
   feedError             String?   @db.Text
+  // Công tắc "Đồng bộ tự động" ở Hệ thống > Kết nối > Pinterest. Tắt: máy chủ không tự gọi Pinterest nữa (cron
+  // /api/jobs/pinterest-sync bỏ qua, vòng theo dõi pin mới gửi Zalo dừng); nút "Đồng bộ ngay" vẫn dùng được.
+  autoSync              Boolean   @default(true)
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
@@ -1675,6 +1678,12 @@ model PinterestBoard {
   // lần gần nhất xem pin của board này (nhập pin, hoặc thấy dấu chưa đổi). Trống hoặc quá cũ = việc theo dõi đã bị ngắt quãng:
   // lần xem kế tiếp chỉ nhập pin, KHÔNG gửi (không dội vào nhóm cả loạt pin lưu trong lúc tạm ngừng)
   feedCheckedAt    DateTime?
+  // Ẩn board: không tải pin, không hiện ở thư viện Mẫu Pinterest, không dùng cho việc gì (ghi đè hai cờ dưới).
+  isHidden         Boolean   @default(false)
+  // Pin của board được chọn làm ảnh phong cách / mẫu khi tạo ảnh thiết kế (ô chọn ở Bước 2, thiết kế theo mẫu, trợ lý Zalo).
+  useForDesign     Boolean   @default(true)
+  // Pin của board được AI lấy làm ảnh đính kèm khi lên kịch bản chăm sóc nhóm Zalo (lib/zalo/care.ts).
+  useForCare       Boolean   @default(true)
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 

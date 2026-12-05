@@ -12,7 +12,7 @@ import { getPinterestConfig } from "@/lib/env";
 import { fmtAgo, fmtDateTime } from "@/lib/fb/format";
 import { cn } from "@/lib/utils";
 import { getZaloSettings } from "@/lib/zalo/settings";
-import { BoardTechniqueSelect, BoardZaloFeedSwitch, DisconnectButton, SyncButton } from "./pinterest-client";
+import { AutoSyncSwitch, BoardFlagSwitch, BoardTechniqueSelect, BoardZaloFeedSwitch, DisconnectButton, SyncButton } from "./pinterest-client";
 
 export const metadata: Metadata = { title: "Kết nối: Pinterest" };
 
@@ -41,8 +41,8 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
   ]);
 
   // Gửi pin mới vào nhóm Zalo (D127): board nào đang theo dõi, đã đủ điều kiện chạy chưa, lần hỏi Pinterest gần nhất.
-  const watchedBoards = account?.boards.filter((b) => b.zaloFeed) ?? [];
-  const feedOn = zalo.enabled && zalo.pinFeed;
+  const watchedBoards = account?.boards.filter((b) => b.zaloFeed && !b.isHidden) ?? [];
+  const feedOn = zalo.enabled && zalo.pinFeed && !!account?.autoSync;
   const feedLabel = !feedOn ? "Đang tắt" : watchedBoards.length === 0 ? "Chưa chọn board" : feedGroups.length === 0 ? "Chưa có nhóm nhận" : "Đang chạy";
   const feedLastCheck = watchedBoards.reduce<Date | null>((latest, b) => (b.feedCheckedAt && (!latest || b.feedCheckedAt > latest) ? b.feedCheckedAt : latest), null);
 
@@ -117,6 +117,14 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
                 {account.lastSyncedAt ? fmtDateTime(account.lastSyncedAt) : "chưa đồng bộ"}
               </CardDescription>
             </CardHeader>
+            <CardContent className="flex flex-col gap-1.5">
+              <AutoSyncSwitch key={String(account.autoSync)} checked={account.autoSync} />
+              <p className="text-xs text-muted-foreground">
+                {account.autoSync
+                  ? "Máy chủ tự lấy board/pin mới từ Pinterest (đồng bộ định kỳ và theo dõi pin mới để gửi Zalo)."
+                  : "Máy chủ không tự gọi Pinterest: không đồng bộ định kỳ, không theo dõi pin mới để gửi Zalo. Bấm \"Đồng bộ ngay\" khi cần lấy pin mới."}
+              </p>
+            </CardContent>
             <CardContent className="flex flex-wrap items-center gap-2">
               <SyncButton />
               <DisconnectButton />
@@ -193,7 +201,12 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
               </ul>
               {!feedOn && (
                 <p className="text-muted-foreground">
-                  {zalo.enabled ? "Công tắc \"Gửi mẫu Pinterest mới vào nhóm\" đang tắt." : "Zalo đang tắt (công tắc tổng ở Cài đặt Zalo > Tổng quan)."} Bật lại thì việc theo dõi bắt
+                  {!account.autoSync
+                    ? "Đồng bộ tự động đang tắt (ở khung tài khoản phía trên)."
+                    : zalo.enabled
+                      ? "Công tắc \"Gửi mẫu Pinterest mới vào nhóm\" đang tắt."
+                      : "Zalo đang tắt (công tắc tổng ở Cài đặt Zalo > Tổng quan)."}{" "}
+                  Bật lại thì việc theo dõi bắt
                   đầu từ lúc bật; pin lưu trong lúc tắt không được gửi.
                 </p>
               )}
@@ -215,8 +228,10 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
             <CardHeader>
               <CardTitle>Board đã đồng bộ ({account.boards.length})</CardTitle>
               <CardDescription>
-                Sale/thiết kế chọn pin trong các board này khi tạo lượt thiết kế ở Bước 2. Board nào bật &quot;Gửi pin mới vào Zalo&quot; thì pin lưu thêm vào đó được bot
-                gửi vào nhóm.
+                Chọn board nào dùng cho việc gì. <b>Hiện trong thư viện</b>: tắt là ẩn board khỏi thư viện Mẫu Pinterest, không tải pin và không dùng cho việc gì.{" "}
+                <b>Dùng khi tạo ảnh</b>: pin của board được chọn làm ảnh phong cách khi thiết kế (Bước 2, thiết kế theo mẫu, trợ lý Zalo).{" "}
+                <b>Dùng cho kịch bản Zalo</b>: AI được lấy pin của board làm ảnh đính kèm khi lên kịch bản chăm sóc nhóm. <b>Gửi pin mới vào Zalo</b>: pin lưu thêm vào
+                board được bot gửi vào nhóm.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -225,21 +240,46 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
               ) : (
                 <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {account.boards.map((b) => (
-                    <li key={b.id} className="flex items-center gap-3 rounded-lg border p-3">
-                      <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted">
+                    <li key={b.id} className={cn("flex items-start gap-3 rounded-lg border p-3", b.isHidden && "border-dashed bg-muted/40")}>
+                      <span className={cn("flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted", b.isHidden && "opacity-50")}>
                         {b.coverImageUrl ? (
                           <img src={b.coverImageUrl} alt={b.name} className="size-full object-cover" loading="lazy" />
                         ) : (
                           <ImageOffIcon className="size-5 text-muted-foreground" />
                         )}
                       </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium">{b.name}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {b._count.pins} pin{b.privacy !== "PUBLIC" && ` · ${b.privacy === "SECRET" ? "Bí mật" : "Hạn chế"}`}
-                        </p>
-                        <BoardTechniqueSelect boardId={b.id} value={b.techniqueHint ?? ""} options={techniqueOptions} />
-                        <BoardZaloFeedSwitch key={`${b.id}:${b.zaloFeed}`} boardId={b.id} boardName={b.name} checked={b.zaloFeed} />
+                      <div className="flex min-w-0 flex-1 flex-col gap-2">
+                        <div>
+                          <p className={cn("truncate font-medium", b.isHidden && "text-muted-foreground")}>{b.name}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {b._count.pins} pin{b.privacy !== "PUBLIC" && ` · ${b.privacy === "SECRET" ? "Bí mật" : "Hạn chế"}`}
+                            {b.isHidden && " · Đang ẩn"}
+                          </p>
+                        </div>
+                        {/* key theo giá trị đã lưu: sau khi máy chủ cập nhật thì công tắc nhận lại đúng trạng thái */}
+                        <div className="flex flex-col gap-1.5">
+                          <BoardFlagSwitch key={`h:${b.isHidden}`} boardId={b.id} boardName={b.name} flag="isHidden" value={b.isHidden} inverted label="Hiện trong thư viện" />
+                          <BoardFlagSwitch
+                            key={`d:${b.useForDesign}`}
+                            boardId={b.id}
+                            boardName={b.name}
+                            flag="useForDesign"
+                            value={b.useForDesign}
+                            label="Dùng khi tạo ảnh"
+                            disabled={b.isHidden}
+                          />
+                          <BoardFlagSwitch
+                            key={`c:${b.useForCare}`}
+                            boardId={b.id}
+                            boardName={b.name}
+                            flag="useForCare"
+                            value={b.useForCare}
+                            label="Dùng cho kịch bản Zalo"
+                            disabled={b.isHidden}
+                          />
+                          <BoardZaloFeedSwitch key={`${b.id}:${b.zaloFeed}`} boardId={b.id} boardName={b.name} checked={b.zaloFeed} disabled={b.isHidden} />
+                        </div>
+                        {!b.isHidden && b.useForDesign && <BoardTechniqueSelect boardId={b.id} value={b.techniqueHint ?? ""} options={techniqueOptions} />}
                       </div>
                     </li>
                   ))}

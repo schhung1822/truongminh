@@ -42,6 +42,8 @@ export const ACTIVITY = {
   ZALO_PAIR_CODE: { label: "Đổi mã ghép nối Zalo", group: "connection", tone: "normal" },
   PINTEREST_CONNECT: { label: "Kết nối Pinterest", group: "connection", tone: "normal" },
   PINTEREST_DISCONNECT: { label: "Ngắt kết nối Pinterest", group: "connection", tone: "warn" },
+  PINTEREST_AUTO_SYNC: { label: "Bật/tắt đồng bộ Pinterest tự động", group: "connection", tone: "normal" },
+  PINTEREST_BOARD_SETTINGS: { label: "Đổi cách dùng board Pinterest", group: "connection", tone: "normal" },
 } as const satisfies Record<string, { label: string; group: ActivityGroup; tone: "normal" | "warn" }>;
 
 export type ActivityAction = keyof typeof ACTIVITY;

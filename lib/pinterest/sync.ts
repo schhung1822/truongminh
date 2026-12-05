@@ -136,8 +136,9 @@ export async function syncPinterestAccount(accountId: string): Promise<SyncResul
           where: { pinterestBoardId: b.id },
           create: { ...fields, pinterestBoardId: b.id, pinCount: b.pin_count ?? 0 },
           update: fields,
-          select: { id: true, pinterestBoardId: true, zaloFeed: true, feedCheckedAt: true },
+          select: { id: true, pinterestBoardId: true, zaloFeed: true, feedCheckedAt: true, isHidden: true },
         });
+        if (board.isHidden) continue; // board quản trị viên đã ẩn: chỉ cập nhật tên/ảnh bìa, không tải pin
 
         const r = await importBoardPins(account, config, board, b, { onlyNew: false });
         pinTotal += r.imported;
@@ -161,8 +162,9 @@ export async function syncPinterestAccount(accountId: string): Promise<SyncResul
  */
 export async function watchBoard(boardId: string): Promise<void> {
   const config = requirePinterestConfig();
-  const board = await db.pinterestBoard.findUnique({ where: { id: boardId }, select: { id: true, pinterestBoardId: true, account: true } });
+  const board = await db.pinterestBoard.findUnique({ where: { id: boardId }, select: { id: true, pinterestBoardId: true, isHidden: true, account: true } });
   if (!board) throw new Error("Không tìm thấy board.");
+  if (board.isHidden) throw new Error("Board đang bị ẩn, hãy hiện board trước.");
   await pinterestLock()(async () => {
     const api = await withAutoRefresh(board.account, config, (token) => getBoard(token, board.pinterestBoardId));
     await importBoardPins(board.account, config, board, api, { onlyNew: true });

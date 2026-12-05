@@ -73,3 +73,49 @@ export async function setBoardZaloFeedAction(boardId: string, on: boolean): Prom
   revalidatePath("/admin/connections", "layout");
   return { ok: on ? `Đã bật. Pin lưu vào "${board.name}" từ bây giờ sẽ được bot gửi vào các nhóm Zalo nhận mẫu.` : `Đã tắt gửi pin mới của "${board.name}".` };
 }
+
+/**
+ * Bật/tắt "Đồng bộ tự động": tắt thì máy chủ không tự gọi Pinterest nữa (cron và vòng theo dõi pin mới gửi Zalo đều bỏ qua),
+ * nút "Đồng bộ ngay" vẫn dùng được. Bật lại thì xóa mốc "lần xem gần nhất" của các board đang gửi Zalo, để lần hỏi kế tiếp
+ * chỉ nhập pin: pin lưu trong lúc tắt không bị dội cả loạt vào nhóm.
+ */
+export async function setPinterestAutoSyncAction(on: boolean): Promise<PinterestActionResult> {
+  const admin = await requireAdmin();
+  const account = await db.pinterestAccount.findFirst({ select: { id: true, username: true } });
+  if (!account) return { error: "Chưa kết nối tài khoản Pinterest nào." };
+  await db.$transaction([
+    db.pinterestAccount.update({ where: { id: account.id }, data: { autoSync: on } }),
+    ...(on ? [db.pinterestBoard.updateMany({ where: { accountId: account.id, zaloFeed: true }, data: { feedCheckedAt: null } })] : []),
+  ]);
+  await logActivity({ actor: admin, action: "PINTEREST_AUTO_SYNC", target: `@${account.username}`, detail: on ? "Bật" : "Tắt" });
+  revalidatePath("/admin/connections", "layout");
+  return { ok: on ? "Đã bật đồng bộ tự động." : "Đã tắt đồng bộ tự động. Muốn lấy pin mới thì bấm \"Đồng bộ ngay\"." };
+}
+
+const BOARD_FLAGS = {
+  isHidden: { on: "Đã ẩn board", off: "Đã hiện lại board" },
+  useForDesign: { on: "Board được dùng khi tạo ảnh", off: "Board không còn dùng khi tạo ảnh" },
+  useForCare: { on: "Board được dùng cho kịch bản Zalo", off: "Board không còn dùng cho kịch bản Zalo" },
+} as const;
+export type BoardFlag = keyof typeof BOARD_FLAGS;
+
+/**
+ * Đổi một cờ của board: ẩn/hiện (isHidden), dùng khi tạo ảnh (useForDesign), dùng cho kịch bản chăm sóc nhóm Zalo (useForCare).
+ * Board bị ẩn thì không tải pin, không hiện ở thư viện, không dùng cho việc gì; lúc ẩn cũng xóa mốc theo dõi để khi hiện lại,
+ * pin lưu trong lúc ẩn không bị gửi vào nhóm Zalo.
+ */
+export async function setBoardFlagAction(boardId: string, flag: BoardFlag, value: boolean): Promise<PinterestActionResult> {
+  const admin = await requireAdmin();
+  if (!Object.hasOwn(BOARD_FLAGS, flag)) return { error: "Thiết lập không hợp lệ." };
+  const board = await db.pinterestBoard.findUnique({ where: { id: boardId }, select: { id: true, name: true } });
+  if (!board) return { error: "Không tìm thấy board." };
+  await db.pinterestBoard.update({
+    where: { id: board.id },
+    data: { [flag]: value, ...(flag === "isHidden" && value ? { feedCheckedAt: null } : {}) },
+  });
+  const text = BOARD_FLAGS[flag][value ? "on" : "off"];
+  await logActivity({ actor: admin, action: "PINTEREST_BOARD_SETTINGS", target: board.name, detail: text });
+  revalidatePath("/admin/connections", "layout");
+  revalidatePath("/pinterest");
+  return { ok: `${text} "${board.name}".${flag === "isHidden" && !value ? ' Bấm "Đồng bộ ngay" để tải pin mới nhất của board.' : ""}` };
+}

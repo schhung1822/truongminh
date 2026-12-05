@@ -1,6 +1,7 @@
 import "server-only";
 import { ChatError, getChatProvider } from "@/lib/ai/chat";
 import { db } from "@/lib/db";
+import { CARE_BOARD } from "@/lib/pinterest/board-use";
 import { getEnv } from "@/lib/env";
 import { todayKey } from "@/lib/jobs/limits";
 import { shared } from "@/lib/jobs/throttle";
@@ -48,7 +49,8 @@ export type MediaScope = { pins?: boolean; groupId?: string | null; generated?: 
 
 /** Mẫu Pinterest để AI chọn: mỗi board vài mẫu mới nhất mà nhóm này chưa nhận, trộn đều giữa các board. */
 async function loadPinOptions(groupId: string | null | undefined) {
-  const boards = await db.pinterestBoard.findMany({ where: { pins: { some: {} } }, orderBy: { name: "asc" }, select: { id: true, name: true } });
+  // chỉ board quản trị viên để "Dùng cho kịch bản Zalo" và không bị ẩn (Hệ thống > Kết nối > Pinterest)
+  const boards = await db.pinterestBoard.findMany({ where: { ...CARE_BOARD, pins: { some: {} } }, orderBy: { name: "asc" }, select: { id: true, name: true } });
   if (boards.length === 0) return [];
   // chưa nằm trong bài nào còn hiệu lực của nhóm, và chưa được gửi vào nhóm qua "Nhận mẫu Pinterest" (D127)
   const unused = groupId ? { carePosts: { none: { groupId, status: { not: "SKIPPED" as const } } }, zaloDeliveries: { none: { groupId, status: "SENT" as const } } } : {};

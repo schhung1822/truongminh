@@ -21,9 +21,11 @@ export async function POST(request: Request) {
   const given = request.headers.get("x-cron-secret");
   if (!given || !sameSecret(given, secret)) return Response.json({ message: "Unauthorized" }, { status: 403 });
 
-  const accounts = await db.pinterestAccount.findMany({ select: { id: true, username: true } });
+  const accounts = await db.pinterestAccount.findMany({ select: { id: true, username: true, autoSync: true } });
   const results = await Promise.all(
     accounts.map(async (account) => {
+      // quản trị viên đã tắt "Đồng bộ tự động" ở Hệ thống > Kết nối > Pinterest
+      if (!account.autoSync) return { username: account.username, skipped: "Đồng bộ tự động đang tắt." };
       try {
         const r = await syncPinterestAccount(account.id);
         return { username: account.username, ...r };

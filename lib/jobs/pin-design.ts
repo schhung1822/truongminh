@@ -1,6 +1,7 @@
 import "server-only";
 import type { SessionUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
+import { DESIGN_BOARD } from "@/lib/pinterest/board-use";
 import { assignStyles, PIN_DESIGN_DEFAULT_MATERIALS, PIN_DESIGN_DEFAULT_VARIANTS, validatePinDesignRequest } from "@/lib/design/assign";
 import { MAX_STYLE_REF_PINS } from "@/lib/image-options";
 import { loadOptions } from "@/lib/materials/options";
@@ -27,6 +28,7 @@ import { getActiveTemplate, type Template } from "./template";
 
 const FAIL = "AI chưa chọn được chất liệu cho logo này. Hãy thử lại.";
 const NO_PIN = "Một mẫu Pinterest đã chọn không còn trong thư viện. Hãy chọn lại mẫu.";
+const PIN_BOARD_OFF = "Có mẫu Pinterest đã chọn thuộc board không dùng để tạo ảnh (quản trị viên đã tắt hoặc ẩn board ở Hệ thống > Kết nối > Pinterest). Hãy chọn mẫu khác.";
 
 type Actor = Pick<SessionUser, "id" | "role">;
 type Request = { pinIds: string[]; materialCount: number; variants: number; productType: string };
@@ -35,12 +37,14 @@ type Request = { pinIds: string[]; materialCount: number; variants: number; prod
 async function precheck(user: Actor, input: Request): Promise<{ requested: number } | { error: string }> {
   const invalid = validatePinDesignRequest({ pinCount: input.pinIds.length, materialCount: input.materialCount, variants: input.variants, productType: input.productType });
   if (invalid) return { error: invalid };
-  const [pins, usable, styles] = await Promise.all([
+  const [pins, designable, usable, styles] = await Promise.all([
     db.pinterestPin.count({ where: { id: { in: input.pinIds } } }),
+    db.pinterestPin.count({ where: { id: { in: input.pinIds }, board: DESIGN_BOARD } }),
     db.material.count({ where: USABLE_MATERIAL }),
     db.designStyle.count({ where: { isActive: true } }),
   ]);
   if (pins !== input.pinIds.length) return { error: NO_PIN };
+  if (designable !== pins) return { error: PIN_BOARD_OFF };
   if (usable === 0) return { error: "Chưa có chất liệu nào đang bật và có ảnh tham chiếu." };
   if (styles === 0) return { error: "Chưa có kiểu thiết kế nào đang bật. Quản trị viên hãy thêm ở Quản trị > Kiểu thiết kế." };
   const requested = Math.min(input.materialCount, usable);

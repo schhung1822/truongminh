@@ -36,6 +36,7 @@ function account(overrides: Partial<PinterestAccount> = {}): PinterestAccount {
     lastSyncedAt: null,
     lastSyncError: null,
     feedError: null,
+    autoSync: true,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,

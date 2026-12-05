@@ -65,7 +65,12 @@ export async function pollWatchedBoards(): Promise<PollResult> {
   if (!config) return out;
   const st = state();
 
-  const owners = await db.pinterestBoard.findMany({ where: { zaloFeed: true }, distinct: ["accountId"], select: { accountId: true } });
+  // tài khoản đã tắt "Đồng bộ tự động" thì không hỏi Pinterest; board bị ẩn thì không theo dõi
+  const owners = await db.pinterestBoard.findMany({
+    where: { zaloFeed: true, isHidden: false, account: { autoSync: true } },
+    distinct: ["accountId"],
+    select: { accountId: true },
+  });
   for (const { accountId } of owners) {
     const account = await db.pinterestAccount.findUnique({ where: { id: accountId } });
     if (!account) continue;
@@ -73,7 +78,7 @@ export async function pollWatchedBoards(): Promise<PollResult> {
       await pinterestLock()(async () => {
         // đọc trong khóa: lượt đồng bộ vừa chạy xong có thể đã nhập pin và đổi dấu của board
         const watched = await db.pinterestBoard.findMany({
-          where: { accountId, zaloFeed: true },
+          where: { accountId, zaloFeed: true, isHidden: false },
           select: { id: true, pinterestBoardId: true, pinsStamp: true, feedCheckedAt: true },
         });
         if (watched.length === 0) return;

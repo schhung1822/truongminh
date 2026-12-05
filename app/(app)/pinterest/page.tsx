@@ -8,6 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { requireUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
+import { VISIBLE_BOARD } from "@/lib/pinterest/board-use";
 import { pageWindow } from "@/lib/pagination";
 import { cn } from "@/lib/utils";
 import { BoardTabs } from "./board-tabs";
@@ -56,7 +57,7 @@ export default async function PinterestLibraryPage({ searchParams }: { searchPar
   const logoIdParam = (params.logoId ?? "").trim().slice(0, 191);
 
   const [boards, styleTagOptions, logoContext] = await Promise.all([
-    db.pinterestBoard.findMany({ orderBy: { name: "asc" }, include: { _count: { select: { pins: true } } } }),
+    db.pinterestBoard.findMany({ where: VISIBLE_BOARD, orderBy: { name: "asc" }, include: { _count: { select: { pins: true } } } }),
     db.materialOption.findMany({ where: { type: "STYLE_TAG", isActive: true }, orderBy: { sortOrder: "asc" }, select: { value: true, label: true } }),
     logoIdParam
       ? db.logo.findUnique({ where: { id: logoIdParam }, select: { id: true, brand: { select: { name: true, customer: { select: { name: true } } } } } })

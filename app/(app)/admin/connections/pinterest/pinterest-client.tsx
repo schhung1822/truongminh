@@ -6,7 +6,16 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
-import { disconnectPinterestAction, setBoardTechniqueHintAction, setBoardZaloFeedAction, syncPinterestAction, type PinterestActionResult } from "./actions";
+import {
+  disconnectPinterestAction,
+  setBoardFlagAction,
+  setBoardTechniqueHintAction,
+  setBoardZaloFeedAction,
+  setPinterestAutoSyncAction,
+  syncPinterestAction,
+  type BoardFlag,
+  type PinterestActionResult,
+} from "./actions";
 
 function toastResult(r: PinterestActionResult) {
   if (r.error) toast.error(r.error);
@@ -46,7 +55,7 @@ export function DisconnectButton() {
  * Công tắc "gửi pin mới vào nhóm Zalo" của một board. Bật mất vài giây vì máy chủ tải đủ pin hiện có của board trước
  * (để chỉ pin lưu sau lúc bật mới bị coi là mới); không tải được thì công tắc tự trả về tắt.
  */
-export function BoardZaloFeedSwitch({ boardId, boardName, checked }: { boardId: string; boardName: string; checked: boolean }) {
+export function BoardZaloFeedSwitch({ boardId, boardName, checked, disabled = false }: { boardId: string; boardName: string; checked: boolean; disabled?: boolean }) {
   const [on, setOn] = useState(checked);
   const [pending, startTransition] = useTransition();
 
@@ -60,9 +69,9 @@ export function BoardZaloFeedSwitch({ boardId, boardName, checked }: { boardId: 
   }
 
   return (
-    <label className="mt-2 flex items-center gap-2 text-xs">
-      <Switch checked={on} onCheckedChange={change} disabled={pending} aria-label={`Gửi pin mới của board ${boardName} vào nhóm Zalo`} />
-      <span className={on ? "font-medium" : "text-muted-foreground"}>{pending && on ? "Đang tải pin hiện có..." : "Gửi pin mới vào Zalo"}</span>
+    <label className="flex items-center gap-2 text-xs">
+      <Switch checked={on} onCheckedChange={change} disabled={pending || disabled} aria-label={`Gửi pin mới của board ${boardName} vào nhóm Zalo`} />
+      <span className={on && !disabled ? "font-medium" : "text-muted-foreground"}>{pending && on ? "Đang tải pin hiện có..." : "Gửi pin mới vào Zalo"}</span>
     </label>
   );
 }
@@ -85,5 +94,66 @@ export function BoardTechniqueSelect({ boardId, value, options }: { boardId: str
         </option>
       ))}
     </NativeSelect>
+  );
+}
+
+/** Công tắc "Đồng bộ tự động" của tài khoản Pinterest: tắt thì máy chủ không tự gọi Pinterest, chỉ đồng bộ khi bấm tay. */
+export function AutoSyncSwitch({ checked }: { checked: boolean }) {
+  const [on, setOn] = useState(checked);
+  const [pending, startTransition] = useTransition();
+  function change(value: boolean) {
+    setOn(value);
+    startTransition(async () => {
+      const r = await setPinterestAutoSyncAction(value);
+      if (r.error) setOn(!value);
+      toastResult(r);
+    });
+  }
+  return (
+    <label className="flex items-center gap-2 text-sm">
+      <Switch checked={on} onCheckedChange={change} disabled={pending} aria-label="Đồng bộ Pinterest tự động" />
+      <span className={on ? "font-medium" : "text-muted-foreground"}>{on ? "Đồng bộ tự động: Bật" : "Đồng bộ tự động: Tắt"}</span>
+    </label>
+  );
+}
+
+/**
+ * Một công tắc cách dùng của board. `inverted`: công tắc hiện điều ngược lại với cờ lưu trong CSDL (công tắc "Hiện trong
+ * thư viện" bật = isHidden false).
+ */
+export function BoardFlagSwitch({
+  boardId,
+  boardName,
+  flag,
+  value,
+  label,
+  inverted = false,
+  disabled = false,
+}: {
+  boardId: string;
+  boardName: string;
+  flag: BoardFlag;
+  value: boolean;
+  label: string;
+  inverted?: boolean;
+  disabled?: boolean;
+}) {
+  const [stored, setStored] = useState(value);
+  const [pending, startTransition] = useTransition();
+  const on = inverted ? !stored : stored;
+  function change(next: boolean) {
+    const nextStored = inverted ? !next : next;
+    setStored(nextStored);
+    startTransition(async () => {
+      const r = await setBoardFlagAction(boardId, flag, nextStored);
+      if (r.error) setStored(!nextStored);
+      toastResult(r);
+    });
+  }
+  return (
+    <label className="flex items-center gap-2 text-xs">
+      <Switch checked={on} onCheckedChange={change} disabled={pending || disabled} aria-label={`${label}: board ${boardName}`} />
+      <span className={on && !disabled ? "font-medium" : "text-muted-foreground"}>{label}</span>
+    </label>
   );
 }
