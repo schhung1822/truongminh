@@ -149,7 +149,7 @@ async function handleIncoming(client: ZaloClient, s: ZaloSettings, ev: ZaloEvent
   const cmdEnabled = cmd && (cmd.name === "pair" ? s.pairing : s.commands && isCommandOn(s, cmd.name));
 
   if (recording && contact.role !== "BLOCKED") {
-    const id = await recordIncoming(contact.id, msg, kind, text);
+    const id = await recordIncoming(contact.id, msg, kind, text, isGroup);
     if (id === null) return; // Zalo gửi lại tin đã xử lý: bỏ qua
   }
 
@@ -194,8 +194,11 @@ function kindLabel(kind: Kind): string {
   return kind === "IMAGE" ? "[Ảnh]" : kind === "FILE" ? "[File]" : kind === "VOICE" ? "[Tin thoại]" : kind === "STICKER" ? "[Sticker]" : "[Tin nhắn]";
 }
 
-/** Lưu tin đến. Trả về id, hoặc null nếu tin này đã được xử lý trước đó. */
-async function recordIncoming(contactId: string, msg: ZaloMessagePayload, kind: Kind, text: string): Promise<string | null> {
+/**
+ * Lưu tin đến. Trả về id, hoặc null nếu tin này đã được xử lý trước đó. Tin trong nhóm ghi kèm người gửi (để đo phản hồi của
+ * khách sau bài chăm sóc mà không tính tin của nhân viên).
+ */
+async function recordIncoming(contactId: string, msg: ZaloMessagePayload, kind: Kind, text: string, isGroup = false): Promise<string | null> {
   let mediaPath: string | null = null;
   if (kind === "IMAGE" && msg.photo_url) mediaPath = await downloadPhoto(contactId, msg.message_id ?? String(Date.now()), msg.photo_url);
   try {
@@ -208,6 +211,8 @@ async function recordIncoming(contactId: string, msg: ZaloMessagePayload, kind: 
         text: text || null,
         mediaPath,
         zaloMessageId: msg.message_id ?? null,
+        senderId: isGroup ? (msg.from?.id?.slice(0, 100) ?? null) : null,
+        senderName: isGroup ? (msg.from?.display_name?.trim().slice(0, 150) || null) : null,
         createdAt: msg.date ? new Date(msg.date) : new Date(),
       },
     });

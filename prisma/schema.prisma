@@ -700,6 +700,10 @@ model ZaloMessage {
   error            String?              @db.Text
   promptTokens     Int?
   completionTokens Int?
+  // Người gửi tin trong NHÓM (id Zalo và tên hiển thị); chat riêng thì người gửi chính là hội thoại nên để trống. Dùng để đo
+  // phản hồi của khách sau mỗi bài chăm sóc mà không tính tin của nhân viên (lib/zalo/care-stats.ts).
+  senderId         String?              @db.VarChar(100)
+  senderName       String?              @db.VarChar(150)
   createdAt        DateTime             @default(now())
 
   contact ZaloContact @relation(fields: [contactId], references: [id], onDelete: Cascade)
@@ -753,6 +757,8 @@ model ZaloPost {
   pinId          String? // mẫu trong kho Pinterest đã đồng bộ: nguồn ảnh mặc định của kịch bản (D139)
   status         ZaloPostStatus @default(PLANNED)
   reason         String?        @db.VarChar(300) // vì sao AI chọn nội dung này (trời rét, dịp lễ...)
+  // loại bài (lib/zalo/care-topics.ts: MEO, MAU_MOI, DIP_LE, UU_DAI, TUONG_TAC, CHAM_SOC) để so hiệu quả theo loại; trống = bài cũ/chưa rõ
+  topic          String?        @db.VarChar(20)
   error          String?        @db.Text
   sentAt         DateTime?
   aiGenerated    Boolean        @default(true)

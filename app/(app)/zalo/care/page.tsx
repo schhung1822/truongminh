@@ -5,11 +5,15 @@ import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import { addDays } from "@/lib/stats/range";
 import { todayKey } from "@/lib/jobs/limits";
+import { loadCareStats } from "@/lib/zalo/care-stats-load";
 import { getZaloSettings } from "@/lib/zalo/settings";
 import { zonedStartOfDay } from "@/lib/time";
 import { CareBoard, type AssetVM, type GroupVM, type PostVM } from "./care-board";
 
 export const metadata: Metadata = { title: "Kịch bản chăm sóc" };
+
+/** Số ngày tính hiệu quả ở tab Hiệu quả và ở danh sách nhóm. */
+const STATS_DAYS = 30;
 
 const fileUrl = (p: string | null | undefined) => (p ? `/api/files/${p.split("/").map(encodeURIComponent).join("/")}` : null);
 
@@ -26,7 +30,7 @@ function mediaOf(p: {
   return null;
 }
 
-export default async function CarePage() {
+export default async function CarePage({ searchParams }: { searchParams: Promise<{ nhom?: string }> }) {
   const user = await requireUser();
   const s = await getZaloSettings();
 
@@ -38,7 +42,7 @@ export default async function CarePage() {
           Kịch bản chăm sóc đang tắt.{" "}
           {user.role === "ADMIN" ? (
             <>
-              Bật ở <Link href="/admin/zalo" className="underline">Quản trị &gt; Zalo</Link>.
+              Bật ở <Link href="/admin/zalo/care" className="underline">Cài đặt Zalo &gt; Chăm sóc nhóm</Link>.
             </>
           ) : (
             "Báo quản trị viên nếu cần dùng."
@@ -48,8 +52,10 @@ export default async function CarePage() {
     );
   }
 
+  const { nhom } = await searchParams;
   const tz = getEnv().APP_TIMEZONE;
-  const since = zonedStartOfDay(addDays(todayKey(), -2), tz)!;
+  const today = todayKey();
+  const since = zonedStartOfDay(addDays(today, -2), tz)!;
   const dateFmt = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" });
   const timeFmt = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false });
   const sentFmt = new Intl.DateTimeFormat("vi-VN", { timeZone: tz, dateStyle: "short", timeStyle: "short" });
@@ -72,28 +78,41 @@ export default async function CarePage() {
     }),
     db.zaloAsset.findMany({ orderBy: { createdAt: "desc" }, take: 60 }),
   ]);
+  // số liệu phản hồi không lấy được (ví dụ máy chủ chưa chạy migration) thì trang vẫn mở, chỉ tab Hiệu quả trống
+  const stats = await loadCareStats({ groupIds: groups.map((g) => g.id), days: STATS_DAYS }).catch(() => null);
 
-  const groupVMs: GroupVM[] = groups.map((g) => ({
-    id: g.id,
-    name: g.name,
-    insight: g.insight ?? "",
-    careEnabled: g.careEnabled,
-    postsPerDay: g.postsPerDay,
-    posts: g.posts.map((p) => ({
-      id: p.id,
-      date: dateFmt.format(p.scheduledAt),
-      time: timeFmt.format(p.scheduledAt),
-      kind: p.kind,
-      text: p.text,
-      status: p.status,
-      reason: p.reason,
-      error: p.error,
-      aiGenerated: p.aiGenerated,
-      edited: !!p.editedAt,
-      sentAt: p.sentAt ? sentFmt.format(p.sentAt) : null,
-      media: mediaOf(p),
-    })),
-  }));
+  const groupVMs: GroupVM[] = groups.map((g) => {
+    const st = stats?.get(g.id);
+    return {
+      id: g.id,
+      name: g.name,
+      insight: g.insight ?? "",
+      careEnabled: g.careEnabled,
+      postsPerDay: g.postsPerDay,
+      posts: g.posts.map((p) => ({
+        id: p.id,
+        date: dateFmt.format(p.scheduledAt),
+        time: timeFmt.format(p.scheduledAt),
+        kind: p.kind,
+        text: p.text,
+        status: p.status,
+        reason: p.reason,
+        error: p.error,
+        topic: p.topic,
+        aiGenerated: p.aiGenerated,
+        edited: !!p.editedAt,
+        sentAt: p.sentAt ? sentFmt.format(p.sentAt) : null,
+        media: mediaOf(p),
+        result: st?.results.get(p.id) ?? null,
+      })),
+      stats: st
+        ? {
+            ...st.summary,
+            best: st.best.slice(0, 5).map((b) => ({ id: b.id, text: b.text, replies: b.replies, sentAt: sentFmt.format(b.sentAt), topic: b.topic })),
+          }
+        : null,
+    };
+  });
 
   const assetVMs: AssetVM[] = assets.map((a) => ({
     id: a.id,
@@ -105,15 +124,27 @@ export default async function CarePage() {
   }));
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div>
         <h1 className="text-2xl font-semibold">Kịch bản chăm sóc nhóm Zalo</h1>
-        <p className="text-muted-foreground">
-          AI lên kịch bản 2-3 lượt đăng mỗi ngày cho từng nhóm theo insight nhóm, thời tiết và dịp lễ; ảnh cho bài lấy từ kho Mẫu Pinterest đã đồng bộ. Bạn chỉnh nội dung rồi bấm đăng
-          {s.careAutoRun ? ", hoặc để máy chủ tự đăng đúng giờ." : ". Chưa bật tự đăng đúng giờ, hãy bấm \"Đăng các bài đến giờ\" hoặc \"Đăng ngay\"."}
+        <p className="text-sm text-muted-foreground">
+          AI lên lịch đăng bài cho từng nhóm theo mô tả nhóm, thời tiết, dịp lễ và những bài nhóm hay phản hồi. Bạn xem, sửa rồi đăng
+          {s.careAutoRun ? ", hoặc để máy chủ tự đăng đúng giờ." : " (chưa bật tự đăng đúng giờ)."}{" "}
+          <Link href="/zalo/guide#cham-soc" className="underline underline-offset-4">
+            Xem hướng dẫn
+          </Link>
         </p>
       </div>
-      <CareBoard groups={groupVMs} assets={assetVMs} autoRun={s.careAutoRun} timeZone={tz} />
+      <CareBoard
+        groups={groupVMs}
+        assets={assetVMs}
+        autoRun={s.careAutoRun}
+        timeZone={tz}
+        today={today}
+        recording={s.inbox || s.agent}
+        statsDays={STATS_DAYS}
+        initialGroupId={groupVMs.some((g) => g.id === nhom) ? nhom! : null}
+      />
     </div>
   );
 }

@@ -127,14 +127,16 @@ export async function updatePostAction(postId: string, input: z.input<typeof edi
 }
 
 /** Thêm một bài viết tay vào nhóm (giờ mặc định: 1 tiếng nữa). */
-export async function addPostAction(groupId: string): Promise<Result> {
+/** Thêm một bài trống (1 giờ nữa) cho nhóm; trả `id` để trang mở ngay hộp sửa bài đó. */
+export async function addPostAction(groupId: string): Promise<Result & { id?: string }> {
   try {
     const { user } = await requireCare();
-    await db.zaloPost.create({
+    const row = await db.zaloPost.create({
       data: { groupId, scheduledAt: new Date(Date.now() + 3600_000), kind: "TEXT", text: "Nội dung bài đăng...", aiGenerated: false, editedAt: new Date(), editedByUserId: user.id },
+      select: { id: true },
     });
     revalidate();
-    return { ok: "Đã thêm bài mới, hãy sửa nội dung và giờ." };
+    return { ok: "Đã thêm bài mới, hãy sửa nội dung và giờ.", id: row.id };
   } catch (e) {
     return fail(e);
   }

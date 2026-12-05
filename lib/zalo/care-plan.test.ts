@@ -73,6 +73,11 @@ describe("parsePlan", () => {
     expect(r).toHaveLength(2);
   });
 
+  it("đọc loại bài (topic), loại lạ hoặc thiếu thì null", () => {
+    const r = parsePlan(JSON.stringify({ posts: [post({ time: "08:00", topic: "tuong_tac" }), post({ time: "12:00", topic: "lung tung" }), post({ date: "2026-11-20" })] }), base);
+    expect(r.map((p) => p.topic)).toEqual(["TUONG_TAC", null, null]);
+  });
+
   it("bỏ bài đã qua giờ", () => {
     const r = parsePlan(JSON.stringify({ posts: [post({ date: "2026-11-19", time: "08:00" })] }), { ...base, now: new Date("2026-11-19T01:00:00Z") });
     expect(r).toHaveLength(0);

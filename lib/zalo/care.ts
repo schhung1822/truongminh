@@ -1,6 +1,8 @@
 import "server-only";
 import { ChatError, getChatProvider } from "@/lib/ai/chat";
 import { db } from "@/lib/db";
+import { performanceNotes } from "./care-stats";
+import { loadCareStats } from "./care-stats-load";
 import { CARE_BOARD } from "@/lib/pinterest/board-use";
 import { getEnv } from "@/lib/env";
 import { todayKey } from "@/lib/jobs/limits";
@@ -153,13 +155,17 @@ export async function generateCarePlan(groupId: string, opts?: { includeToday?: 
   const days = Array.from({ length: horizon }, (_, i) => addDays(start, i));
   const postsPerDay = Math.min(3, Math.max(2, group.postsPerDay));
 
-  const [knowledge, media, recent, weather, materials, groupChat] = await Promise.all([
+  const [knowledge, media, recent, weather, materials, groupChat, stats] = await Promise.all([
     getKnowledgeForAI({ role: "CARE_PLANNER", question: group.insight ?? "" }),
     loadMediaOptions(opts?.useGenerated ? { generated: true } : { pins: true, groupId }),
     db.zaloPost.findMany({ where: { groupId, status: { in: ["SENT", "PLANNED"] } }, orderBy: { createdAt: "desc" }, take: 12, select: { text: true } }),
     s.careWeather ? fetchWeather(s.careLatitude, s.careLongitude, tz) : Promise.resolve([]),
     getMaterialsText("CARE_PLANNER", group.insight ?? ""),
     db.zaloContact.findUnique({ where: { chatId: group.chatId }, select: { id: true } }),
+    // hiệu quả bài đã đăng 60 ngày gần đây, để AI viết theo kiểu bài nhóm này hay phản hồi; lỗi thì bỏ qua, vẫn lên kịch bản
+    loadCareStats({ groupIds: [groupId], days: 60 })
+      .then((m) => m.get(groupId) ?? null)
+      .catch(() => null),
   ]);
   const groupMessages = groupChat
     ? await db.zaloMessage.findMany({ where: { contactId: groupChat.id, direction: "IN", kind: "TEXT" }, orderBy: { createdAt: "desc" }, take: 15, select: { text: true } })
@@ -182,6 +188,7 @@ export async function generateCarePlan(groupId: string, opts?: { includeToday?: 
     media: choices,
     knowledge: knowledge.text,
     brief: opts?.brief ?? null,
+    performance: stats ? performanceNotes(stats.summary, stats.best) : "",
   });
   void recordKnowledgeUse({ role: "CARE_PLANNER", question: `Kịch bản chăm sóc nhóm ${group.name}`, usedIds: knowledge.usedIds, droppedIds: knowledge.droppedIds, unknown: false });
 
@@ -228,7 +235,7 @@ export async function generateCarePlan(groupId: string, opts?: { includeToday?: 
     db.zaloPost.createMany({
       data: planned.map((p) => {
         const m = p.mediaCode ? byCode.get(p.mediaCode) : undefined;
-        return { groupId, scheduledAt: p.scheduledAt, kind: p.kind, text: p.text, assetId: m?.assetId ?? null, imageId: m?.imageId ?? null, pinId: m?.pinId ?? null, reason: p.reason };
+        return { groupId, scheduledAt: p.scheduledAt, kind: p.kind, text: p.text, assetId: m?.assetId ?? null, imageId: m?.imageId ?? null, pinId: m?.pinId ?? null, reason: p.reason, topic: p.topic };
       }),
     }),
   ]);

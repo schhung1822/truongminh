@@ -1,3 +1,4 @@
+import { CARE_TOPIC_KEYS, CARE_TOPICS, normalizeTopic, type CareTopic } from "./care-topics";
 import { z } from "zod";
 import { addDays } from "@/lib/stats/range";
 import { zonedStartOfDay } from "@/lib/time";
@@ -172,6 +173,8 @@ export type PlanPromptInput = {
   knowledge: string;
   /** yêu cầu riêng của nhân viên cho đợt này (chủ đề, giọng văn, điều cần nhấn), ví dụ khi ra lệnh qua Zalo; trống = không có */
   brief?: string | null;
+  /** khối "hiệu quả bài đã đăng" của nhóm (performanceNotes ở care-stats.ts); trống = chưa đủ dữ liệu */
+  performance?: string;
 };
 
 export const PLAN_MARKER = "[[KICH_BAN_CHAM_SOC]]";
@@ -186,8 +189,9 @@ export function buildPlanPrompt(i: PlanPromptInput): { system: string; user: str
     "- Nội dung gắn với hoàn cảnh thực tế: thời tiết, dịp lễ sắp tới, mùa vụ, nhu cầu của nhóm. Viết tự nhiên như người thật, thân thiện, tối đa khoảng 600 ký tự, có thể dùng vài emoji, KHÔNG dùng Markdown.",
     "- Không bịa giá, khuyến mãi, cam kết hay số liệu. Chỉ nói những gì có trong thông tin xưởng và danh sách chất liệu. Cuối bài có thể mời khách nhắn xưởng để được tư vấn.",
     "- Không lặp lại nội dung đã đăng gần đây. Mỗi bài một ý chính, đa dạng chủ đề (mẹo, mẫu mới, nhắc dịp lễ, chăm sóc khách...).",
+    `- Gắn mỗi bài đúng MỘT loại vào "topic": ${CARE_TOPIC_KEYS.map((k) => `${k} (${CARE_TOPICS[k]})`).join(", ")}. Bài hỏi ý kiến khách (TUONG_TAC) nên kết bằng một câu hỏi dễ trả lời để khách nhắn lại.`,
     "- Chỉ trả về MỘT khối JSON đúng định dạng dưới đây, không giải thích thêm:",
-    '{"posts":[{"date":"YYYY-MM-DD","time":"HH:MM","kind":"TEXT|IMAGE|VIDEO","text":"nội dung bài","media":"mã tư liệu hoặc null","reason":"một câu ngắn vì sao chọn bài này vào giờ này"}]}',
+    '{"posts":[{"date":"YYYY-MM-DD","time":"HH:MM","kind":"TEXT|IMAGE|VIDEO","topic":"MEO|MAU_MOI|DIP_LE|UU_DAI|TUONG_TAC|CHAM_SOC","text":"nội dung bài","media":"mã tư liệu hoặc null","reason":"một câu ngắn vì sao chọn bài này vào giờ này"}]}',
   ];
   if (i.media.some((m) => m.source === "PIN")) {
     // chèn trước dòng "Chỉ trả về MỘT khối JSON" để lời dặn về định dạng vẫn nằm cuối
@@ -225,6 +229,7 @@ export function buildPlanPrompt(i: PlanPromptInput): { system: string; user: str
   );
   if (i.brief?.trim()) user.push(`YÊU CẦU RIÊNG CỦA NHÂN VIÊN CHO ĐỢT NÀY (làm theo, nhưng vẫn giữ mọi nguyên tắc ở trên, không bịa giá hay khuyến mãi):\n${i.brief.trim().slice(0, 1000)}`);
   if (i.recentPosts.length) user.push("Đã đăng gần đây (đừng lặp):\n" + i.recentPosts.map((p) => `- ${p.replace(/\s+/g, " ").slice(0, 140)}`).join("\n"));
+  if (i.performance?.trim()) user.push(i.performance.trim());
   if (i.recentGroupMessages.length) user.push("Tin nhắn gần đây trong nhóm (để hiểu mối quan tâm):\n" + i.recentGroupMessages.map((p) => `- ${p.replace(/\s+/g, " ").slice(0, 140)}`).join("\n"));
 
   return { system: sys.join("\n"), user: user.join("\n\n") };
@@ -307,6 +312,7 @@ const itemSchema = z.object({
   text: z.string().trim().min(1).max(2000),
   media: z.string().nullable().optional(),
   reason: z.string().optional(),
+  topic: z.unknown().optional(),
 });
 
 export type PlannedPost = {
@@ -315,6 +321,8 @@ export type PlannedPost = {
   text: string;
   mediaCode: string | null;
   reason: string | null;
+  /** loại bài (care-topics.ts); AI ghi sai hoặc bỏ trống thì null */
+  topic: CareTopic | null;
 };
 
 /**
@@ -335,7 +343,7 @@ export function extractJson(raw: string): unknown {
   } catch (first) {
     // tên khóa không nháy: thêm nháy cho các khóa đã biết của kịch bản rồi đọc lại (không đụng tới chữ trong nội dung bài)
     try {
-      return JSON.parse(json.replace(/([{,]\s*)(posts|date|time|kind|text|media|reason)(\s*:)/g, '$1"$2"$3'));
+      return JSON.parse(json.replace(/([{,]\s*)(posts|date|time|kind|topic|text|media|reason)(\s*:)/g, '$1"$2"$3'));
     } catch {
       throw first;
     }
@@ -379,7 +387,7 @@ export function parsePlan(
     if (kind === "TEXT") mediaCode = null;
 
     perDay.set(p.data.date, (perDay.get(p.data.date) ?? 0) + 1);
-    out.push({ scheduledAt: at, kind, text: p.data.text, mediaCode, reason: p.data.reason?.trim().slice(0, 300) || null });
+    out.push({ scheduledAt: at, kind, text: p.data.text, mediaCode, reason: p.data.reason?.trim().slice(0, 300) || null, topic: normalizeTopic(p.data.topic) });
   }
   return out.sort((a, b) => a.scheduledAt.getTime() - b.scheduledAt.getTime());
 }
