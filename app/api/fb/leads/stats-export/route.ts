@@ -1,4 +1,5 @@
 import { apiUser, isResponse, jsonError } from "@/lib/api";
+import { FB_LEAD_ENABLED } from "@/lib/fb/feature";
 import { getEnv } from "@/lib/env";
 import { canManageFb } from "@/lib/fb/access";
 import { LEAD_STATUS_ORDER, loadLeadStats, loadSupplierFunnel, SUPPLIER_FUNNEL_STEPS } from "@/lib/fb/lead-stats";
@@ -10,6 +11,7 @@ import { parseRange } from "@/lib/stats/range";
 
 /** Xuất CSV số liệu Lead Facebook (theo ngày + phễu chuyển đổi + theo sale) của trang /fb/leads/stats. */
 export async function GET(req: Request) {
+  if (!FB_LEAD_ENABLED) return jsonError(404, "Chức năng Lead Facebook đang tạm đóng.");
   const user = await apiUser();
   if (isResponse(user)) return user;
   if (!canManageFb(user.role)) return jsonError(403, "Chỉ quản trị viên và marketing xem được báo cáo này.");

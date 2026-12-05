@@ -7,6 +7,7 @@ import { requireAdmin, requireUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { getEnv, getPinterestConfig } from "@/lib/env";
 import { fmtAgo } from "@/lib/fb/format";
+import { FB_LEAD_ENABLED } from "@/lib/fb/feature";
 import { USD_PER_CREDIT } from "@/lib/pricing";
 import { getKieCredits } from "@/lib/providers";
 import { getZaloSettings } from "@/lib/zalo/settings";
@@ -124,7 +125,7 @@ export default async function ConnectionsOverviewPage() {
 
   return (
     <ul className="grid gap-4 md:grid-cols-2">
-      {[extension, pin, kie, zaloCard].map((c) => (
+      {(FB_LEAD_ENABLED ? [extension, pin, kie, zaloCard] : [pin, kie, zaloCard]).map((c) => (
         <li key={c.href}>
           <Card className="h-full">
             <CardHeader>

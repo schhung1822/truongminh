@@ -129,3 +129,4 @@ Các dòng trả lời cùng một bài được gom lại, mở tab một lần
 1. Tên và link fanpage dùng để trả lời?
 2. Vật liệu chào cho nhà sản xuất là loại nào trong thư viện (decal, PET, chuyển nhiệt, UV...)? Có cần thư viện riêng cho luồng này không?
 3. Lead nhà sản xuất do sale hiện tại xử lý hay một người riêng?
+

@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { CircleUserIcon, KeyRoundIcon, LoaderCircleIcon, LogOutIcon, MenuIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { FB_LEAD_ENABLED } from "@/lib/fb/feature";
 import type { Role } from "@/generated/prisma/enums";
 import { roleLabel } from "@/lib/roles";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +32,7 @@ const BADGE_REFRESH_MS = 30_000;
 function useNavBadges(): Record<string, number> {
   const [badges, setBadges] = useState<Record<string, number>>({});
   useEffect(() => {
+    if (!FB_LEAD_ENABLED) return; // Lead Facebook đang tạm đóng: không có mục nào cần đếm
     let alive = true;
     const load = async () => {
       try {

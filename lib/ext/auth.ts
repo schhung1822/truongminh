@@ -1,6 +1,7 @@
 import "server-only";
 import type { FbAccountStatus, Role } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
+import { FB_LEAD_ENABLED } from "@/lib/fb/feature";
 import { createRateLimiter } from "./rate-limit";
 import { hashExtToken, parseBearer } from "./token";
 
@@ -14,7 +15,7 @@ export type ExtContext = {
   account: { id: string; displayName: string; profileUrl: string; status: FbAccountStatus };
 };
 
-export type ExtErrorCode = "NO_TOKEN" | "INVALID_TOKEN" | "TOKEN_REVOKED" | "USER_DISABLED" | "RATE_LIMITED" | "ACCOUNT_INACTIVE" | "NOT_FOUND" | "BAD_REQUEST" | "TOO_LARGE";
+export type ExtErrorCode = "NO_TOKEN" | "INVALID_TOKEN" | "TOKEN_REVOKED" | "USER_DISABLED" | "RATE_LIMITED" | "ACCOUNT_INACTIVE" | "NOT_FOUND" | "BAD_REQUEST" | "TOO_LARGE" | "FEATURE_OFF";
 
 /** Mỗi mã tối đa 120 lần gọi / phút (extension chỉ hỏi vài chục lần mỗi giờ, quét tuần tự có chờ). */
 const perToken = createRateLimiter({ limit: 120, windowMs: 60_000 });
@@ -33,6 +34,9 @@ function clientIp(request: Request): string {
 }
 
 export async function authenticateExt(request: Request): Promise<{ ok: true; ctx: ExtContext } | { ok: false; response: Response }> {
+  // Lead Facebook đang tạm đóng (lib/fb/feature.ts): extension không được quét hay gửi gì về. 503 không phải lỗi mã kết nối,
+  // nên extension giữ nguyên mã đã dán, chỉ báo lỗi và chờ.
+  if (!FB_LEAD_ENABLED) return { ok: false, response: extError(503, "FEATURE_OFF", "Chức năng Lead Facebook đang tạm đóng trên webapp.") };
   const ip = clientIp(request);
   const raw = parseBearer(request.headers.get("authorization"));
   if (!raw) {

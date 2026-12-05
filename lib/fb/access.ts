@@ -1,6 +1,7 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { requireUser, type SessionUser } from "@/lib/auth/dal";
+import { FB_LEAD_ENABLED } from "./feature";
 
 /**
  * Phân quyền module Lead Facebook (docs/thiet-ke-module-lead-facebook.md mục 10):
@@ -15,6 +16,7 @@ export function canManageFb(role: SessionUser["role"]): boolean {
 /** Dùng trong trang và Server Action của phần quản lý (bài đăng, nhóm, kết nối): sale bị đưa về trang Lead. */
 export async function requireFbManager(): Promise<SessionUser> {
   const user = await requireUser();
+  if (!FB_LEAD_ENABLED) redirect("/"); // module đang tạm đóng (lib/fb/feature.ts)
   if (!canManageFb(user.role)) redirect("/fb/leads");
   return user;
 }

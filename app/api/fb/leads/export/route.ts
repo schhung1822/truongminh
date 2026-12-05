@@ -1,4 +1,5 @@
-import { apiUser, isResponse } from "@/lib/api";
+import { apiUser, isResponse, jsonError } from "@/lib/api";
+import { FB_LEAD_ENABLED } from "@/lib/fb/feature";
 import { db } from "@/lib/db";
 import { fmtDateTime } from "@/lib/fb/format";
 import { parseLeadFilters } from "@/lib/fb/lead-filters";
@@ -10,6 +11,7 @@ const EXPORT_LIMIT = 20000;
 
 /** Xuất CSV (mở được bằng Excel) danh sách lead đúng theo bộ lọc đang xem ở trang /fb/leads. */
 export async function GET(req: Request) {
+  if (!FB_LEAD_ENABLED) return jsonError(404, "Chức năng Lead Facebook đang tạm đóng.");
   const user = await apiUser();
   if (isResponse(user)) return user;
 

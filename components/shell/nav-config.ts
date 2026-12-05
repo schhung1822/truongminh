@@ -1,4 +1,5 @@
 import type { Role } from "@/generated/prisma/enums";
+import { FB_LEAD_ENABLED } from "@/lib/fb/feature";
 import {
   BarChart3Icon,
   BookOpenIcon,
@@ -137,8 +138,12 @@ export const ZALO_INBOX_HREF = "/zalo";
  * ẩn với mọi vai trò kể cả quản trị viên.
  */
 export function visibleNav(role: Role, hidden: readonly string[] = []): NavGroup[] {
-  const canSee = (i: NavItem) => !hidden.includes(i.href) && (i.roles ? role === "ADMIN" || i.roles.includes(role) : role === "ADMIN" || !i.adminOnly);
-  return navGroups.map((g) => ({ ...g, items: g.items.filter(canSee) })).filter((g) => g.items.length > 0);
+  // Marketing vào Kết nối chỉ để quản lý extension Facebook: Lead Facebook tạm đóng thì mục đó cũng ẩn với họ.
+  const mktNoConnections = !FB_LEAD_ENABLED && role === "MKT";
+  const canSee = (i: NavItem) => !hidden.includes(i.href) && !(mktNoConnections && i.href === "/admin/connections") && (i.roles ? role === "ADMIN" || i.roles.includes(role) : role === "ADMIN" || !i.adminOnly);
+  // Lead Facebook đang tạm đóng (lib/fb/feature.ts): bỏ cả nhóm khỏi menu.
+  const groups = FB_LEAD_ENABLED ? navGroups : navGroups.filter((g) => g.id !== "fb");
+  return groups.map((g) => ({ ...g, items: g.items.filter(canSee) })).filter((g) => g.items.length > 0);
 }
 
 /** Mục menu đang được chọn theo đường dẫn: khớp dài nhất thắng (để /admin/zalo không bị /zalo nuốt). */

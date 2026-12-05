@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { FB_LEAD_ENABLED } from "@/lib/fb/feature";
 import { PlatformIcon, type Platform } from "./platform-icon";
 
 const TABS: { href: string; label: string; adminOnly: boolean; platform?: Platform }[] = [
@@ -19,7 +20,8 @@ const TABS: { href: string; label: string; adminOnly: boolean; platform?: Platfo
  */
 export function ConnectionsTabs({ isAdmin }: { isAdmin: boolean }) {
   const pathname = usePathname();
-  const tabs = TABS.filter((t) => isAdmin || !t.adminOnly);
+  // Lead Facebook đang tạm đóng (lib/fb/feature.ts) thì ẩn mục Extension Facebook
+  const tabs = TABS.filter((t) => (isAdmin || !t.adminOnly) && (FB_LEAD_ENABLED || t.platform !== "facebook"));
   if (tabs.length < 2) return null;
   return (
     <nav aria-label="Các kết nối của hệ thống" className="flex flex-wrap items-center gap-1.5 border-b pb-3">
