@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
 import { ExternalLinkIcon, ImageOffIcon, PinIcon, SearchIcon, SparklesIcon } from "lucide-react";
-import { CopyImageIconButton, CopyImagesButton } from "@/components/copy-images";
+import { CopyImageIconButton } from "@/components/copy-images";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -106,12 +106,6 @@ export default async function PinterestLibraryPage({ searchParams }: { searchPar
     ? new Set((await db.logoFavoritePin.findMany({ where: { logoId, pinId: { in: pins.map((p) => p.id) } }, select: { pinId: true } })).map((f) => f.pinId))
     : new Set<string>();
 
-  const copyImages = pins.map((pin, index) => ({
-    id: pin.id,
-    label: pin.title || `Mẫu ${index + 1}`,
-    url: `/api/pinterest/pins/${pin.id}/image`,
-  }));
-
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -187,7 +181,6 @@ export default async function PinterestLibraryPage({ searchParams }: { searchPar
             <h2 className="font-semibold">{selected?.name}</h2>
             <Badge variant="secondary">{total} pin</Badge>
             {selected?.privacy !== "PUBLIC" && <Badge variant="outline">{selected?.privacy === "SECRET" ? "Bí mật" : "Hạn chế"}</Badge>}
-            <CopyImagesButton images={copyImages} label="Copy các ảnh trang này" className="ml-auto" />
           </div>
 
           {pins.length === 0 ? (

@@ -150,16 +150,16 @@ export async function setLabelPositionAction(input: {
   labelPos?: string;
   labelStyle?: string;
 }): Promise<{ error?: string; count?: number }> {
-  const user = await requireUser();
+  await requireUser();
   if (input.labelPos !== undefined && !isLabelPos(input.labelPos)) return { error: "Vị trí nhãn không hợp lệ." };
   if (input.labelStyle !== undefined && !isLabelStyle(input.labelStyle)) return { error: "Kiểu nhãn không hợp lệ." };
   if (!input.labelPos && !input.labelStyle) return { error: "Chưa chọn kiểu hoặc vị trí nhãn." };
+  // Ai đăng nhập cũng chỉnh được nhãn, không cần là người tạo phiên: chỉ vẽ lại chữ trên ảnh, không gọi AI nên không tốn token.
   const session = await db.consultSession.findUnique({
     where: { id: input.sessionId },
-    select: { createdById: true, images: { where: { retries: { none: {} } }, select: { id: true } } },
+    select: { images: { where: { retries: { none: {} } }, select: { id: true } } },
   });
   if (!session) return { error: "Không tìm thấy phiên." };
-  if (!canEditOwned(user, session.createdById)) return { error: "Bạn chỉ chỉnh được nhãn của phiên do mình tạo." };
   if (input.imageId && !session.images.some((i) => i.id === input.imageId)) return { error: "Ảnh không thuộc phiên này." };
   const count = await refinishSession(input.sessionId, {
     imageId: input.imageId,

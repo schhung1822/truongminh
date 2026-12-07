@@ -94,7 +94,7 @@ export function Permissions({ n, audience }: { n: number; audience: Audience }) 
             <Bullets>
               <li>Tạo ảnh mẫu, lập báo giá, trả lời hộp thư, đăng bài chăm sóc.</li>
               <li>
-                <B>Chỉ sửa và thêm</B> cho khách mình tạo hoặc mình phụ trách; chỉ sửa phiên và ảnh do mình tạo.
+                <B>Thêm thương hiệu, logo và tạo ảnh/thiết kế</B> được trong thư mục của mọi khách, kể cả khách do người khác tạo; <B>tạo lại ảnh</B> chỉ với ảnh do mình tạo. Đổi nhãn ảnh thì ai cũng làm được.
               </li>
               <li>Mỗi ngày có một hạn mức lượt tạo ảnh.</li>
             </Bullets>
@@ -128,7 +128,7 @@ export function Permissions({ n, audience }: { n: number; audience: Audience }) 
               <span className="text-neutral-500">Xem được dữ liệu của mọi người.</span>
             </>,
             <>
-              Tạo ảnh mẫu, báo giá, trả lời hộp thư, đăng bài chăm sóc. <B>Chỉ sửa và thêm</B> cho khách mình tạo hoặc mình phụ trách; chỉ sửa phiên và ảnh do mình tạo. Có hạn mức lượt tạo ảnh mỗi ngày.
+              Tạo ảnh mẫu, báo giá, trả lời hộp thư, đăng bài chăm sóc. Thêm thương hiệu, logo, tạo ảnh và thiết kế được trong thư mục của mọi khách; chỉ tạo lại được ảnh do mình tạo, còn đổi nhãn ảnh thì ai cũng làm được. Có hạn mức lượt tạo ảnh mỗi ngày.
             </>,
           ],
           [
@@ -599,7 +599,7 @@ export function WebTasks({ n }: { n: number }) {
         </li>
       </Steps>
       <Figure name="taoanhchatlieu" caption="Khách hàng: chọn logo, rồi chọn một trong bốn cách tạo ảnh. Các phiên đã làm với logo đó nằm bên dưới." need="Trang Khách hàng: đã chọn logo, thấy bốn nút chọn cách tạo ảnh" />
-      <Figure name="thanhpham" caption="Trang kết quả: bấm số dưới ảnh để chọn chất liệu khách ưng rồi bấm Bước 2: Thiết kế. Góc trên bên phải có nút ZIP, PDF và Copy; dưới mỗi ảnh có nút tải về và copy riêng ảnh đó." need="Trang kết quả một phiên: ảnh catalog có số, nút Copy" />
+      <Figure name="thanhpham" caption="Trang kết quả: bấm số dưới ảnh để chọn chất liệu khách ưng rồi bấm Bước 2: Thiết kế. Góc trên bên phải có nút ZIP và PDF; dưới mỗi ảnh có nút tải về và copy riêng ảnh đó." need="Trang kết quả một phiên: ảnh catalog có số, nút tải và copy từng ảnh" />
 
       <SubHead>Báo giá sản xuất</SubHead>
       <Steps>

@@ -24,7 +24,7 @@ import { estimateProgress, formatElapsed, overallProgress } from "@/lib/jobs/pro
 import { isFinished, type ImageView } from "@/lib/jobs/view";
 import { cn } from "@/lib/utils";
 import { CellSelectImage, type SelectableCell } from "@/components/cell-select-image";
-import { CopyImageIconButton, CopyImagesButton, copySourceUrl } from "@/components/copy-images";
+import { CopyImageIconButton, copySourceUrl } from "@/components/copy-images";
 import { MAX_DESIGN_MATERIALS } from "@/lib/design/assign";
 import type { LabelPos, LabelStyle } from "@/lib/imaging/label-pos";
 import { refinishSessionAction, retryImageAction } from "../actions";
@@ -238,25 +238,16 @@ export function SessionResults({
                     >
                       <FileTextIcon /> PDF
                     </a>
-                    <CopyImagesButton
-                      label="Copy"
-                      className="h-8"
-                      images={images
-                        .filter((i) => i.status === "SUCCESS" && i.finalUrl)
-                        .map((i) => ({ id: i.id, label: i.label, url: copySourceUrl(i.id) }))}
+                    <LabelPositionButton
+                      sessionId={sessionId}
+                      title="Cả phiên"
+                      buttonLabel="Nhãn"
+                      buttonTitle="Chỉnh kiểu và vị trí nhãn của tất cả ảnh"
+                      currentStyle={labelMode}
+                      currentPos={defaultLabelPos}
+                      imageCount={done}
+                      onDone={refresh}
                     />
-                    {canRefinish && (
-                      <LabelPositionButton
-                        sessionId={sessionId}
-                        title="Cả phiên"
-                        buttonLabel="Nhãn"
-                        buttonTitle="Chỉnh kiểu và vị trí nhãn của tất cả ảnh"
-                        currentStyle={labelMode}
-                        currentPos={defaultLabelPos}
-                        imageCount={done}
-                        onDone={refresh}
-                      />
-                    )}
                     {canRefinish && (
                       <Button
                         type="button"

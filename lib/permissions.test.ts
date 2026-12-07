@@ -6,13 +6,13 @@ const other = { id: "s2", role: "SALE" as const };
 const admin = { id: "a1", role: "ADMIN" as const };
 
 describe("quyền sửa", () => {
-  it("sale sửa được khách mình phụ trách hoặc mình tạo", () => {
+  it("sale thêm được vào thư mục khách mình phụ trách hoặc mình tạo", () => {
     expect(canEditCustomer(sale, { ownerId: "s1", createdById: "s2" })).toBe(true);
     expect(canEditCustomer(sale, { ownerId: "s2", createdById: "s1" })).toBe(true);
   });
 
-  it("sale không sửa được khách của người khác", () => {
-    expect(canEditCustomer(other, { ownerId: "s1", createdById: "s1" })).toBe(false);
+  it("sale cũng thêm được vào thư mục khách của người khác", () => {
+    expect(canEditCustomer(other, { ownerId: "s1", createdById: "s1" })).toBe(true);
   });
 
   it("admin sửa được tất cả", () => {

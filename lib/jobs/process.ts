@@ -29,7 +29,7 @@ import {
 const POLL_INTERVAL_MS = 5_000; // mỗi tác vụ tối đa 1 lần hỏi trạng thái / 5 giây, dù có nhiều người cùng xem (ảnh mất 1-3 phút nên đủ mịn)
 const SUBMIT_LOCK_MS = 90_000;
 const FINALIZE_LOCK_MS = 180_000;
-const PROCESSING_TIMEOUT_MS = 15 * 60_000;
+const PROCESSING_TIMEOUT_MS = 10 * 60_000; // chờ tạo ảnh quá 10 phút kể từ lúc tạo thì báo lỗi luôn, không thử lại
 const MAX_FINALIZE_FAILURES = 3;
 const CONCURRENCY = 4;
 const KICK_INTERVAL_MS = 4_000;
