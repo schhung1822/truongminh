@@ -1,6 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
-import { ChatError, getChatProvider, text as textPart } from "@/lib/ai/chat";
+import { ChatError, chatErrorNotice, getChatProvider, text as textPart } from "@/lib/ai/chat";
 import { db } from "@/lib/db";
 import { getZaloSettings } from "@/lib/zalo/settings";
 import { cooldownSince, inOfferCooldown, LIVE_OFFER_STATUSES, parseMaterialIds, resolveReplyIdentity, worthAiCheck } from "./offer-rules";
@@ -345,7 +345,7 @@ export async function runSupplierAi(input: { postId: string; commentIds: string[
     } catch (e) {
       console.error(`AI nhà sản xuất lỗi (bài ${post.id}, model ${zalo.chatModel}):`, e instanceof Error ? e.message : e);
       if (e instanceof ChatError && FATAL_CHAT_CODES.includes(e.code)) {
-        summary.stopped = e.message;
+        summary.stopped = chatErrorNotice(e);
         break;
       }
       continue;

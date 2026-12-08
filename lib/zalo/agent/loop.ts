@@ -1,5 +1,5 @@
 import "server-only";
-import { ChatError, text as textPart, type ChatMessage, type ChatProvider } from "@/lib/ai/chat";
+import { chatErrorNotice, text as textPart, type ChatMessage, type ChatProvider } from "@/lib/ai/chat";
 import {
   buildSystemPrompt,
   clip,
@@ -148,7 +148,8 @@ export async function runAssistantTurn(input: {
       raw = r.text;
     } catch (e) {
       await note("AI_UNREACHABLE", { detail: e instanceof Error ? e.message : String(e) });
-      return finish(`Em chưa gọi được AI để xử lý (${e instanceof ChatError ? e.message : "lỗi mạng"}). Anh/chị thử lại sau ít phút nhé.`, { forget: true });
+      console.error(`Zalo agent (model ${model}): không gọi được AI:`, e instanceof Error ? e.message : e);
+      return finish(`Dạ em xin lỗi, em chưa xử lý được yêu cầu này. ${chatErrorNotice(e, "zalo")}`, { forget: true });
     }
 
     const action = parseAction(raw, TOOL_NAMES);

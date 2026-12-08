@@ -23,7 +23,7 @@ async function guarded(what: string, run: () => Promise<{ error?: string; sessio
     return await run();
   } catch (e) {
     console.error(`${what} lỗi bất ngờ:`, e);
-    return { error: `Máy chủ gặp lỗi khi ${what} (không phải do mạng hay kie.ai). Hãy bấm lại; nếu vẫn lỗi, báo quản trị viên kèm giờ bạn bấm để tra log.` };
+    return { error: `Hệ thống đang gặp trục trặc khi ${what} (không phải do mạng hay máy chủ AI). Vui lòng thử lại sau ít phút; nếu vẫn chưa được, xin báo quản trị viên kèm thời điểm bạn thao tác để tiện kiểm tra. Xin lỗi vì sự bất tiện này.` };
   }
 }
 

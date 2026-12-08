@@ -14,7 +14,8 @@ import { compareSessionImages } from "@/lib/jobs/order";
 import { runPinDesignAnalysis, startPinDesignSession } from "@/lib/jobs/pin-design";
 import type { LayoutSnapshot } from "@/lib/jobs/snapshot";
 import { shared } from "@/lib/jobs/throttle";
-import { answerWithKnowledge, ChatError } from "@/lib/knowledge";
+import { chatErrorNotice } from "@/lib/ai/chat";
+import { answerWithKnowledge } from "@/lib/knowledge";
 import { createLogoFromBuffer, LogoError } from "@/lib/logos/create";
 import { canEditCustomer } from "@/lib/permissions";
 import { fetchPinJpeg } from "@/lib/pinterest/pin-image";
@@ -790,7 +791,8 @@ const hoiKienThuc: ToolDef<{ cau_hoi: string }> = {
       const r = await answerWithKnowledge({ role: "SALE_ASSISTANT", model: ctx.settings.chatModel, question: args.cau_hoi, context, userId: ctx.user.id });
       return { final: r.text || "Em chưa có câu trả lời cho câu này trong tài liệu của xưởng." };
     } catch (e) {
-      return { final: `Em chưa trả lời được lúc này (${e instanceof ChatError ? e.message : "lỗi mạng"}). Anh/chị thử lại sau nhé.` };
+      console.error("Zalo agent: hỏi kiến thức lỗi:", e instanceof Error ? e.message : e);
+      return { final: `Dạ em xin lỗi, em chưa trả lời được câu này. ${chatErrorNotice(e, "zalo")}` };
     }
   },
 };
@@ -1148,7 +1150,7 @@ export async function runTool(ctx: ToolCtx, name: string, rawArgs: Record<string
   } catch (e) {
     console.error(`Zalo agent: công cụ ${name} lỗi:`, e);
     return {
-      error: "Chương trình gặp lỗi máy chủ khi chạy lệnh này. Báo người ra lệnh thử lại sau ít phút.",
+      error: "Hệ thống đang gặp trục trặc khi chạy lệnh này. Hãy xin lỗi người ra lệnh và nhờ họ thử lại sau ít phút; nếu vẫn chưa được thì báo quản trị viên.",
       fault: "crash",
       detail: `${e instanceof Error ? e.message : String(e)} | args: ${clip(JSON.stringify(rawArgs), 600)}`,
     };

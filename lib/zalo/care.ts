@@ -1,5 +1,5 @@
 import "server-only";
-import { ChatError, getChatProvider } from "@/lib/ai/chat";
+import { chatErrorNotice, getChatProvider } from "@/lib/ai/chat";
 import { db } from "@/lib/db";
 import { performanceNotes } from "./care-stats";
 import { loadCareStats } from "./care-stats-load";
@@ -220,7 +220,8 @@ export async function generateCarePlan(groupId: string, opts?: { includeToday?: 
       }
     }
   } catch (e) {
-    return { ok: false, error: e instanceof ChatError ? e.message : errText(e) };
+    console.error("Kịch bản chăm sóc: không gọi được AI:", errText(e));
+    return { ok: false, error: chatErrorNotice(e) };
   }
   if (!planned) return { ok: false, error: `AI trả về kịch bản không đọc được, hãy thử lại. (${parseError})` };
   if (planned.length === 0) return { ok: false, error: "AI chưa tạo được bài hợp lệ nào (sai giờ hoặc sai ngày), hãy thử lại." };
@@ -274,7 +275,8 @@ export async function writeCarePost(input: { groupId: string; instruction: strin
     const text = (await ask()) ?? (await ask()); // không đọc được thì hỏi lại một lần
     return text ? { ok: true, text } : { ok: false, error: "AI chưa viết được bài, hãy thử lại." };
   } catch (e) {
-    return { ok: false, error: e instanceof ChatError ? e.message : errText(e) };
+    console.error("Viết bài chăm sóc: không gọi được AI:", errText(e));
+    return { ok: false, error: chatErrorNotice(e) };
   }
 }
 

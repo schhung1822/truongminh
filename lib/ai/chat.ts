@@ -1,6 +1,7 @@
 import "server-only";
 import { getEnv } from "@/lib/env";
 import { SUPPLIER_AI_MARKER } from "@/lib/fb/supplier-ai";
+import { aiNotice, chatIssueKind, type NoticeVoice } from "./notice";
 import { MATERIAL_PICK_MARKER } from "@/lib/materials/suggest";
 import { ASSISTANT_MARKER, STEP_SUFFIX, TOOL_RESULT_PREFIX } from "@/lib/zalo/agent/protocol";
 import { PLAN_MARKER, POST_MARKER } from "@/lib/zalo/care-plan";
@@ -23,6 +24,14 @@ export class ChatError extends Error {
   ) {
     super(message);
   }
+}
+
+/**
+ * Câu báo lỗi cho NGƯỜI DÙNG khi một lượt gọi AI chat hỏng (lib/ai/notice.ts): hết token, máy chủ AI quá tải, cấu hình...
+ * Lỗi không phải của kie.ai (CSDL, lỗi lập trình) thì báo hệ thống trục trặc. Câu lỗi gốc là việc của log, không hiện ở đây.
+ */
+export function chatErrorNotice(e: unknown, voice: NoticeVoice = "web"): string {
+  return aiNotice(e instanceof ChatError ? chatIssueKind(e.code, e.message) : "system", voice);
 }
 
 export interface ChatProvider {

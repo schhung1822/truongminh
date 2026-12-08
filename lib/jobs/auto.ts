@@ -1,6 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
-import { ChatError, getChatProvider, text } from "@/lib/ai/chat";
+import { chatErrorNotice, getChatProvider, text } from "@/lib/ai/chat";
 import type { SessionUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { AUTO_SHEET_LAYOUT, AUTO_SHEET_NAME, autoSheetLayout } from "@/lib/image-options";
@@ -27,7 +27,9 @@ const ANALYSIS_TIMEOUT_MS = 120_000;
 /** Số lần hỏi AI tối đa cho một lượt phân tích. Đổi số này thì xem lại AI_STALE_MS (lib/jobs/ai-state.ts). */
 const MAX_ANALYSIS_ATTEMPTS = 2;
 
-const FAIL = "AI chưa phân tích được logo này. Hãy thử lại, hoặc tạo ảnh bằng cách chọn trang mẫu.";
+/** Mở đầu câu báo khi không GỌI được AI; phần sau là lý do theo loại lỗi (hết token, máy chủ AI quá tải...), xem lib/ai/notice.ts. */
+const FAIL_HEAD = "AI chưa phân tích được logo này.";
+const FAIL = `${FAIL_HEAD} Hãy thử lại, hoặc tạo ảnh bằng cách chọn trang mẫu.`;
 /** Câu báo chung khi AI không chọn được chất liệu; phiên thiết kế theo mẫu Pinterest (lib/jobs/pin-design.ts) dùng lại. */
 export const AI_PICK_FAIL = FAIL;
 
@@ -209,7 +211,7 @@ export async function askAiForMaterials(input: {
   } catch (e) {
     // Ghi đủ model và thời gian đã chờ để lần ra nguyên nhân khi chỉ hỏng trên máy chủ
     console.error(`AI chọn chất liệu lỗi (phiên ${sessionId}, model ${zalo.chatModel}, sau ${Math.round((Date.now() - startedAt) / 1000)} giây):`, e);
-    return { error: e instanceof ChatError ? `${FAIL} (${e.message})` : FAIL };
+    return { error: `${FAIL_HEAD} ${chatErrorNotice(e)}` };
   }
   if (!analysis) return { error: `${FAIL} (AI trả lời không đúng định dạng ${MAX_ANALYSIS_ATTEMPTS} lần liên tiếp)` };
   return { analysis, rows, model: zalo.chatModel, requested };

@@ -2,7 +2,8 @@ import "server-only";
 import { randomInt } from "node:crypto";
 import sharp from "sharp";
 import { Prisma, type ZaloContact } from "@/generated/prisma/client";
-import { ChatError, getChatProvider } from "@/lib/ai/chat";
+import { chatErrorNotice, getChatProvider } from "@/lib/ai/chat";
+import { withTechnicalDetail } from "@/lib/ai/notice";
 import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import { buildPdf, buildZip } from "@/lib/export/build";
@@ -565,7 +566,8 @@ export async function draftReply(contactId: string, userId?: string): Promise<{ 
     await recordKnowledgeUse({ role: "DRAFT_REPLY", question: lastCustomer, usedIds: p.usedIds, droppedIds: p.droppedIds, unknown, userId });
     return { ok: true, text: stripMarkdown(text), unknown };
   } catch (e) {
-    return { ok: false, error: e instanceof ChatError ? e.message : errText(e) };
+    console.error("AI soạn nháp lỗi:", errText(e));
+    return { ok: false, error: chatErrorNotice(e) };
   }
 }
 
@@ -578,6 +580,7 @@ export async function testChat(model: string): Promise<{ ok: true; text: string;
     });
     return { ok: true, text: r.text.slice(0, 80), tokens: r.promptTokens + r.completionTokens };
   } catch (e) {
-    return { ok: false, error: e instanceof ChatError ? e.message : errText(e) };
+    // nút của quản trị viên: kèm câu lỗi gốc để biết sai tên model, sai khóa hay hết token
+    return { ok: false, error: withTechnicalDetail(chatErrorNotice(e), errText(e)) };
   }
 }

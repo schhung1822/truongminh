@@ -1,8 +1,10 @@
 import "server-only";
+import { aiNotice } from "@/lib/ai/notice";
 import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import { compareSessionImages } from "@/lib/jobs/order";
 import { readAiState } from "@/lib/jobs/ai-state";
+import { hintForError } from "@/lib/jobs/error-hint";
 import { syncSession } from "@/lib/jobs/process";
 import { shared } from "@/lib/jobs/throttle";
 import { getStorage } from "@/lib/storage";
@@ -155,8 +157,12 @@ async function deliver(taskId: string, stillOpen: number): Promise<void> {
   if (rows.length === 0) {
     // phiên AI chọn chất liệu hỏng ngay từ bước phân tích thì không có ảnh nào: lấy lý do AI đã ghi vào phiên
     const ai = readAiState(task.session.aiAnalysis);
-    const why = failedRows.find((f) => f.errorMessage)?.errorMessage ?? (ai.kind === "failed" ? ai.error : stillOpen > 0 ? "ảnh tạo quá lâu" : "không rõ lý do");
-    await sayToChat(task.chatId, `Rất tiếc, ${what} của ${brand.name} chưa tạo được (${why.slice(0, 200)}). Nhờ ${task.user.name} mở web bấm "Tạo lại"${url ? `: ${url}` : "."}`);
+    const raw = failedRows.find((f) => f.errorMessage)?.errorMessage ?? null;
+    // `why` là lý do gốc (ghi vào việc và nhật ký sự cố cho quản trị viên); `reason` là câu lịch sự gửi vào cuộc chat
+    const why = raw ?? (ai.kind === "failed" ? ai.error : stillOpen > 0 ? "ảnh tạo quá lâu" : "không rõ lý do");
+    const reason = raw ? hintForError(raw, "zalo").message : ai.kind === "failed" ? ai.error : aiNotice(stillOpen > 0 ? "busy" : "system", "zalo");
+    await sayToChat(task.chatId, `Dạ rất tiếc, ${what} của ${brand.name} chưa tạo được ạ. ${reason}
+${task.user.name} có thể mở web để xem và bấm "Tạo lại"${url ? `: ${url}` : "."}`);
     await finish("FAILED", null, why.slice(0, 500));
     await failed(`${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} không ra ảnh nào: ${why}`);
     return;

@@ -71,7 +71,7 @@ function statItems(data: UsageSummary | null): StatItem[] | null {
       title: isMock
         ? "Đang dùng ảnh giả: không tốn token"
         : data.balance === null
-          ? "Không hỏi được số dư kie.ai, hãy kiểm tra khóa API"
+          ? "Chưa xem được số dư token của máy chủ AI. Vui lòng báo quản trị viên kiểm tra kết nối kie.ai."
           : `Số dư kie.ai hiện tại${low ? " (sắp hết, nên nạp thêm)" : ""}`,
       tone: low ? "warn" : "default",
     },

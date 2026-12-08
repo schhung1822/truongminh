@@ -5,6 +5,8 @@ import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { requireAdmin } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
+import { chatErrorNotice } from "@/lib/ai/chat";
+import { withTechnicalDetail } from "@/lib/ai/notice";
 import { answerWithKnowledge, ChatError, PROFILE_ID, setRoleBudget } from "@/lib/knowledge";
 import { isAiRole, isVisibility, PROFILE_FIELDS, ROLE_INFO, type AiRole } from "@/lib/knowledge/roles";
 import { settingsSchema } from "@/lib/settings";
@@ -287,9 +289,10 @@ export async function askAiAction(role: string, question: string): Promise<AskRe
       ids.map((id) => byId.get(id) ?? { id, title: "(bài đã bị xóa)", visibility: "INTERNAL" });
     return { answer: { text: r.text, unknown: r.unknown, tokens: r.tokens, used: pick(r.usedIds), dropped: pick(r.droppedIds) } };
   } catch (e) {
-    if (e instanceof ChatError) return { error: e.message };
+    // trang của quản trị viên: kèm câu lỗi gốc của kie.ai để biết sai khóa, sai tên model hay hết token
+    if (e instanceof ChatError) return { error: withTechnicalDetail(chatErrorNotice(e), e.message) };
     console.error("Thử AI lỗi:", e instanceof Error ? e.message : e);
-    return { error: "Không hỏi được AI lúc này. Kiểm tra khóa kie.ai và tên model ở Quản trị > Zalo > Bot AI rồi thử lại." };
+    return { error: chatErrorNotice(e) };
   }
 }
 
