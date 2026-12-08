@@ -47,9 +47,10 @@ Mỗi dòng ghi thêm mức hiển thị (CÔNG KHAI / NỘI BỘ / CHỈ ADMIN)
 ## 1. Dịch vụ và sản phẩm làm được (gợi ý: CÔNG KHAI, dùng cho A B C)
 
 Câu hỏi gợi ý:
-- Xưởng làm những loại sản phẩm nào? (móc khóa, nhãn mác, patch, huy hiệu, ... liệt kê đúng những gì xưởng làm)
-- Sản phẩm nào xưởng **không** làm? (để AI từ chối đúng)
-- Mỗi loại sản phẩm: dùng vào việc gì, hợp với ngành nào?
+- Xưởng nhận làm những dịch vụ, sản phẩm nào? (in lưới, in PET, in DTG, in chuyển nhiệt, thêu, decal và khắc laser, đính đá, phôi áo quần có sẵn, nguyên phụ liệu, ... liệt kê đúng những gì xưởng làm)
+- Việc gì xưởng **không** nhận? (để AI từ chối đúng)
+- Mỗi dịch vụ: dùng vào việc gì, hợp với loại hàng nào (áo thun, áo khoác, mũ, túi, đồng phục, ...)?
+- Xưởng nhận hàng ở dạng nào: nguyên cây vải, bán thành phẩm, hay áo quần đã may xong?
 
 Chưa có dữ liệu
 
@@ -57,11 +58,12 @@ Chưa có dữ liệu
 
 ## 2. Công nghệ sản xuất (gợi ý: CÔNG KHAI phần giới thiệu, NỘI BỘ phần chi tiết; dùng cho A B)
 
-Với **từng** công nghệ (khắc laser, cắt laser, in UV, ... đúng như xưởng đang có):
+Với **từng** công nghệ (in lưới và từng kiểu in lưới, in PET, in DTG, in chuyển nhiệt, cắt laser định vị, thêu và thêu ép chân keo, decal và khắc laser, đính đá, ... đúng như xưởng đang có):
 - Làm được gì?
 - **Không** làm được gì?
-- Hợp với chất liệu nào, không hợp chất liệu nào?
-- Lưu ý khi khách gửi logo (ví dụ nét quá mảnh, chi tiết quá nhỏ)
+- Hợp với vải, màu vải nào, không hợp loại nào? (ví dụ vải tối màu, vải co giãn, áo lông vũ)
+- In, thêu được ở vị trí nào trên áo, vị trí nào không làm được?
+- Lưu ý khi khách gửi logo (ví dụ nét quá mảnh, chi tiết quá nhỏ, quá nhiều màu)
 
 Chưa có dữ liệu
 
@@ -70,13 +72,14 @@ Chưa có dữ liệu
 ## 3. Thông số kỹ thuật (gợi ý: NỘI BỘ; dùng cho B, phần nào khách cần biết thì CÔNG KHAI cho A)
 
 Câu hỏi gợi ý (ghi số cụ thể và đơn vị):
-- Kích thước nhỏ nhất / lớn nhất làm được
+- Kích thước hình nhỏ nhất / lớn nhất làm được với từng công nghệ (khổ in, khổ thêu, khổ ép)
 - Nét mảnh nhất / chữ nhỏ nhất đọc được
 - Số màu tối đa với từng công nghệ
-- Dung sai kích thước
-- Độ dày chất liệu nào cắt được, khắc được (nếu đã có quy ước riêng thì chỉ ghi chỗ chưa có trong hệ thống)
+- Dung sai kích thước, sai lệch màu chấp nhận được
+- Số lần giặt hình in, hình ép chịu được
+- Độ dày chất liệu decal nào cắt được, khắc được (nếu đã có quy ước riêng thì chỉ ghi chỗ chưa có trong hệ thống)
 
-> Thông tin từng chất liệu (tên, độ dày, công nghệ phù hợp) **đã nằm trong danh sách chất liệu** của hệ thống. Không cần chép lại ở đây.
+> Thông tin từng chất liệu decal (tên, độ dày, công nghệ phù hợp) **đã nằm trong danh sách chất liệu** của hệ thống. Không cần chép lại ở đây.
 
 Chưa có dữ liệu
 
@@ -85,8 +88,9 @@ Chưa có dữ liệu
 ## 4. Đơn hàng (gợi ý: CÔNG KHAI phần khách cần biết; dùng cho A B)
 
 Câu hỏi gợi ý:
-- Số lượng tối thiểu mỗi đơn? (có khác theo sản phẩm không)
-- Thời gian sản xuất theo số lượng (ví dụ dưới bao nhiêu cái mất bao nhiêu ngày)
+- Số lượng tối thiểu mỗi mẫu? (có khác theo công nghệ không; đơn dưới mức tối thiểu có nhận không, phụ thu thế nào)
+- Thời gian sản xuất theo công nghệ và số lượng (ví dụ in PET dưới bao nhiêu cái mất bao nhiêu ngày)
+- Đơn gấp có nhận không, nhanh nhất bao lâu?
 - Có làm mẫu thử không? Phí mẫu bao nhiêu? Mẫu có được trừ vào đơn không?
 - Khi nào khách được duyệt mẫu trước khi sản xuất hàng loạt?
 
@@ -100,8 +104,8 @@ Chia làm hai phần, mỗi phần chọn mức riêng.
 
 **5a. Giá niêm yết / cách báo giá cho khách (gợi ý: CÔNG KHAI nếu xưởng cho nói, nếu không thì NỘI BỘ; dùng cho A B)**
 - Xưởng có công bố giá cho khách trước khi sale báo không?
-- Giá niêm yết (nếu có): theo sản phẩm, theo số lượng
-- Cách báo giá: khách cần cung cấp gì (số lượng, kích thước, chất liệu)? Ai báo?
+- Giá niêm yết (nếu có): theo công nghệ, kích thước hình, số màu, bậc số lượng; giá phôi theo mã
+- Cách báo giá: khách cần cung cấp gì (số lượng, kích thước hình, vị trí, chất vải, file)? Ai báo?
 - Đặt cọc: bao nhiêu phần trăm, khi nào, hình thức
 
 Chưa có dữ liệu
@@ -129,7 +133,7 @@ Chưa có dữ liệu
 
 Câu hỏi gợi ý:
 - Khách cần gửi file gì? Định dạng nào nhận (AI, PDF, PNG, ...)? Độ phân giải tối thiểu?
-- Xưởng có hỗ trợ vẽ lại logo không? Có tính phí không? Mất bao lâu?
+- Xưởng có hỗ trợ vẽ lại logo, làm bản thêu, tách màu in lưới không? Có tính phí không? Mất bao lâu?
 - Logo như thế nào thì khó làm (mờ, nhiều chi tiết nhỏ, ...) và xưởng xử lý ra sao?
 
 Chưa có dữ liệu
@@ -164,9 +168,9 @@ Chưa có dữ liệu
 ## 10. Bảo quản và cách dùng sản phẩm (gợi ý: CÔNG KHAI; dùng cho A B C)
 
 Câu hỏi gợi ý:
-- Mỗi loại sản phẩm / chất liệu bảo quản, vệ sinh thế nào?
-- Điều gì làm hỏng sản phẩm (nước, nắng, hóa chất, ...)?
-- Lời khuyên khi gắn / may / dán sản phẩm lên đồ
+- Hình in, hình thêu, hình ép, đính đá giặt và ủi thế nào? (giặt máy được không, nhiệt độ ủi, có lộn trái không)
+- Điều gì làm hỏng sản phẩm (nước nóng, thuốc tẩy, máy sấy, nắng, ...)?
+- Lời khuyên khi khách tự ép logo chân keo hoặc decal lên đồ (nhiệt độ, thời gian ép)
 
 Chưa có dữ liệu
 

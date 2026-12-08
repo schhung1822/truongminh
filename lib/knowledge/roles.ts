@@ -86,16 +86,16 @@ export type CategoryInfo = {
 };
 
 export const CATEGORIES: CategoryInfo[] = [
-  { key: "dich-vu", label: "Dịch vụ và sản phẩm làm được", visibility: "PUBLIC", roles: ["SALE_ASSISTANT", "DRAFT_REPLY", "CARE_PLANNER"], hint: "Móc khóa, nhãn mác, patch, huy hiệu... làm được và không làm được." },
-  { key: "cong-nghe", label: "Công nghệ sản xuất", visibility: "INTERNAL", roles: ["SALE_ASSISTANT"], hint: "Từng công nghệ: làm được gì, không làm được gì, hợp chất liệu nào." },
-  { key: "thong-so", label: "Thông số kỹ thuật", visibility: "INTERNAL", roles: ["SALE_ASSISTANT"], hint: "Kích thước, nét mảnh nhất, chữ nhỏ nhất, số màu, dung sai." },
-  { key: "don-hang", label: "Đơn hàng", visibility: "PUBLIC", roles: ["SALE_ASSISTANT", "DRAFT_REPLY"], hint: "Số lượng tối thiểu, thời gian sản xuất, làm mẫu thử." },
+  { key: "dich-vu", label: "Dịch vụ và sản phẩm làm được", visibility: "PUBLIC", roles: ["SALE_ASSISTANT", "DRAFT_REPLY", "CARE_PLANNER"], hint: "Xưởng nhận làm gì và không nhận làm gì: in, thêu, ép nhiệt, cắt khắc laser, đính đá, phôi có sẵn..." },
+  { key: "cong-nghe", label: "Công nghệ sản xuất", visibility: "INTERNAL", roles: ["SALE_ASSISTANT"], hint: "Mỗi công nghệ một bài (in lưới, in PET, DTG, chuyển nhiệt, thêu, decal và khắc laser, đính đá): làm được gì, không làm được gì, hợp vải nào." },
+  { key: "thong-so", label: "Thông số kỹ thuật", visibility: "INTERNAL", roles: ["SALE_ASSISTANT"], hint: "Kích thước hình lớn nhất và nhỏ nhất, nét mảnh nhất, chữ nhỏ nhất, số màu, dung sai, công suất máy." },
+  { key: "don-hang", label: "Đơn hàng", visibility: "PUBLIC", roles: ["SALE_ASSISTANT", "DRAFT_REPLY"], hint: "Số lượng tối thiểu, thời gian sản xuất, làm mẫu thử, nhận hàng dạng nào (cây vải, bán thành phẩm, áo đã may)." },
   { key: "gia", label: "Giá và báo giá", visibility: "INTERNAL", roles: ["SALE_ASSISTANT"], hint: "Cách báo giá, giá niêm yết (nếu công khai), đặt cọc." },
   { key: "giao-hang", label: "Giao hàng, đổi trả, bảo hành", visibility: "PUBLIC", roles: ["SALE_ASSISTANT", "DRAFT_REPLY"], hint: "Giao hàng, đổi trả, bảo hành, xử lý lỗi, khiếu nại." },
-  { key: "file-thiet-ke", label: "File thiết kế", visibility: "PUBLIC", roles: ["SALE_ASSISTANT", "DRAFT_REPLY"], hint: "Khách gửi file gì, định dạng nào, có vẽ lại logo không." },
+  { key: "file-thiet-ke", label: "File thiết kế", visibility: "PUBLIC", roles: ["SALE_ASSISTANT", "DRAFT_REPLY"], hint: "Khách gửi file gì, định dạng nào, có vẽ lại logo hay làm bản thêu, bản in không." },
   { key: "faq", label: "Câu hỏi thường gặp", visibility: "PUBLIC", roles: ["SALE_ASSISTANT", "DRAFT_REPLY"], hint: "Mỗi bài một câu hỏi và câu trả lời mẫu." },
   { key: "kich-ban", label: "Kịch bản tư vấn và xử lý từ chối", visibility: "INTERNAL", roles: ["SALE_ASSISTANT"], hint: "Cách nói với khách khi chê giá, so sánh, cần gấp." },
-  { key: "bao-quan", label: "Bảo quản, cách dùng sản phẩm", visibility: "PUBLIC", roles: ["SALE_ASSISTANT", "DRAFT_REPLY", "CARE_PLANNER"], hint: "Bảo quản, vệ sinh, điều làm hỏng sản phẩm." },
+  { key: "bao-quan", label: "Bảo quản, cách dùng sản phẩm", visibility: "PUBLIC", roles: ["SALE_ASSISTANT", "DRAFT_REPLY", "CARE_PLANNER"], hint: "Cách giặt, ủi, bảo quản hình in, hình thêu, đính đá; điều làm hỏng sản phẩm." },
   { key: "cham-soc", label: "Nội dung bài đăng chăm sóc nhóm", visibility: "PUBLIC", roles: ["CARE_PLANNER"], hint: "Điều muốn nhấn mạnh, khuyến mãi được nói công khai, giọng điệu." },
   { key: "khac", label: "Khác", visibility: "INTERNAL", roles: ["SALE_ASSISTANT"], hint: "" },
 ];

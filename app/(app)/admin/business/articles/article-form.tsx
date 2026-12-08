@@ -197,7 +197,7 @@ export function ArticleForm({ initial }: { initial: ArticleFormInitial }) {
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="tags">Tag (cách nhau dấu phẩy)</Label>
-              <Input id="tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="ví dụ: móc khóa, đồng, khắc laser" className="h-10" />
+              <Input id="tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="ví dụ: in lưới, in lụa, cao thành, áo tối màu" className="h-10" />
               <p className={`text-xs ${tagCount > MAX_TAGS ? "text-red-600" : "text-muted-foreground"}`}>
                 {tagCount}/{MAX_TAGS} tag, mỗi tag tối đa {MAX_TAG_LEN} ký tự. Tag giúp AI chọn đúng bài khi hết ngân sách.
               </p>

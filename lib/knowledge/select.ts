@@ -1,4 +1,5 @@
 import { CATEGORY_KEYS, categoryInfo } from "./roles";
+import { applySynonyms, questionHints } from "./synonyms";
 
 /**
  * Chọn bài kiến thức đưa vào prompt trong giới hạn ký tự. Thuần, có test.
@@ -33,14 +34,27 @@ export function articleText(a: Pick<Candidate, "title" | "body">): string {
   return `### ${a.title.trim()}\n${a.body.trim()}`;
 }
 
+/**
+ * Tách từ để SO KHỚP câu hỏi với bài và chất liệu: như tokenize, nhưng các cách viết đồng nghĩa đã đổi về một cách viết
+ * chuẩn (synonyms.ts). Không dùng cho khóa gom câu hỏi (gapKey): khóa đó phải giữ nguyên để câu hỏi cũ và mới còn gom được.
+ */
+export function matchTokens(text: string): string[] {
+  return tokenize(applySynonyms(text));
+}
+
+/** Từ của câu hỏi để so khớp: từ trong câu, cộng chữ của chủ đề mà cách hỏi gợi ra ("in 30 áo" gợi "số lượng tối thiểu"). */
+export function questionTokens(question: string): Set<string> {
+  return new Set([...matchTokens(question), ...tokenize(questionHints(question))]);
+}
+
 /** Điểm liên quan giữa câu hỏi và bài: trùng tiêu đề/tag nặng hơn trùng nội dung. */
 export function relevance(question: string, a: Candidate): number {
-  const q = new Set(tokenize(question));
+  const q = questionTokens(question);
   if (q.size === 0) return 0;
-  const title = new Set(tokenize(a.title));
-  const tags = new Set(a.tags.flatMap((t) => tokenize(t)));
-  const cat = new Set(tokenize(categoryInfo(a.category).label));
-  const body = new Set(tokenize(a.body));
+  const title = new Set(matchTokens(a.title));
+  const tags = new Set(a.tags.flatMap((t) => matchTokens(t)));
+  const cat = new Set(matchTokens(categoryInfo(a.category).label));
+  const body = new Set(matchTokens(a.body));
   let score = 0;
   for (const t of q) {
     if (title.has(t)) score += 3;

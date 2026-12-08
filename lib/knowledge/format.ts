@@ -1,5 +1,5 @@
 import { formatThickness, THICKNESS_CLASSES, thicknessClass } from "@/lib/materials/thickness";
-import { articleText, tokenize, type Candidate } from "./select";
+import { articleText, matchTokens, questionTokens, type Candidate } from "./select";
 import { PROFILE_FIELDS, isVisibility, ROLE_INFO, visibilitiesFor, type AiRole, type ProfileFieldKey } from "./roles";
 
 /** Hồ sơ doanh nghiệp đã tải từ CSDL (tên xưởng lấy từ settings). */
@@ -51,9 +51,9 @@ export type KnowledgeMaterial = {
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
 function materialScore(question: string, m: KnowledgeMaterial): number {
-  const q = new Set(tokenize(question));
+  const q = questionTokens(question);
   if (q.size === 0) return 0;
-  const hay = new Set(tokenize(`${m.code} ${m.name} ${m.groupName} ${m.printTech}`));
+  const hay = new Set(matchTokens(`${m.code} ${m.name} ${m.groupName} ${m.printTech}`));
   let s = 0;
   for (const t of q) if (hay.has(t)) s += 2;
   return s;
