@@ -57,6 +57,7 @@ Mặc định `IMAGE_PROVIDER="mock"`: ảnh AI là ảnh giả, **không tốn 
 
 | `npm run db:seed-styles` | Thêm 4 kiểu thiết kế khởi đầu nếu chưa có |
 | `npm run db:update-prompts` | Tạo phiên bản prompt mới từ mặc định trong mã (không ghi đè bản cũ) |
+| `npm run db:seed-knowledge` | Nạp hồ sơ doanh nghiệp và các bài kiến thức khởi đầu (chạy lại an toàn: không ghi đè phần đã có; thêm `-- --dry-run` để chỉ xem kế hoạch) |
 
 > Nếu `npm test` báo lỗi lạ khi chạy trong Git Bash, hãy chạy trong PowerShell hoặc terminal của VS Code.
 
