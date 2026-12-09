@@ -5,6 +5,14 @@
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  // File .env sai thì MỌI trang và mọi thao tác đều báo lỗi hệ thống mà không nói vì sao: ghi lý do thật rõ vào nhật ký máy
+  // chủ ngay lúc khởi động (xem bằng `pm2 logs truongminh`), và khỏi bật các việc chạy nền vốn cũng sẽ hỏng theo (D148).
+  try {
+    (await import("@/lib/env")).getEnv();
+  } catch (e) {
+    console.error(`\n========== FILE .env CHƯA ĐÚNG: WEB SẼ BÁO LỖI Ở MỌI TRANG CHO TỚI KHI SỬA ==========\n${e instanceof Error ? e.message : String(e)}\nSửa file .env rồi khởi động lại web (pm2 restart truongminh).\n==========\n`);
+    return;
+  }
   const { startAllPersonalAccounts } = await import("@/lib/zalo/personal/manager");
   void startAllPersonalAccounts();
   // nhặt lại các việc nhân viên đã giao cho bot trong nhóm Zalo mà máy chủ chưa kịp gửi kết quả

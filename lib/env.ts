@@ -35,13 +35,13 @@ const schema = z.object({
   ZALO_BOT_TOKEN: z.string().optional(),
   ZALO_API_BASE: z.url().default("https://bot-api.zaloplatforms.com"),
   // Chuỗi bí mật (8-256 ký tự) Zalo gửi kèm mỗi webhook trong header X-Bot-Api-Secret-Token.
-  ZALO_WEBHOOK_SECRET: z.string().min(8).max(256).optional(),
+  ZALO_WEBHOOK_SECRET: z.string().min(8, "cần từ 8 đến 256 ký tự (không dùng bot đặt trong .env thì bỏ trống)").max(256, "tối đa 256 ký tự").optional(),
   // Khóa mã hóa cookie đăng nhập các tài khoản Zalo cá nhân (>= 16 ký tự). Bỏ trống = tự sinh file khóa trong STORAGE_DIR.
-  ZALO_ACCOUNT_KEY: z.string().min(16).optional(),
+  ZALO_ACCOUNT_KEY: z.string().min(16, "cần từ 16 ký tự (bỏ trống thì hệ thống tự sinh khóa)").optional(),
   // Khóa để máy chủ (cron) gọi /api/jobs/zalo-care chạy kịch bản chăm sóc tự động. Bỏ trống = tắt đường gọi này.
-  ZALO_CARE_CRON_SECRET: z.string().min(16).max(256).optional(),
+  ZALO_CARE_CRON_SECRET: z.string().min(16, "cần từ 16 đến 256 ký tự (bỏ trống = tắt)").max(256, "tối đa 256 ký tự").optional(),
   // Khóa để máy chủ (cron) gọi /api/jobs/fb-retention dọn dữ liệu cũ của module Lead Facebook. Bỏ trống = tắt đường gọi này.
-  FB_CRON_SECRET: z.string().min(16).max(256).optional(),
+  FB_CRON_SECRET: z.string().min(16, "cần từ 16 đến 256 ký tự (bỏ trống = tắt)").max(256, "tối đa 256 ký tự").optional(),
   // App Pinterest Developer (developers.pinterest.com), dùng để kết nối tài khoản Pinterest của xưởng và đọc board/pin
   // đã lưu. Bỏ trống hai biến này = chưa thể kết nối/đồng bộ Pinterest, không ảnh hưởng phần còn lại. Redirect URI đăng ký ở Pinterest
   // phải là đúng "<APP_URL>/api/pinterest/oauth/callback".
@@ -52,17 +52,37 @@ const schema = z.object({
     .default("false")
     .transform((v) => v === "true"),
   // Khóa để máy chủ (cron) gọi /api/jobs/pinterest-sync tự động đồng bộ board/pin định kỳ. Bỏ trống = tắt đường gọi này.
-  PINTEREST_SYNC_CRON_SECRET: z.string().min(16).max(256).optional(),
+  PINTEREST_SYNC_CRON_SECRET: z.string().min(16, "cần từ 16 đến 256 ký tự (bỏ trống = tắt)").max(256, "tối đa 256 ký tự").optional(),
 });
 
 export type Env = z.infer<typeof schema>;
 
 let cached: Env | undefined;
 
+/**
+ * Dòng `TEN=""` trong .env nghĩa là "bỏ trống". Với biến KHÔNG bắt buộc (hoặc có giá trị mặc định), bỏ trống phải giống hệt
+ * không có dòng đó: file .env.example ghi sẵn các dòng `=""` kèm lời dặn "bỏ trống = tắt". Trước đây chuỗi rỗng vẫn bị kiểm
+ * tra độ dài và định dạng (ZALO_WEBHOOK_SECRET tối thiểu 8 ký tự, ZALO_API_BASE phải là địa chỉ web...), nên xóa trắng token
+ * Zalo trong .env làm getEnv ném lỗi và CẢ hệ thống báo lỗi (gặp trên máy chủ ngày 09/12/2026, D148).
+ * Biến bắt buộc (DATABASE_URL, APP_URL) để trống thì vẫn báo lỗi như cũ.
+ */
+function dropBlank(raw: Record<string, string | undefined>): Record<string, string | undefined> {
+  const out: Record<string, string | undefined> = { ...raw };
+  for (const [key, field] of Object.entries(schema.shape)) {
+    const value = raw[key];
+    if (typeof value === "string" && value.trim() === "" && field.safeParse(undefined).success) out[key] = undefined;
+  }
+  return out;
+}
+
 /** Đọc và kiểm tra biến môi trường (lười: chỉ chạy khi có người dùng tới, không làm hỏng lúc build). */
 export function getEnv(): Env {
-  if (cached) return cached;
-  const parsed = schema.safeParse(process.env);
+  return (cached ??= parseEnv(process.env));
+}
+
+/** Kiểm tra một bộ biến môi trường, ném lỗi tiếng Việt kể rõ biến nào sai. Tách khỏi getEnv (có bộ nhớ đệm) để kiểm thử. */
+export function parseEnv(raw: Record<string, string | undefined>): Env {
+  const parsed = schema.safeParse(dropBlank(raw));
   if (!parsed.success) {
     const lines = parsed.error.issues.map(
       (i) => `- ${i.path.join(".") || "(chung)"}: ${i.message}`,
@@ -93,7 +113,6 @@ export function getEnv(): Env {
       .map(([k]) => k);
     if (missing.length > 0) throw new Error(`STORAGE_DRIVER="r2" nhưng thiếu trong .env: ${missing.join(", ")}`);
   }
-  cached = env;
   return env;
 }
 
