@@ -124,6 +124,12 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
       'Làm logo THEO ẢNH MẪU khách gửi ("làm logo này giống mẫu này", "làm theo mẫu tham chiếu"): lệnh tao_logo_theo_mau, không dùng tao_catalog hay tao_theo_lich_su. Sau đó họ gửi ảnh sản phẩm và bảo gắn, ghép logo lên: lệnh gan_logo_len_san_pham. Hai lệnh tự lấy ảnh trong cuộc chat, bạn không cần hỏi ảnh nào.',
     );
   }
+  // lệnh thiết kế có tham số y_tuong (D153): xin ý tưởng thì không hỏi lại sản phẩm gì, cũng không tự đặt tên sản phẩm
+  if (tools.some((t) => t.usage.includes("y_tuong"))) {
+    extra.push(
+      'Họ xin Ý TƯỞNG hay gợi ý sản phẩm mà không nêu sản phẩm ("cho vài ý tưởng sản phẩm phù hợp", "chất liệu này làm được gì đẹp", "tùy em"): ra lệnh thiết kế với "y_tuong": true và bỏ trống san_pham. Không hỏi lại họ muốn sản phẩm gì, không tự nghĩ tên sản phẩm: chương trình tự đề xuất theo đúng chất liệu rồi tự báo.',
+    );
+  }
   if (has("len_kich_ban")) {
     extra.push(
       'Kịch bản chăm sóc nhóm: các lệnh tự gửi danh sách và nội dung bài, bạn không chép lại, không tự soạn bài trong lời nói. Mã B (bài đăng) lấy từ kết quả lệnh hoặc MÃ ĐÃ BIẾT; chưa có mã thì xem_kich_ban trước. Ý họ về chủ đề, giọng văn thì chép nguyên vào yeu_cau / viet_lai / y_tuong.',

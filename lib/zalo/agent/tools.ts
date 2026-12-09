@@ -5,6 +5,7 @@ import type { ZaloBotAccess } from "@/generated/prisma/enums";
 import type { SessionUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { DEFAULT_VARIANTS, MAX_VARIANTS } from "@/lib/design/assign";
+import { asksForIdeas, ideaCount, ideasLabel } from "@/lib/design/ideas";
 import { ON_PRODUCT_MAX_PRODUCTS, refLogoImagesPerLogo, validateOnProductRequest, validateRefLogoRequest } from "@/lib/design/reference";
 import { AUTO_SHEET_LAYOUT, MAX_STYLE_REF_PINS } from "@/lib/image-options";
 import { runAutoCatalogAnalysis, startAutoCatalogSession, USABLE_MATERIAL } from "@/lib/jobs/auto";
@@ -12,6 +13,7 @@ import { createAllMaterialsSession, createCatalogSession } from "@/lib/jobs/crea
 import { createDesignSession, createDirectDesignSession } from "@/lib/jobs/design";
 import { assertQuota, getQuotaInfo } from "@/lib/jobs/limits";
 import { createOnProductSession } from "@/lib/jobs/on-product";
+import { suggestProducts } from "@/lib/jobs/product-ideas";
 import { compareSessionImages } from "@/lib/jobs/order";
 import { runPinDesignAnalysis, startPinDesignSession } from "@/lib/jobs/pin-design";
 import { createRefLogoSessions } from "@/lib/jobs/ref-logo";
@@ -129,6 +131,10 @@ const text = (max: number) => z.string().trim().max(max);
 /** AI hay đưa một chuỗi thay cho mảng một phần tử, hoặc số dạng chữ: nhận cả hai. */
 const list = <T extends z.ZodType>(item: T, max: number) => z.preprocess((v) => (v == null ? [] : Array.isArray(v) ? v : [v]), z.array(item).max(max));
 const variantsArg = z.coerce.number().int().min(1).max(MAX_VARIANTS).optional();
+/** AI hay đưa null hoặc chuỗi rỗng cho tham số không dùng: coi như bỏ trống. */
+const opt = (max: number) => z.preprocess((v) => (v == null || v === "" ? undefined : v), text(max).optional());
+/** Cờ đúng/sai: AI có lúc viết "true", "có", 1 thay cho true. */
+const flag = z.preprocess((v) => (typeof v === "string" ? /^(true|co|có|yes|1)$/i.test(v.trim()) : v === 1 ? true : (v ?? undefined)), z.boolean().optional());
 /**
  * Độ dài tối đa của tham số "khach" và "logo": chúng nhận mã (K1, L2) HOẶC thẳng tên khách / thương hiệu. Trước D151 giới hạn
  * là 20 ký tự (cỡ của một mã), nên tên dài hơn như "Cà phê Gió Biển Đà Nẵng" bị báo "tham số chưa đúng" thay vì được tra.
@@ -482,13 +488,47 @@ const taoTheoLichSu: ToolDef<HistoryArgs> = {
 
 /* ---------- Thiết kế với chất liệu chỉ định ---------- */
 
-type DesignArgs = { logo: string; chat_lieu: string[]; mau: string[]; san_pham: string; so_phuong_an?: number; ghi_chu?: string };
+/* ---------- Ý tưởng sản phẩm (D153) ---------- */
+
+/** Lời mô tả dùng chung cho hai lệnh thiết kế: khi nào để trống san_pham và bật y_tuong. */
+const IDEAS_HINT =
+  'san_pham = MỘT sản phẩm cụ thể họ nêu ("móc khóa", "mũ lưỡi trai"). Họ KHÔNG nêu sản phẩm mà xin ý tưởng, gợi ý, "sản phẩm phù hợp", "tùy em": đặt "y_tuong": true và BỎ TRỐNG san_pham, chương trình tự nghĩ các sản phẩm hợp với chất liệu, mỗi sản phẩm một ảnh (so_phuong_an lúc đó là số ý tưởng, mặc định 4); đừng chép câu của họ vào san_pham. Ý về kiểu dáng ("cách điệu", "sang trọng", "tối giản") ghi vào ghi_chu.';
+
+type IdeaPlan = { variants: number; productType: string; productIdeas: Record<string, string[]>; lines: string[] };
+
+/**
+ * Người ra lệnh xin ý tưởng thay vì nêu sản phẩm: hỏi AI các sản phẩm hợp với từng chất liệu. Trả null khi đây là lệnh thường
+ * (có sản phẩm cụ thể); trả `final` khi là lệnh xin ý tưởng mà chưa nghĩ ra được, để nói thẳng với người ra lệnh.
+ * Xét cả chữ trong san_pham (asksForIdeas) vì AI trợ lý có lúc vẫn chép nguyên câu "vài ý tưởng sản phẩm phù hợp" vào đó.
+ */
+async function ideaPlanFor(
+  args: { san_pham?: string; y_tuong?: boolean; so_phuong_an?: number; ghi_chu?: string },
+  materialIds: string[],
+  brandName: string | null,
+): Promise<IdeaPlan | { final: string } | null> {
+  const typed = args.san_pham?.trim() ?? "";
+  // có sản phẩm cụ thể thì luôn theo sản phẩm đó, kể cả khi AI lỡ bật y_tuong
+  if (typed && !asksForIdeas(typed)) return null;
+  if (!typed && args.y_tuong !== true) return { final: 'Anh/chị muốn thiết kế sản phẩm gì ạ? Nói tên sản phẩm (ví dụ "móc khóa"), hoặc bảo em "gợi ý vài sản phẩm phù hợp" để em tự đề xuất theo chất liệu.' };
+  const variants = ideaCount(args.so_phuong_an);
+  // lời xin ý tưởng và ý về kiểu dáng đều đưa cho AI nghĩ sản phẩm; riêng lời xin ý tưởng KHÔNG đưa vào ảnh (AI vẽ sẽ nhồi nhiều món vào một khung)
+  const r = await suggestProducts({ materialIds, count: variants, request: [typed, args.ghi_chu?.trim()].filter(Boolean).join(". ") || null, brandName });
+  if (!r.ok) return { final: `Em chưa nghĩ ra được ý tưởng sản phẩm cho chất liệu này (${r.error}) Anh/chị nói giúp em tên sản phẩm cụ thể, ví dụ "móc khóa" hay "ốp điện thoại", em làm ngay ạ.` };
+  return {
+    variants,
+    productType: ideasLabel(Object.values(r.ideas).flat()),
+    productIdeas: r.ideas,
+    lines: r.materials.map((m) => `${m.code} (${m.name}): ${m.products.join(", ")}`),
+  };
+}
+
+type DesignArgs = { logo: string; chat_lieu: string[]; mau: string[]; san_pham?: string; y_tuong?: boolean; so_phuong_an?: number; ghi_chu?: string };
 
 const taoThietKe: ToolDef<DesignArgs> = {
   name: "tao_thiet_ke",
-  usage: "logo*: mã L hoặc tên thương hiệu, chat_lieu*[mã chất liệu], san_pham*, mau[mã M], so_phuong_an=1, ghi_chu",
-  description: "Tạo ảnh thiết kế cho một logo đã có với các chất liệu người ra lệnh nêu rõ bằng mã (không cần catalog trước); mau = mẫu Pinterest làm phong cách.",
-  schema: z.object({ logo: text(NAME_ARG_MAX), chat_lieu: list(text(60).min(1), 10), mau: list(text(20), MAX_STYLE_REF_PINS), san_pham: text(200).min(1), so_phuong_an: variantsArg, ghi_chu: text(1000).optional() }),
+  usage: "logo*: mã L hoặc tên thương hiệu, chat_lieu*[mã chất liệu], san_pham, y_tuong, mau[mã M], so_phuong_an=1, ghi_chu",
+  description: `Tạo ảnh thiết kế cho một logo đã có với các chất liệu người ra lệnh nêu rõ bằng mã (không cần catalog trước); mau = mẫu Pinterest làm phong cách. ${IDEAS_HINT}`,
+  schema: z.object({ logo: text(NAME_ARG_MAX), chat_lieu: list(text(60).min(1), 10), mau: list(text(20), MAX_STYLE_REF_PINS), san_pham: text(200).optional(), y_tuong: flag, so_phuong_an: variantsArg, ghi_chu: text(1000).optional() }),
   async run(ctx, args) {
     const l = await resolveLogo(ctx, args.logo);
     if ("error" in l) return l;
@@ -505,14 +545,20 @@ const taoThietKe: ToolDef<DesignArgs> = {
       if ("error" in r) return r;
       pinIds.push(r.id);
     }
-    const variants = args.so_phuong_an ?? 1;
+    const ideas = await ideaPlanFor(args, materials.map((m) => m.id), l.label.replace(/^logo /, ""));
+    if (ideas && "final" in ideas) return ideas;
+    const variants = ideas?.variants ?? args.so_phuong_an ?? 1;
     const tasks = materials.length * variants;
+    const productType = ideas?.productType ?? args.san_pham!.trim();
+    const style = pinIds.length ? `, theo phong cách ${pinIds.length} mẫu Pinterest` : "";
     return planOrRun(
       ctx,
       {
-        exec: { kind: "design_direct", logoId: l.id, materialIds: materials.map((m) => m.id), pinIds, productType: args.san_pham, variants, note: clean(args.ghi_chu, 1000) ?? "" },
+        exec: { kind: "design_direct", logoId: l.id, materialIds: materials.map((m) => m.id), pinIds, productType, variants, note: clean(args.ghi_chu, 1000) ?? "", ...(ideas ? { productIdeas: ideas.productIdeas } : {}) },
         tasks,
-        summary: `Em sẽ tạo ${tasks} ảnh thiết kế ${args.san_pham} cho ${l.label} với chất liệu ${materials.map((m) => m.code).join(", ")}, mỗi chất liệu ${variants} phương án${pinIds.length ? `, theo phong cách ${pinIds.length} mẫu Pinterest` : ""}.`,
+        summary: ideas
+          ? `Em gợi ý sản phẩm hợp với từng chất liệu cho ${l.label}, mỗi sản phẩm một ảnh (${tasks} ảnh)${style}:\n${ideas.lines.map((x) => `• ${x}`).join("\n")}`
+          : `Em sẽ tạo ${tasks} ảnh thiết kế ${productType} cho ${l.label} với chất liệu ${materials.map((m) => m.code).join(", ")}, mỗi chất liệu ${variants} phương án${style}.`,
       },
       { inferred: false },
     );
@@ -599,16 +645,17 @@ const taoCatalog: ToolDef<CatalogArgs> = {
   },
 };
 
-type PickArgs = { chon: { anh?: number | null; o: number[] }[]; ma: string[]; san_pham: string; so_phuong_an?: number; ghi_chu?: string };
+type PickArgs = { chon: { anh?: number | null; o: number[] }[]; ma: string[]; san_pham?: string; y_tuong?: boolean; so_phuong_an?: number; ghi_chu?: string };
 
 const taoThietKeTuCatalog: ToolDef<PickArgs> = {
   name: "tao_thiet_ke_tu_catalog",
-  usage: "chon*[{\"anh\",\"o\"[]}], ma[mã chất liệu], san_pham*, so_phuong_an=2, ghi_chu",
-  description: "Thiết kế từ các ô chọn trên catalog gần nhất của cuộc chat: \"ảnh 2 số 3, 5 và ảnh 4 số 1\" → chon = [{\"anh\":2,\"o\":[3,5]},{\"anh\":4,\"o\":[1]}]; không nói ảnh nào thì anh = null.",
+  usage: "chon*[{\"anh\",\"o\"[]}], ma[mã chất liệu], san_pham, y_tuong, so_phuong_an=2, ghi_chu",
+  description: `Thiết kế từ các ô chọn trên catalog gần nhất của cuộc chat: "ảnh 2 số 3, 5 và ảnh 4 số 1" → chon = [{"anh":2,"o":[3,5]},{"anh":4,"o":[1]}]; không nói ảnh nào thì anh = null. ${IDEAS_HINT}`,
   schema: z.object({
     chon: list(z.object({ anh: z.coerce.number().int().nullish(), o: list(z.coerce.number().int(), 30) }), 20),
     ma: list(text(60), 20),
-    san_pham: text(200).min(1),
+    san_pham: text(200).optional(),
+    y_tuong: flag,
     so_phuong_an: variantsArg,
     ghi_chu: text(1000).optional(),
   }),
@@ -619,14 +666,21 @@ const taoThietKeTuCatalog: ToolDef<PickArgs> = {
     if (images.length === 0) return { final: last.status === "RUNNING" ? "Catalog gần nhất còn đang tạo, xong em gửi rồi anh/chị chọn mẫu nhé." : "Catalog gần nhất chưa có ảnh nào tạo xong để chọn ạ." };
     const picked = resolvePicks(images, args.chon.map((c) => ({ image: c.anh ?? null, cells: c.o })), args.ma);
     if (!picked.ok) return { final: picked.error };
-    const variants = args.so_phuong_an ?? DEFAULT_VARIANTS;
+    const materialIds = picked.materials.map((m) => m.materialId);
+    const parent = await db.consultSession.findUnique({ where: { id: last.sessionId }, select: { logo: { select: { brand: { select: { name: true } } } } } });
+    const ideas = await ideaPlanFor(args, materialIds, parent?.logo.brand.name ?? null);
+    if (ideas && "final" in ideas) return ideas;
+    const variants = ideas?.variants ?? args.so_phuong_an ?? DEFAULT_VARIANTS;
     const tasks = picked.materials.length * variants;
+    const productType = ideas?.productType ?? args.san_pham!.trim();
     return planOrRun(
       ctx,
       {
-        exec: { kind: "design_catalog", parentSessionId: last.sessionId, materialIds: picked.materials.map((m) => m.materialId), productType: args.san_pham, variants, note: clean(args.ghi_chu, 1000) ?? "" },
+        exec: { kind: "design_catalog", parentSessionId: last.sessionId, materialIds, productType, variants, note: clean(args.ghi_chu, 1000) ?? "", ...(ideas ? { productIdeas: ideas.productIdeas } : {}) },
         tasks,
-        summary: `Em sẽ thiết kế ${args.san_pham} từ ${picked.materials.length} chất liệu (${picked.materials.map((m) => m.code).join(", ")}), mỗi chất liệu ${variants} phương án.`,
+        summary: ideas
+          ? `Em gợi ý sản phẩm hợp với từng chất liệu, mỗi sản phẩm một ảnh (${tasks} ảnh):\n${ideas.lines.map((x) => `• ${x}`).join("\n")}`
+          : `Em sẽ thiết kế ${productType} từ ${picked.materials.length} chất liệu (${picked.materials.map((m) => m.code).join(", ")}), mỗi chất liệu ${variants} phương án.`,
       },
       { inferred: false },
     );
@@ -702,6 +756,13 @@ async function brandOf(logoId: string): Promise<string> {
 
 const DONE_TAIL = "Xong em gửi lại ngay đây.";
 
+/** Tên việc thiết kế trong câu "đang thiết kế ...": một sản phẩm, hoặc các ý tưởng sản phẩm bot tự đề xuất (D153). */
+function designWhat(exec: { productType: string; productIdeas?: Record<string, string[]> }): string {
+  if (!exec.productIdeas) return exec.productType;
+  const all = [...new Set(Object.values(exec.productIdeas).flat())];
+  return `các ý tưởng sản phẩm em đề xuất (${all.slice(0, 8).join(", ")}), mỗi sản phẩm một ảnh`;
+}
+
 /**
  * Chạy đúng kế hoạch đã chốt (ngay, hoặc sau khi người ra lệnh xác nhận). Trả về câu báo cho người ra lệnh: đã bắt đầu, hoặc
  * lý do chưa làm được (hết lượt, thiếu trang mẫu...) do chính các hàm nghiệp vụ trả về.
@@ -750,17 +811,17 @@ async function runPlan(ctx: ToolCtx, exec: PlanExec): Promise<string> {
       return `Dạ em nhận rồi ạ. Đang tạo catalog cho "${brand.name}" (${customer.name}): ${count} ảnh, khoảng vài phút. ${DONE_TAIL}`;
     }
     case "design_catalog": {
-      const r = await createDesignSession(user, { parentSessionId: exec.parentSessionId, materialIds: exec.materialIds, productType: exec.productType, variants: exec.variants, note: exec.note });
+      const r = await createDesignSession(user, { parentSessionId: exec.parentSessionId, materialIds: exec.materialIds, productType: exec.productType, variants: exec.variants, note: exec.note, productIdeas: exec.productIdeas });
       if (!r.sessionId) return r.error ?? "Em chưa tạo được ảnh thiết kế.";
       const parent = await db.consultSession.findUnique({ where: { id: exec.parentSessionId }, select: { logoId: true } });
       await startTask(ctx, "DESIGN", r.sessionId, { logoId: parent?.logoId ?? null });
-      return `Dạ em nhận rồi ạ. Đang thiết kế ${exec.productType}: ${exec.materialIds.length * exec.variants} ảnh. ${DONE_TAIL}`;
+      return `Dạ em nhận rồi ạ. Đang thiết kế ${designWhat(exec)}: ${exec.materialIds.length * exec.variants} ảnh. ${DONE_TAIL}`;
     }
     case "design_direct": {
-      const r = await createDirectDesignSession(user, { logoId: exec.logoId, materialIds: exec.materialIds, productType: exec.productType, variants: exec.variants, note: exec.note, styleRefPinIds: exec.pinIds });
+      const r = await createDirectDesignSession(user, { logoId: exec.logoId, materialIds: exec.materialIds, productType: exec.productType, variants: exec.variants, note: exec.note, styleRefPinIds: exec.pinIds, productIdeas: exec.productIdeas });
       if (!r.sessionId) return r.error ?? "Em chưa tạo được ảnh thiết kế.";
       await startTask(ctx, "DESIGN", r.sessionId, { logoId: exec.logoId });
-      return `Dạ em nhận rồi ạ. Đang thiết kế ${exec.productType} cho ${await brandOf(exec.logoId)}: ${exec.materialIds.length * exec.variants} ảnh. ${DONE_TAIL}`;
+      return `Dạ em nhận rồi ạ. Đang thiết kế ${designWhat(exec)} cho ${await brandOf(exec.logoId)}: ${exec.materialIds.length * exec.variants} ảnh. ${DONE_TAIL}`;
     }
     case "ref_logo": {
       let logoId = exec.logoId;
@@ -1189,9 +1250,7 @@ const luuBaoGia: ToolDef<{ ghi_chu?: string }> = {
 
 /* ---------- Kịch bản chăm sóc nhóm (D138); phần làm việc nằm ở care-tools.ts ---------- */
 
-/** AI hay đưa null hoặc chuỗi rỗng cho tham số không dùng: coi như bỏ trống. */
-const opt = (max: number) => z.preprocess((v) => (v == null || v === "" ? undefined : v), text(max).optional());
-const flag = z.preprocess((v) => (typeof v === "string" ? /^(true|co|có|yes|1)$/i.test(v.trim()) : v === 1 ? true : (v ?? undefined)), z.boolean().optional());
+// `opt` và `flag` (tham số không bắt buộc, cờ đúng/sai) khai báo ở mục "Tiện ích chung" đầu file: các lệnh thiết kế phía trên cũng dùng.
 
 const xemKichBan: ToolDef<{ nhom?: string }> = {
   name: "xem_kich_ban",

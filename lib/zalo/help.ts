@@ -188,6 +188,7 @@ const TOPIC_TEXT: Record<HelpTopic, (c: HelpCtx) => string> = {
       "   làm catalog cho Cà phê Gió",
       "3) Thiết kế từ catalog vừa gửi (số in trên ảnh):",
       "   ảnh 2 số 3 và 5 làm móc khóa",
+      "   Chưa biết làm sản phẩm gì: ảnh 4 số 4, gợi ý vài sản phẩm phù hợp (bot tự đề xuất theo chất liệu, mỗi sản phẩm một ảnh)",
       "4) Thiết kế bằng mã chất liệu:",
       "   làm bảng tên cho Cà phê Gió bằng ZY-12 và SU-BAC",
       "5) Theo mẫu khách từng ưng:",

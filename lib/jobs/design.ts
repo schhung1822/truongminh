@@ -3,6 +3,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { SessionUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { assignStyles, validateDesignRequest } from "@/lib/design/assign";
+import { fillIdeas, ideasLabel } from "@/lib/design/ideas";
 import { faceClause } from "@/lib/prompts/face-words";
 import { finishKindOf, finishRuleOf } from "@/lib/prompts/finish";
 import { renderDesignPrompt, styleReferenceNote } from "@/lib/prompts/render";
@@ -125,10 +126,11 @@ export function buildDesignImage(input: {
  */
 export async function createDesignSession(
   user: SessionUser,
-  input: { parentSessionId: string; materialIds: string[]; productType: string; variants: number; note: string; styleRefPinIds?: string[] },
+  input: { parentSessionId: string; materialIds: string[]; productType: string; variants: number; note: string; styleRefPinIds?: string[]; productIdeas?: ProductIdeas },
 ): Promise<{ error?: string; sessionId?: string }> {
   const materialIds = [...new Set(input.materialIds)];
-  const productType = input.productType.trim().slice(0, 200);
+  const ideas = ideasFor(input.productIdeas, materialIds, input.variants);
+  const productType = (ideas ? ideasLabel([...ideas.values()].flat()) : input.productType).trim().slice(0, 200);
   const note = input.note.trim().slice(0, 1000);
   let styleRefPinIds = [...new Set(input.styleRefPinIds ?? [])].slice(0, MAX_STYLE_REF_PINS);
 
@@ -158,7 +160,7 @@ export async function createDesignSession(
   }
   if (materialIds.some((id) => !allowed.has(id))) return { error: "Có chất liệu không thuộc phiên catalog này." };
 
-  return saveDesignSession(user, { logoId: parent.logoId, parentId: parent.id, logoIsBadge: parent.logo.isBadge, materialIds, productType, variants: input.variants, note, styleRefPinIds });
+  return saveDesignSession(user, { logoId: parent.logoId, parentId: parent.id, logoIsBadge: parent.logo.isBadge, materialIds, productType, variants: input.variants, note, styleRefPinIds, ideas });
 }
 
 /**
@@ -169,10 +171,11 @@ export async function createDesignSession(
  */
 export async function createDirectDesignSession(
   user: SessionUser,
-  input: { logoId: string; materialIds: string[]; productType: string; variants: number; note: string; styleRefPinIds?: string[] },
+  input: { logoId: string; materialIds: string[]; productType: string; variants: number; note: string; styleRefPinIds?: string[]; productIdeas?: ProductIdeas },
 ): Promise<{ error?: string; sessionId?: string }> {
   const materialIds = [...new Set(input.materialIds)];
-  const productType = input.productType.trim().slice(0, 200);
+  const ideas = ideasFor(input.productIdeas, materialIds, input.variants);
+  const productType = (ideas ? ideasLabel([...ideas.values()].flat()) : input.productType).trim().slice(0, 200);
   const note = input.note.trim().slice(0, 1000);
   let styleRefPinIds = [...new Set(input.styleRefPinIds ?? [])].slice(0, MAX_STYLE_REF_PINS);
 
@@ -188,13 +191,32 @@ export async function createDirectDesignSession(
   const usable = await db.material.count({ where: { id: { in: materialIds }, isActive: true, referencePath: { not: null } } });
   if (usable !== materialIds.length) return { error: "Có chất liệu đã tắt hoặc chưa có ảnh tham chiếu." };
 
-  return saveDesignSession(user, { logoId: logo.id, parentId: null, logoIsBadge: logo.isBadge, materialIds, productType, variants: input.variants, note, styleRefPinIds });
+  return saveDesignSession(user, { logoId: logo.id, parentId: null, logoIsBadge: logo.isBadge, materialIds, productType, variants: input.variants, note, styleRefPinIds, ideas });
 }
 
 /** Phần chung của hai cách tạo phiên thiết kế: dựng ảnh cho từng chất liệu x phương án, kiểm tra hạn mức, lưu phiên và lượt dùng. */
+/**
+ * "Ý tưởng sản phẩm" (D153): mỗi chất liệu một danh sách sản phẩm, mỗi sản phẩm làm một ảnh thay cho các phương án của cùng
+ * một sản phẩm. Khóa là id chất liệu. Phiên vẫn có một nhãn chung ở productType ("Ý tưởng: ..."), còn sản phẩm của từng ảnh
+ * nằm trong layoutSnapshot.design.productType của ảnh đó.
+ */
+export type ProductIdeas = Record<string, string[]>;
+
+/** Chuẩn hóa ý tưởng đưa vào: mỗi chất liệu đúng `variants` sản phẩm (thiếu thì lặp vòng). Chất liệu nào không có ý tưởng thì coi như không dùng chế độ này. */
+function ideasFor(raw: ProductIdeas | undefined, materialIds: string[], variants: number): Map<string, string[]> | null {
+  if (!raw) return null;
+  const out = new Map<string, string[]>();
+  for (const id of materialIds) {
+    const list = fillIdeas((raw[id] ?? []).map((x) => x.trim().slice(0, 200)).filter(Boolean), variants);
+    if (list.length === 0) return null;
+    out.set(id, list);
+  }
+  return out;
+}
+
 async function saveDesignSession(
   user: SessionUser,
-  input: { logoId: string; parentId: string | null; logoIsBadge: boolean; materialIds: string[]; productType: string; variants: number; note: string; styleRefPinIds: string[] },
+  input: { logoId: string; parentId: string | null; logoIsBadge: boolean; materialIds: string[]; productType: string; variants: number; note: string; styleRefPinIds: string[]; ideas?: Map<string, string[]> | null },
 ): Promise<{ error?: string; sessionId?: string }> {
   const { materialIds, productType, note, styleRefPinIds } = input;
   const [materialRows, styles, settings] = await Promise.all([
@@ -232,7 +254,8 @@ async function saveDesignSession(
         style: styles[plan[mi][v]],
         variantIndex: v,
         imageNumber: number,
-        productType,
+        // chế độ ý tưởng (D153): mỗi phương án của chất liệu là một sản phẩm khác nhau
+        productType: input.ideas?.get(material.id)?.[v] ?? productType,
         note,
         template,
         settings,
@@ -310,7 +333,8 @@ export async function rebuildDesignImage(old: {
     style,
     variantIndex: old.variantIndex,
     imageNumber: snap.imageNumber ?? 1,
-    productType: session.productType ?? snap.design?.productType ?? "",
+    // sản phẩm của CHÍNH ảnh này trước (phiên "ý tưởng sản phẩm" mỗi ảnh một sản phẩm, D153), rồi mới tới nhãn chung của phiên
+    productType: snap.design?.productType || session.productType || "",
     note: session.note ?? "",
     template,
     settings,

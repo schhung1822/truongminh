@@ -243,3 +243,15 @@ describe("mã tham chiếu", () => {
     expect(refLegend(t, 1)).toEqual(["K1 = khách Anh Minh"]);
   });
 });
+
+describe("xin ý tưởng sản phẩm (D153)", () => {
+  const facts = { workshopName: "Xưởng A", staffName: "Lan", staffRole: "Sale", groupName: null, hasRecentImage: false, lastCatalogImages: 3, sheetNames: [], pending: null, knownRefs: [], now: "thứ Tư 09/12/2026 17:00" };
+  it("có lệnh thiết kế nhận y_tuong thì dặn bật cờ đó, không hỏi lại và không tự đặt tên sản phẩm", () => {
+    const p = buildSystemPrompt([{ name: "tao_thiet_ke_tu_catalog", usage: "chon*, san_pham, y_tuong", description: "Thiết kế." }], facts);
+    expect(p).toContain('ra lệnh thiết kế với "y_tuong": true và bỏ trống san_pham');
+    expect(p).toContain("Không hỏi lại họ muốn sản phẩm gì");
+  });
+  it("bot không có lệnh thiết kế (ví dụ bot chỉ tra cứu) thì không tốn dòng dặn này", () => {
+    expect(buildSystemPrompt([{ name: "tim_khach", usage: "ten*", description: "Tìm khách." }], facts)).not.toContain("y_tuong");
+  });
+});

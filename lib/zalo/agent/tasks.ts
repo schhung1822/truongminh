@@ -176,12 +176,19 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${url ? `:
     return;
   }
 
+  // phiên "ý tưởng sản phẩm" (D153): mỗi ảnh một sản phẩm khác nhau, nói rõ ảnh nào là món nào (số ảnh in ngay trên ảnh)
+  const products = rows.map((r) => {
+    const snap = r.layoutSnapshot as { imageNumber?: number; design?: { productType?: string } } | null;
+    return { n: snap?.imageNumber ?? 0, product: snap?.design?.productType?.trim() ?? "" };
+  });
+  const ideaLines = new Set(products.map((x) => x.product)).size > 1 && products.every((x) => x.product && x.n > 0) ? `\n${products.map((x) => `Ảnh ${x.n}: ${x.product}`).join("; ")}.` : "";
+
   const notes: string[] = [];
   if (failedRows.length > 0) notes.push(`${failedRows.length} ảnh bị lỗi`);
   if (stillOpen > 0) notes.push(`${stillOpen} ảnh chưa xong`);
   await sayToChat(
     task.chatId,
-    `Xong rồi ạ. ${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} (${brand.customer.name}): ${rows.length} ảnh${notes.length ? `, ${notes.join(", ")} (xem và tạo lại trên web)` : ""}. Em gửi ngay đây.${url ? `\nXem trên web: ${url}` : ""}`,
+    `Xong rồi ạ. ${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} (${brand.customer.name}): ${rows.length} ảnh${notes.length ? `, ${notes.join(", ")} (xem và tạo lại trên web)` : ""}. Em gửi ngay đây.${ideaLines}${url ? `\nXem trên web: ${url}` : ""}`,
   );
 
   const settings = await getZaloSettings();

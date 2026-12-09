@@ -6,6 +6,7 @@ import { MATERIAL_PICK_MARKER } from "@/lib/materials/suggest";
 import { ASSISTANT_MARKER, STEP_SUFFIX, TOOL_RESULT_PREFIX } from "@/lib/zalo/agent/protocol";
 import { LEARN_MARKER } from "@/lib/zalo/care-learn";
 import { PLAN_MARKER, POST_MARKER } from "@/lib/zalo/care-plan";
+import { IDEAS_MARKER } from "@/lib/design/ideas";
 
 /**
  * Chat AI qua kie.ai (kiểu OpenAI: POST {KIE_API_BASE}/{model}/v1/chat/completions, "Authorization: Bearer <key>").
@@ -163,6 +164,14 @@ export class MockChat implements ChatProvider {
         { date, time: "19:30", kind: code ? "IMAGE" : "TEXT", text: `(Mock) Mẫu mới tối nay (${i + 1}): logo trên mica trong suốt rất đẹp. Nhắn xưởng để được tư vấn.`, media: code, reason: "Giờ vàng buổi tối" },
       ]);
       return { text: JSON.stringify({ posts }), promptTokens: 20, completionTokens: 40 };
+    }
+    // Ý tưởng sản phẩm theo chất liệu (D153): trả vài món giả, viết kiểu JSON.stringify không nháy như model thật hay làm
+    if (sys.includes(IDEAS_MARKER)) {
+      const usr = input.messages.find((m) => m.role === "user")?.content.map((p) => (p.type === "text" ? p.text : "")).join(" ") ?? "";
+      const want = Number(/đề xuất đúng (\d+) sản phẩm/.exec(usr)?.[1] ?? 4);
+      const code = /- Mã: ([^\n]+)/.exec(usr)?.[1]?.trim() ?? "";
+      const all = ["ví cầm tay", "ốp điện thoại", "móc khóa", "túi tote", "mũ lưỡi trai"].map((x) => `(Mock ${code}) ${x}`);
+      return { text: `<text preserveWhitespace>{JSON.stringify({products:${JSON.stringify(all.slice(0, want))}},null,2)}</text>`, promptTokens: 30, completionTokens: 30 };
     }
     // Rút bài học của nhóm (D152): trả vài gạch đầu dòng giả, bọc thẻ như model thật hay làm để thử cả bộ đọc
     if (sys.includes(LEARN_MARKER)) {

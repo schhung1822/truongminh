@@ -57,8 +57,13 @@ export type PlanExec =
   | { kind: "catalog_all"; logoId: string }
   /** logo chưa có trong hệ thống: lấy ảnh vừa gửi trong cuộc chat, tạo khách/thương hiệu/logo lúc chạy */
   | { kind: "catalog_new_logo"; imageMessageId: string; customerName: string; brandName: string; mode: "ai" | "sheets" | "all"; sheetIds: string[] }
-  | { kind: "design_catalog"; parentSessionId: string; materialIds: string[]; productType: string; variants: number; note: string }
-  | { kind: "design_direct"; logoId: string; materialIds: string[]; pinIds: string[]; productType: string; variants: number; note: string }
+  /**
+   * `productIdeas` (D153): người ra lệnh xin ý tưởng thay vì nêu sản phẩm. Khóa là id chất liệu, giá trị là các sản phẩm AI
+   * đề xuất cho chất liệu đó, mỗi sản phẩm một ảnh (thay cho các phương án của cùng một sản phẩm). Chốt sẵn ở đây để lúc người
+   * ra lệnh đồng ý, bot làm đúng các sản phẩm đã nêu trong câu hỏi xác nhận.
+   */
+  | { kind: "design_catalog"; parentSessionId: string; materialIds: string[]; productType: string; variants: number; note: string; productIdeas?: Record<string, string[]> }
+  | { kind: "design_direct"; logoId: string; materialIds: string[]; pinIds: string[]; productType: string; variants: number; note: string; productIdeas?: Record<string, string[]> }
   | { kind: "design_pins"; logoId: string; pinIds: string[]; materialCount: number; productType: string; variants: number; note: string }
   /**
    * làm logo theo ẢNH MẪU tham chiếu gửi trong cuộc chat (D147). `logoId` = logo đã có trong hệ thống; null = logo MỚI, lấy từ
