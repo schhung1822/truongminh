@@ -76,6 +76,21 @@ describe("/help <mục>", () => {
     expect(helpText(ctx(), "chamsoc")).toContain("đăng B1 ngay");
   });
 
+  it("mục logo theo ảnh mẫu (D147): có câu mẫu cho logo đã có, logo mới, gắn lên sản phẩm; gõ tên mục kiểu nào cũng nhận", () => {
+    const mau = helpText(ctx(), "mau");
+    expect(mau).toContain("làm logo Cà phê Gió theo mẫu này");
+    expect(mau).toContain("gửi ảnh LOGO trước, ảnh MẪU sau");
+    expect(mau).toContain("gắn logo lên sản phẩm này");
+    expect(mau).toContain("@TM Bot làm logo Gió theo mẫu này");
+    expect(mau.length).toBeLessThan(2000);
+    for (const typed of ["theo mẫu", "ảnh mẫu", "gắn logo", "sản phẩm", "logo theo mẫu"]) expect(parseHelpTopic(typed), typed).toBe("mau");
+    expect(helpText(ctx())).toContain("/help mau");
+    // quyền Chỉ tra cứu và bot không có việc tạo ảnh thì không có mục này
+    expect(helpText(ctx({ access: "LOOKUP" }), "mau")).toContain("không tạo được ảnh mới");
+    expect(availableTopics(ctx({ access: "LOOKUP" }))).not.toContain("mau");
+    expect(availableTopics(ctx({ role: "CARE" }))).not.toContain("mau");
+  });
+
   it("chưa đặt tên tag thì câu mẫu dùng @Bot", () => {
     expect(helpText(ctx({ tagName: "" }), "nhom")).toContain("@Bot làm catalog");
   });

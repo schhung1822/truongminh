@@ -33,11 +33,12 @@ export type HelpCtx = {
   tagName: string;
 };
 
-export const HELP_TOPICS = ["anh", "gia", "tracuu", "chamsoc", "nhom", "lenh"] as const;
+export const HELP_TOPICS = ["anh", "mau", "gia", "tracuu", "chamsoc", "nhom", "lenh"] as const;
 export type HelpTopic = (typeof HELP_TOPICS)[number];
 
 const TOPIC_TITLE: Record<HelpTopic, string> = {
   anh: "tạo catalog, ảnh thiết kế",
+  mau: "logo theo ảnh mẫu, gắn logo lên sản phẩm",
   gia: "tính giá, lưu báo giá",
   tracuu: "tìm khách, lịch sử, chất liệu, hỏi kỹ thuật",
   chamsoc: "kịch bản chăm sóc nhóm",
@@ -46,7 +47,7 @@ const TOPIC_TITLE: Record<HelpTopic, string> = {
 };
 
 /** Nhóm việc của bot mà mỗi mục cần. */
-const TOPIC_CAP: Partial<Record<HelpTopic, Capability>> = { anh: "IMAGES", gia: "QUOTE", tracuu: "LOOKUP", chamsoc: "CARE" };
+const TOPIC_CAP: Partial<Record<HelpTopic, Capability>> = { anh: "IMAGES", mau: "IMAGES", gia: "QUOTE", tracuu: "LOOKUP", chamsoc: "CARE" };
 
 /** Cách gõ tên mục (đã bỏ dấu, bỏ khoảng trắng): "/help tạo ảnh", "/help bao gia", "/help kịch bản"... */
 const TOPIC_ALIASES: Record<string, HelpTopic> = {
@@ -54,6 +55,13 @@ const TOPIC_ALIASES: Record<string, HelpTopic> = {
   taoanh: "anh",
   catalog: "anh",
   thietke: "anh",
+  mau: "mau",
+  theomau: "mau",
+  anhmau: "mau",
+  logotheomau: "mau",
+  thamchieu: "mau",
+  sanpham: "mau",
+  ganlogo: "mau",
   gia: "gia",
   baogia: "gia",
   tinhgia: "gia",
@@ -98,7 +106,7 @@ function topicBlocked(t: HelpTopic, c: HelpCtx): string | null {
     return `${bot} (vai trò ${BOT_ROLE_LABEL[c.role]}) không nhận việc trong nhóm khách.`;
   if (cap && !roleHas(c.role, cap)) return `${bot} (vai trò ${BOT_ROLE_LABEL[c.role]}) không nhận việc ${TOPIC_TITLE[t]}. Nhắn cho bot khác của xưởng nếu cần.`;
   if (t === "chamsoc" && !c.care) return "Kịch bản chăm sóc nhóm đang tắt. Nhờ quản trị viên bật ở Cài đặt Zalo > Chăm sóc nhóm nếu cần.";
-  if (t === "anh" && !canWrite(c)) return `Quyền dùng bot của bạn là “${BOT_ACCESS_LABELS[c.access]}”: không tạo được ảnh mới. Bạn vẫn gửi lại được ảnh cũ (gõ /help tracuu).`;
+  if ((t === "anh" || t === "mau") && !canWrite(c)) return `Quyền dùng bot của bạn là “${BOT_ACCESS_LABELS[c.access]}”: không tạo được ảnh mới. Bạn vẫn gửi lại được ảnh cũ (gõ /help tracuu).`;
   return null;
 }
 
@@ -193,6 +201,31 @@ const TOPIC_TEXT: Record<HelpTopic, (c: HelpCtx) => string> = {
       "",
       `Lưu ý: mỗi lần tối đa ${MAX_DESIGN_MATERIALS} chất liệu; việc tốn từ ${CONFIRM_FROM_TASKS} lượt bot hỏi lại trước; đề xuất để quá ${minutes(PENDING_MAX_AGE_MS)} phút tự hết hiệu lực.`,
       `Trong nhóm khách thì tag bot trước: ${tag(c)} làm catalog cho logo này`,
+    ].join("\n"),
+
+  mau: (c) =>
+    [
+      "🧵 LOGO THEO ẢNH MẪU, GẮN LÊN SẢN PHẨM",
+      "Khách gửi ảnh một mẫu logo họ thích: bot vẽ logo của khách thành tấm logo đúng kiểu của mẫu (bot học cách làm, không chép hình và chữ trên mẫu). Mỗi ảnh tính 1 lượt.",
+      "",
+      "1) Khách đã có logo trong hệ thống: gửi ảnh mẫu, rồi nhắn",
+      "   làm logo Cà phê Gió theo mẫu này",
+      "2) Logo mới: gửi ảnh LOGO trước, ảnh MẪU sau, rồi nhắn",
+      "   làm logo này theo mẫu này, khách Anh Nam, thương hiệu Gió",
+      "3) Dùng chất liệu của xưởng (không nói thì chất liệu theo mẫu):",
+      "   làm logo Gió theo mẫu này bằng ZY-12 và SU-BAC",
+      "4) Giữ màu logo của khách (mặc định lấy màu theo mẫu):",
+      "   làm logo Gió theo mẫu này, giữ màu logo",
+      "",
+      "Có ảnh logo rồi, gửi ảnh sản phẩm và nhắn:",
+      "   gắn logo lên sản phẩm này",
+      "   gắn ảnh 2 lên sản phẩm này, ngực trái",
+      "",
+      "Bot luôn nói lại sẽ lấy ảnh nào (theo giờ gửi) và tốn mấy lượt, rồi chờ:",
+      "   ok → làm · thôi → bỏ · hoặc nói cần đổi gì",
+      "",
+      `Lưu ý: bot chỉ thấy ảnh gửi trong 24 giờ; ảnh mẫu là ảnh gửi gần nhất. Trong nhóm khách phải tag bot ở từng ảnh: ${tag(c)} làm logo Gió theo mẫu này`,
+      "Làm nhiều logo một lượt, chọn mẫu sản phẩm trong kho Pinterest: dùng trang Logo theo mẫu trên web.",
     ].join("\n"),
 
   gia: (c) =>

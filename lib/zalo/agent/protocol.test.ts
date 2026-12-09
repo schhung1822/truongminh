@@ -86,6 +86,15 @@ describe("buildSystemPrompt", () => {
     expect(both.length).toBeGreaterThan(none.length + 300);
   });
 
+  it("có lệnh làm logo theo ảnh mẫu thì dặn rõ không lẫn với catalog và lịch sử, và nhắc lệnh gắn lên sản phẩm (D147)", () => {
+    const ref: ToolSpec = { name: "tao_logo_theo_mau", usage: "logo", description: "Làm logo theo ảnh mẫu." };
+    expect(buildSystemPrompt(tools, facts)).not.toContain("THEO ẢNH MẪU");
+    const p = buildSystemPrompt([...tools, ref], facts);
+    expect(p).toContain("10. Làm logo THEO ẢNH MẪU khách gửi");
+    expect(p).toContain("lệnh tao_logo_theo_mau, không dùng tao_catalog hay tao_theo_lich_su");
+    expect(p).toContain("lệnh gan_logo_len_san_pham");
+  });
+
   it("dòng bối cảnh thêm (theo vai trò bot và nơi nhắn) được chép vào mục BỐI CẢNH", () => {
     const p = buildSystemPrompt(tools, { ...facts, notes: ["Kịch bản chăm sóc nhóm chỉ làm ở chat riêng với bot."] });
     expect(p).toContain("- Kịch bản chăm sóc nhóm chỉ làm ở chat riêng với bot.");
@@ -104,7 +113,7 @@ describe("buildSystemPrompt", () => {
     const p = buildSystemPrompt(tools, { ...facts, groupName: "Cà phê Gió", hasRecentImage: true, lastCatalogImages: 3, pending: "Em sẽ tạo 4 ảnh thiết kế móc khóa.", knownRefs: ["K1 = khách Anh Minh", "L1 = logo Lascote"] });
     expect(p).toContain('nhóm Zalo "Cà phê Gió"');
     expect(p).toContain("không nhắc khách khác");
-    expect(p).toContain("(dùng làm logo mới được): CÓ.");
+    expect(p).toContain("(dùng làm logo mới, ảnh mẫu, ảnh sản phẩm được): CÓ.");
     expect(p).toContain("có 3 ảnh");
     expect(p).toContain("ĐANG CHỜ XÁC NHẬN: Em sẽ tạo 4 ảnh thiết kế móc khóa.");
     expect(p).toContain("MÃ ĐÃ BIẾT: K1 = khách Anh Minh; L1 = logo Lascote.");

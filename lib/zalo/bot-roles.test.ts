@@ -42,14 +42,14 @@ describe("vai trò của bot", () => {
     const names = toolNames().filter((x) => x !== "xac_nhan" && x !== "huy");
     for (const n of names) expect(roleAllows("FULL", n), n).toBe(true);
     // Trợ lý bán hàng: tra cứu, tạo ảnh, báo giá; không đụng kịch bản chăm sóc
-    for (const n of ["tim_khach", "tao_catalog", "tao_thiet_ke", "tinh_gia", "luu_bao_gia", "hoi_kien_thuc", "xem_chat_lieu"]) expect(roleAllows("SALES", n), n).toBe(true);
+    for (const n of ["tim_khach", "tao_catalog", "tao_thiet_ke", "tao_logo_theo_mau", "gan_logo_len_san_pham", "tinh_gia", "luu_bao_gia", "hoi_kien_thuc", "xem_chat_lieu"]) expect(roleAllows("SALES", n), n).toBe(true);
     for (const n of ["xem_kich_ban", "len_kich_ban", "sua_bai", "them_bai", "bo_bai", "dang_bai"]) expect(roleAllows("SALES", n), n).toBe(false);
     // Chăm sóc nhóm: chỉ kịch bản
     for (const n of ["xem_kich_ban", "len_kich_ban", "sua_bai", "them_bai", "bo_bai", "dang_bai"]) expect(roleAllows("CARE", n), n).toBe(true);
-    for (const n of ["tim_khach", "xem_lich_su", "tao_catalog", "tinh_gia", "hoi_kien_thuc"]) expect(roleAllows("CARE", n), n).toBe(false);
+    for (const n of ["tim_khach", "xem_lich_su", "tao_catalog", "tao_logo_theo_mau", "gan_logo_len_san_pham", "tinh_gia", "hoi_kien_thuc"]) expect(roleAllows("CARE", n), n).toBe(false);
     // Chỉ tra cứu
     expect(roleAllows("LOOKUP", "tim_khach")).toBe(true);
-    for (const n of ["tao_catalog", "tinh_gia", "len_kich_ban"]) expect(roleAllows("LOOKUP", n), n).toBe(false);
+    for (const n of ["tao_catalog", "tao_logo_theo_mau", "gan_logo_len_san_pham", "tinh_gia", "len_kich_ban"]) expect(roleAllows("LOOKUP", n), n).toBe(false);
     // Chỉ gửi tin: không lệnh nào
     for (const n of [...names, "xac_nhan", "huy"]) expect(roleAllows("SILENT", n), n).toBe(false);
     // lệnh lạ thì từ chối

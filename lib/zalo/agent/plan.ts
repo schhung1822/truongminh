@@ -59,6 +59,22 @@ export type PlanExec =
   | { kind: "design_catalog"; parentSessionId: string; materialIds: string[]; productType: string; variants: number; note: string }
   | { kind: "design_direct"; logoId: string; materialIds: string[]; pinIds: string[]; productType: string; variants: number; note: string }
   | { kind: "design_pins"; logoId: string; pinIds: string[]; materialCount: number; productType: string; variants: number; note: string }
+  /**
+   * làm logo theo ẢNH MẪU tham chiếu gửi trong cuộc chat (D147). `logoId` = logo đã có trong hệ thống; null = logo MỚI, lấy từ
+   * ảnh `newLogo.imageMessageId` (tạo khách/thương hiệu/logo lúc chạy). `sampleMessageId` = tin mang ảnh mẫu.
+   */
+  | {
+      kind: "ref_logo";
+      logoId: string | null;
+      newLogo: { imageMessageId: string; customerName: string; brandName: string } | null;
+      sampleMessageId: string;
+      materialIds: string[];
+      colorFrom: "sample" | "logo";
+      variants: number;
+      note: string;
+    }
+  /** gắn các ảnh logo đã tạo lên sản phẩm (D147): sản phẩm là ảnh gửi trong cuộc chat (`productMessageId`) và/hoặc mẫu Pinterest */
+  | { kind: "on_product"; parentSessionId: string; sourceImageIds: string[]; productMessageId: string | null; pinIds: string[]; productName: string; note: string }
   /** đăng NGAY một bài chăm sóc vào nhóm khách (D138): không tốn lượt tạo ảnh nhưng không rút lại được, nên cũng hỏi xác nhận */
   | { kind: "care_publish"; postId: string; groupName: string };
 

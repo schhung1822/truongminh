@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
+import { readSessionMode, type SessionMode } from "@/lib/jobs/session-mode";
 import type { MaterialSignal } from "./plan";
 
 /**
@@ -11,7 +12,8 @@ import type { MaterialSignal } from "./plan";
 export type CustomerHistory = {
   customer: { id: string; name: string };
   logos: { id: string; brandName: string; note: string | null; createdAt: Date }[];
-  sessions: { id: string; type: "CATALOG" | "DESIGN"; logoId: string; createdAt: Date; productType: string | null; images: number; materialCodes: string[] }[];
+  /** `mode`: phiên "logo theo mẫu tham chiếu" hoặc "gắn logo lên sản phẩm" (D146); null = catalog hoặc thiết kế thường */
+  sessions: { id: string; type: "CATALOG" | "DESIGN"; mode: SessionMode["kind"] | null; logoId: string; createdAt: Date; productType: string | null; images: number; materialCodes: string[] }[];
   signals: MaterialSignal[];
   /** mẫu Pinterest đã thích, của logo đang làm trước rồi tới các logo khác, mới nhất trước */
   favoritePins: { id: string; title: string; boardName: string; logoId: string }[];
@@ -43,6 +45,7 @@ export async function loadCustomerHistory(customerId: string, focusLogoId?: stri
         logoId: true,
         createdAt: true,
         productType: true,
+        aiAnalysis: true,
         selectedMaterials: { select: { material: { select: { code: true } } }, take: 12 },
         _count: { select: { images: { where: { status: "SUCCESS", retries: { none: {} } } } } },
       },
@@ -63,8 +66,17 @@ export async function loadCustomerHistory(customerId: string, focusLogoId?: stri
 
   // Loại sản phẩm để khỏi hỏi lại: lượt thiết kế gần nhất của ĐÚNG logo đang làm, chưa có thì của logo khác cùng khách
   // (khách làm móc khóa cho thương hiệu này không có nghĩa là thương hiệu kia cũng làm móc khóa).
-  const designWithProduct = (logoFilter: string | { in: string[] }) =>
-    db.consultSession.findFirst({ where: { logoId: logoFilter, type: "DESIGN", productType: { not: null } }, orderBy: { createdAt: "desc" }, select: { productType: true } });
+  // Lượt "gắn logo lên sản phẩm" (D146) cũng là phiên DESIGN có ghi tên sản phẩm, nhưng đó là tên sản phẩm của khách ("áo khoác
+  // gió") chứ không phải loại hàng xưởng làm ("móc khóa"): bỏ qua, lấy lượt thiết kế thường gần nhất.
+  const designWithProduct = async (logoFilter: string | { in: string[] }) =>
+    (
+      await db.consultSession.findMany({
+        where: { logoId: logoFilter, type: "DESIGN", productType: { not: null } },
+        orderBy: { createdAt: "desc" },
+        take: 8,
+        select: { productType: true, aiAnalysis: true },
+      })
+    ).find((s) => !readSessionMode(s.aiAnalysis)) ?? null;
   const lastDesign = (focusLogoId ? await designWithProduct(focusLogoId) : null) ?? (await designWithProduct({ in: logoIds }));
 
   const usable = (m: { isActive: boolean; referencePath: string | null }) => m.isActive && !!m.referencePath;
@@ -84,6 +96,7 @@ export async function loadCustomerHistory(customerId: string, focusLogoId?: stri
     sessions: sessions.map((s) => ({
       id: s.id,
       type: s.type,
+      mode: readSessionMode(s.aiAnalysis)?.kind ?? null,
       logoId: s.logoId,
       createdAt: s.createdAt,
       productType: s.productType,

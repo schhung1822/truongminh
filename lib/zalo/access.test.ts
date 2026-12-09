@@ -54,7 +54,11 @@ describe("toolAllowed", () => {
       expect(names, t).toContain(t);
       expect(toolAllowed("LOOKUP", t), t).toBe(true);
     }
-    for (const t of ["tao_catalog", "tao_thiet_ke", "tao_thiet_ke_tu_catalog", "tao_theo_lich_su", "xac_nhan"]) expect(toolAllowed("LOOKUP", t), t).toBe(false);
+    // gan_logo_len_san_pham không mang tên tao_... nhưng cũng tạo ảnh mới (D147): phải nằm trong danh sách chặn
+    for (const t of ["tao_catalog", "tao_thiet_ke", "tao_thiet_ke_tu_catalog", "tao_theo_lich_su", "tao_logo_theo_mau", "gan_logo_len_san_pham", "xac_nhan"]) {
+      if (t !== "xac_nhan") expect(names, t).toContain(t);
+      expect(toolAllowed("LOOKUP", t), t).toBe(false);
+    }
   });
 
   it("Không dùng bot thì không chạy lệnh nào", () => {

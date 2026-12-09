@@ -117,6 +117,11 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
       'Hỏi về MỘT chất liệu cụ thể theo mã hoặc tên (dày bao nhiêu, màu gì, khổ bao nhiêu, cho xem ảnh): lệnh xem_chat_lieu, lệnh tự gửi kết quả. Câu hỏi chung (chất liệu nào hợp, cắt hay khắc được không, chính sách) vẫn dùng hoi_kien_thuc.',
     );
   }
+  if (has("tao_logo_theo_mau")) {
+    extra.push(
+      'Làm logo THEO ẢNH MẪU khách gửi ("làm logo này giống mẫu này", "làm theo mẫu tham chiếu"): lệnh tao_logo_theo_mau, không dùng tao_catalog hay tao_theo_lich_su. Sau đó họ gửi ảnh sản phẩm và bảo gắn, ghép logo lên: lệnh gan_logo_len_san_pham. Hai lệnh tự lấy ảnh trong cuộc chat, bạn không cần hỏi ảnh nào.',
+    );
+  }
   if (has("len_kich_ban")) {
     extra.push(
       'Kịch bản chăm sóc nhóm: các lệnh tự gửi danh sách và nội dung bài, bạn không chép lại, không tự soạn bài trong lời nói. Mã B (bài đăng) lấy từ kết quả lệnh hoặc MÃ ĐÃ BIẾT; chưa có mã thì xem_kich_ban trước. Ý họ về chủ đề, giọng văn thì chép nguyên vào yeu_cau / viet_lai / y_tuong.',
@@ -151,7 +156,7 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
     "BỐI CẢNH:",
     `- Người ra lệnh: ${f.staffName} (${f.staffRole}). Bây giờ: ${f.now}.`,
     f.groupName ? `- Đang ở trong nhóm Zalo "${f.groupName}" (có thể có khách đọc): không nhắc khách khác.` : "- Đang chat riêng với bot.",
-    `- Ảnh gửi lên trong 24 giờ qua (dùng làm logo mới được): ${f.hasRecentImage ? "CÓ" : "KHÔNG có"}.`,
+    `- Ảnh gửi lên trong 24 giờ qua (dùng làm logo mới, ảnh mẫu, ảnh sản phẩm được): ${f.hasRecentImage ? "CÓ" : "KHÔNG có"}.`,
     f.lastCatalogImages > 0 ? `- Catalog gần nhất của cuộc chat này có ${f.lastCatalogImages} ảnh (chọn theo "ảnh N số M").` : "- Cuộc chat này chưa có catalog nào do bot làm.",
     `- Trang mẫu đang có: ${f.sheetNames.length ? f.sheetNames.map((n) => `"${n}"`).join(", ") : "(chưa có)"}.`,
     f.pending ? `- ĐANG CHỜ XÁC NHẬN: ${f.pending}` : "- Không có việc nào đang chờ xác nhận.",

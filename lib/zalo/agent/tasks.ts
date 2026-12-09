@@ -5,6 +5,7 @@ import { getEnv } from "@/lib/env";
 import { compareSessionImages } from "@/lib/jobs/order";
 import { readAiState } from "@/lib/jobs/ai-state";
 import { hintForError } from "@/lib/jobs/error-hint";
+import { readSessionMode } from "@/lib/jobs/session-mode";
 import { syncSession } from "@/lib/jobs/process";
 import { shared } from "@/lib/jobs/throttle";
 import { getStorage } from "@/lib/storage";
@@ -149,7 +150,9 @@ async function deliver(taskId: string, stillOpen: number): Promise<void> {
 
   const brand = task.session.logo.brand;
   const url = publicSessionUrl(getEnv().APP_URL, task.sessionId);
-  const what = task.kind === "CATALOG" ? "catalog chất liệu" : "ảnh thiết kế";
+  // hai kiểu phiên của D146 cũng là việc "DESIGN" nhưng có tên gọi riêng để người ra lệnh biết đang nhận ảnh gì
+  const mode = readSessionMode(task.session.aiAnalysis)?.kind ?? null;
+  const what = task.kind === "CATALOG" ? "catalog chất liệu" : mode === "refLogo" ? "ảnh logo theo mẫu" : mode === "onProduct" ? "ảnh gắn logo lên sản phẩm" : "ảnh thiết kế";
   /** việc không ra ảnh, hoặc ảnh không tới được cuộc chat: ghi vào nhật ký sự cố của trợ lý (D130) */
   const failed = (detail: string) =>
     logIssue({ kind: "TASK_FAILED", chatId: task.chatId, isGroup: task.chatType === "GROUP", staffName: task.user.name, detail: `${detail}${url ? ` | Phiên: ${url}` : ""}` });
@@ -226,6 +229,9 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${url ? `:
 
   if (task.kind === "CATALOG" && sent > 0) {
     await sayToChat(task.chatId, 'Muốn xem thiết kế, anh/chị tag em và nói theo số trên ảnh, ví dụ: "ảnh 1 số 3 và 5 làm móc khóa".');
+  }
+  if (mode === "refLogo" && sent > 0 && !task.resend) {
+    await sayToChat(task.chatId, 'Muốn xem logo trên sản phẩm, anh/chị gửi ảnh sản phẩm rồi tag em và nói "gắn logo lên sản phẩm này" (hoặc "gắn ảnh 2 lên sản phẩm này").');
   }
   if (sent < rows.length) await sayToChat(task.chatId, `Em gửi được ${sent}/${rows.length} ảnh${lastError ? ` (${lastError.slice(0, 200)})` : ""}.${url ? ` Xem đủ ảnh tại ${url}` : ""}`);
   await finish(sent > 0 ? "DONE" : "FAILED", `Gửi ${sent}/${rows.length} ảnh`, sent < rows.length ? lastError : null);

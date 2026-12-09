@@ -16,7 +16,7 @@ export const BOT_ACCESS_LABELS: Record<ZaloBotAccess, string> = {
 };
 
 export const BOT_ACCESS_DESC: Record<ZaloBotAccess, string> = {
-  FULL: "Tra cứu, tính giá, tạo catalog và ảnh thiết kế (ảnh tính vào hạn mức ngày của người đó), lên và đăng kịch bản chăm sóc nhóm.",
+  FULL: "Tra cứu, tính giá, tạo catalog, ảnh thiết kế, logo theo ảnh mẫu và ảnh gắn logo lên sản phẩm (ảnh tính vào hạn mức ngày của người đó), lên và đăng kịch bản chăm sóc nhóm.",
   LOOKUP: "Tìm khách, xem lịch sử, tính giá và lưu báo giá, hỏi kỹ thuật, gửi lại ảnh cũ, xem kịch bản chăm sóc. Không tạo ảnh mới, không sửa hay đăng kịch bản.",
   NONE: "Bot không nhận lệnh của người này, mã ghép nối không dùng được.",
 };
@@ -29,7 +29,7 @@ export function isBotAccess(v: unknown): v is ZaloBotAccess {
  * Các lệnh của trợ lý tạo ra ảnh MỚI (tốn lượt tạo ảnh, tốn tiền AI): chỉ quyền Đầy đủ mới chạy được. "xac_nhan" chạy việc
  * đang chờ xác nhận, mà việc chờ xác nhận nào cũng là tạo ảnh. Có test đối chiếu danh sách này với lib/zalo/agent/tools.ts.
  */
-export const CREATE_TOOLS: ReadonlySet<string> = new Set(["tao_theo_lich_su", "tao_thiet_ke", "tao_catalog", "tao_thiet_ke_tu_catalog", "xac_nhan"]);
+export const CREATE_TOOLS: ReadonlySet<string> = new Set(["tao_theo_lich_su", "tao_thiet_ke", "tao_catalog", "tao_thiet_ke_tu_catalog", "tao_logo_theo_mau", "gan_logo_len_san_pham", "xac_nhan"]);
 
 /**
  * Các lệnh thay đổi kịch bản chăm sóc nhóm (D138): viết bài bằng AI, sửa, thêm, bỏ, đăng vào nhóm khách. Cũng chỉ quyền Đầy đủ

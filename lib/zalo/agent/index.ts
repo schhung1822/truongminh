@@ -30,6 +30,7 @@ const AGENT_HELP = [
   '• "Tạo ảnh cho khách Minh theo mẫu khách từng ưng": em xem lịch sử, đề xuất rồi làm khi anh/chị đồng ý.',
   '• Gửi logo kèm "làm catalog cho logo này, khách Anh Nam, thương hiệu Gió": em để AI chọn chất liệu hợp logo.',
   '• "Ảnh 2 số 3 và 5 làm móc khóa": thiết kế từ catalog vừa gửi (số theo số in trên ảnh).',
+  '• Gửi ảnh mẫu kèm "làm logo Gió theo mẫu này": em làm logo đúng kiểu của mẫu; rồi gửi ảnh sản phẩm kèm "gắn logo lên sản phẩm này".',
   '• "Báo giá ảnh 2 số 3, logo rộng 5 cm, 1000 cái", "tính giá mẫu vừa thiết kế, cao 3 cm" hoặc "tính giá logo Gió bằng ZY-12, rộng 4,5 cm"; xong nhắn "lưu báo giá" để lưu.',
   '• "Khách Lascote từng làm gì?", "gửi lại mẫu lần trước", "xong chưa?", "còn bao nhiêu lượt?".',
   '• Hỏi kỹ thuật: "mẫu dày 0.3 mm khắc được không?".',
@@ -68,7 +69,7 @@ export async function handleAgentMessage(input: AgentInput): Promise<boolean> {
 
   // ảnh kèm tag nhưng không có lời dặn: chỉ ghi nhận logo
   if (input.kind === "IMAGE" && !tag.text) {
-    await say('Em đã nhận ảnh này. Anh/chị nhắn tiếp việc cần làm (ví dụ "làm catalog cho logo này, khách Anh Nam, thương hiệu Gió") em sẽ dùng ảnh vừa gửi làm logo.');
+    await say('Em đã nhận ảnh này. Anh/chị nhắn tiếp việc cần làm, ví dụ "làm catalog cho logo này, khách Anh Nam, thương hiệu Gió" (ảnh là logo), "làm logo Gió theo mẫu này" (ảnh là mẫu tham chiếu) hoặc "gắn logo lên sản phẩm này" (ảnh là sản phẩm).');
     return true;
   }
   if (!tag.text) {

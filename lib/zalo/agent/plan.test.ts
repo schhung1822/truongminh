@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { confirmQuestion, CONFIRM_FROM_TASKS, HISTORY_MAX_MATERIALS, needsConfirm, PENDING_MAX_AGE_MS, pendingAlive, planFromHistory, rankMaterials, whyMaterial, type MaterialSignal, type PendingPlan } from "./plan";
+import { confirmQuestion, CONFIRM_FROM_TASKS, execCapability, HISTORY_MAX_MATERIALS, needsConfirm, PENDING_MAX_AGE_MS, pendingAlive, planFromHistory, rankMaterials, whyMaterial, type MaterialSignal, type PendingPlan } from "./plan";
 
 const sig = (code: string, source: MaterialSignal["source"], over: Partial<MaterialSignal> = {}): MaterialSignal => ({ materialId: code.toLowerCase(), code, name: `Chất liệu ${code}`, usable: true, source, sameLogo: false, at: 1000, ...over });
 
@@ -73,6 +73,12 @@ describe("việc chờ xác nhận", () => {
   it("câu hỏi xác nhận ghi rõ việc, số lượt và lượt còn lại", () => {
     expect(confirmQuestion(plan("x"), 12)).toBe('Em sẽ tạo catalog cho logo Gió.\nTốn khoảng 3 lượt tạo ảnh (hôm nay còn 12 lượt). Anh/chị nhắn "ok" để em làm, hoặc nói cần đổi gì ạ.');
     expect(confirmQuestion(plan("x"), null)).not.toContain("hôm nay còn"); // quản trị viên không có hạn mức
+  });
+
+  it("làm logo theo ảnh mẫu và gắn logo lên sản phẩm (D147) là việc tạo ảnh: bot không có việc tạo ảnh thì không chạy được khi xác nhận", () => {
+    expect(execCapability({ kind: "ref_logo", logoId: "l1", newLogo: null, sampleMessageId: "m1", materialIds: [], colorFrom: "sample", variants: 1, note: "" })).toBe("IMAGES");
+    expect(execCapability({ kind: "on_product", parentSessionId: "s1", sourceImageIds: ["i1"], productMessageId: "m2", pinIds: [], productName: "", note: "" })).toBe("IMAGES");
+    expect(execCapability({ kind: "care_publish", postId: "p1", groupName: "Gió" })).toBe("CARE");
   });
 
   it("lý do chọn chất liệu", () => {

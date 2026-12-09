@@ -236,6 +236,20 @@ export class MockChat implements ChatProvider {
           args: { ...(width ? { rong_cm: width } : {}), ...(code ? { chat_lieu: [code] } : {}), ...(nums.length ? { chon: [{ anh: image ? Number(image) : null, o: nums }] } : {}), ...(qty.length ? { so_luong: qty } : {}) },
         });
       }
+      // logo theo ảnh mẫu, gắn logo lên sản phẩm (D147): "làm logo Gió theo mẫu này bằng chất liệu ZY-12", "gắn ảnh 2 lên sản phẩm này"
+      if (/gắn (logo|ảnh)|ghép logo/.test(t)) {
+        const product = /lên\s+(áo[^,.?!]*|túi[^,.?!]*|mũ[^,.?!]*)/i.exec(said)?.[1]?.trim();
+        return reply({ tool: "gan_logo_len_san_pham", args: { ...(image ? { anh: [Number(image)] } : {}), ...(product ? { san_pham: product } : {}) } });
+      }
+      if (/theo (ảnh )?mẫu (này|tham chiếu|khách gửi)|giống mẫu/.test(t)) {
+        const brandName = /thương hiệu\s+([^,.?!]+)/i.exec(said)?.[1]?.trim();
+        const logoName = /logo\s+(?!này\b)([^,.?!]+?)\s+(?:theo|giống)/i.exec(said)?.[1]?.trim();
+        const code = /chất liệu\s+([\w-]+)/i.exec(said)?.[1];
+        return reply({
+          tool: "tao_logo_theo_mau",
+          args: { ...(logoName ? { logo: logoName } : {}), ...(customer ? { khach: customer } : {}), ...(brandName ? { thuong_hieu: brandName } : {}), ...(code ? { chat_lieu: [code] } : {}), ...(/màu logo/.test(t) ? { mau_sac: "theo_logo" } : {}) },
+        });
+      }
       if (nums.length) return reply({ tool: "tao_thiet_ke_tu_catalog", args: { chon: [{ anh: image ? Number(image) : null, o: nums }], san_pham: /móc khóa/.test(t) ? "móc khóa" : "tem nhãn" } });
       if (/catalog|mẫu chất liệu|logo/.test(t)) return reply({ tool: "tao_catalog", args: { kieu: "bo_mac_dinh" } });
       if (customer) return reply({ tool: "tim_khach", args: { ten: customer } });
