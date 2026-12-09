@@ -158,7 +158,7 @@ export type CareGroupView = { name: string; careEnabled: boolean; postsPerDay: n
 export function groupsText(groups: CareGroupView[]): string {
   if (groups.length === 0) return "Chưa có nhóm Zalo nào đang bật trong hệ thống.";
   const lines = groups.map(
-    (g) => `• ${g.name}: ${g.pending > 0 ? `${g.pending} bài chờ đăng` : "chưa có bài chờ đăng"}${g.careEnabled ? `, tự lên kịch bản ${g.postsPerDay} bài/ngày` : ""}${g.hasInsight ? "" : ", chưa có mô tả nhóm"}`,
+    (g) => `• ${g.name}: ${g.pending > 0 ? `${g.pending} bài chờ đăng` : "chưa có bài chờ đăng"}${g.careEnabled ? `, tự lên kịch bản tối đa ${g.postsPerDay} bài/ngày` : ""}${g.hasInsight ? "" : ", chưa có mô tả nhóm"}`,
   );
   return [`Xưởng có ${groups.length} nhóm:`, ...lines, "", 'Anh/chị nhắn kiểu "lên kịch bản nhóm <tên> 2 ngày, chủ đề ..." hoặc "xem kịch bản nhóm <tên>".'].join("\n");
 }

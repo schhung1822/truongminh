@@ -4,6 +4,7 @@ import { SUPPLIER_AI_MARKER } from "@/lib/fb/supplier-ai";
 import { aiNotice, chatIssueKind, type NoticeVoice } from "./notice";
 import { MATERIAL_PICK_MARKER } from "@/lib/materials/suggest";
 import { ASSISTANT_MARKER, STEP_SUFFIX, TOOL_RESULT_PREFIX } from "@/lib/zalo/agent/protocol";
+import { LEARN_MARKER } from "@/lib/zalo/care-learn";
 import { PLAN_MARKER, POST_MARKER } from "@/lib/zalo/care-plan";
 
 /**
@@ -162,6 +163,12 @@ export class MockChat implements ChatProvider {
         { date, time: "19:30", kind: code ? "IMAGE" : "TEXT", text: `(Mock) Mẫu mới tối nay (${i + 1}): logo trên mica trong suốt rất đẹp. Nhắn xưởng để được tư vấn.`, media: code, reason: "Giờ vàng buổi tối" },
       ]);
       return { text: JSON.stringify({ posts }), promptTokens: 20, completionTokens: 40 };
+    }
+    // Rút bài học của nhóm (D152): trả vài gạch đầu dòng giả, bọc thẻ như model thật hay làm để thử cả bộ đọc
+    if (sys.includes(LEARN_MARKER)) {
+      const usr = input.messages.find((m) => m.role === "user")?.content.map((p) => (p.type === "text" ? p.text : "")).join(" ") ?? "";
+      const group = /Nhóm: ([^\n]+)/.exec(usr)?.[1]?.trim() ?? "";
+      return { text: `<escape>- (Mock) Nhóm ${group} phản hồi nhiều hơn với bài hỏi ý kiến đăng buổi tối\n- (Mock) Bài chỉ chữ dài ít được phản hồi, nên viết ngắn và kết bằng một câu hỏi</escape>`, promptTokens: 30, completionTokens: 40 };
     }
     // Viết hoặc viết lại một bài chăm sóc theo yêu cầu (D138): trả bài giả có nhắc lại yêu cầu để test nhận ra
     if (sys.includes(POST_MARKER)) {

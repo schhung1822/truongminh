@@ -43,16 +43,19 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { parseFixedTimes } from "@/lib/zalo/care-learn";
 import { topicLabel } from "@/lib/zalo/care-topics";
 import type { Bucket } from "@/lib/zalo/care-stats";
 import {
   addPostAction,
+  clearLearnedAction,
   deleteAssetAction,
   deletePostAction,
   generateAllPlansAction,
   generatePlanAction,
   listMediaPicksAction,
   publishPostAction,
+  relearnGroupAction,
   runDueAction,
   saveGroupCareAction,
   skipPostAction,
@@ -88,7 +91,31 @@ export type GroupStatsVM = {
   byKind: Bucket[];
   best: { id: string; text: string; replies: number; sentAt: string; topic: string | null }[];
 };
-export type GroupVM = { id: string; name: string; insight: string; careEnabled: boolean; postsPerDay: number; posts: PostVM[]; stats: GroupStatsVM | null };
+/** Lịch hệ thống sẽ dùng cho nhóm trong vài ngày tới, kèm lý do (D152). Tính ở máy chủ bằng đúng hàm của lúc lên kịch bản. */
+export type ScheduleVM = {
+  mode: "AUTO" | "FIXED";
+  days: { date: string; label: string; times: string[]; trial: string | null }[];
+  why: string[];
+  /** các giờ đã từng đăng: số bài và số bài có phản hồi */
+  hours: { hour: number; posts: number; withReply: number }[];
+};
+export type GroupVM = {
+  id: string;
+  name: string;
+  insight: string;
+  careEnabled: boolean;
+  postsPerDay: number;
+  scheduleMode: "AUTO" | "FIXED";
+  /** các giờ cố định đã lưu, dạng "08:00, 20:00" */
+  fixedTimes: string;
+  /** bài học hệ thống tự rút từ các bài đã đăng; null = chưa có */
+  learned: { text: string; at: string | null; posts: number } | null;
+  /** số bài đã đăng trong khoảng tính hiệu quả */
+  measured: number;
+  schedule: ScheduleVM;
+  posts: PostVM[];
+  stats: GroupStatsVM | null;
+};
 export type AssetVM = { id: string; kind: "IMAGE" | "VIDEO"; title: string; description: string | null; url: string | null; sizeMb: number };
 
 type R = { error?: string; ok?: string };
@@ -181,7 +208,7 @@ export function CareBoard({
             <CardContent className="flex flex-col items-center gap-2 py-10 text-center">
               <UsersIcon className="size-8 text-muted-foreground" />
               <p className="font-medium">Chưa có nhóm Zalo nào đang bật</p>
-              <p className="text-sm text-muted-foreground">Thêm bot vào nhóm khách rồi bật nhóm ở Cài đặt Zalo &gt; Nhóm và gửi ảnh.</p>
+              <p className="text-sm text-muted-foreground">Thêm bot vào nhóm khách rồi bật nhóm ở Kết nối &gt; Zalo &gt; Nhóm.</p>
             </CardContent>
           </Card>
         ) : (
@@ -453,7 +480,7 @@ function GroupPane({
           </TabsContent>
 
           <TabsContent value="stats">
-            <StatsView stats={group.stats} recording={recording} statsDays={statsDays} />
+            <StatsView stats={group.stats} hours={group.schedule.hours} recording={recording} statsDays={statsDays} />
           </TabsContent>
         </Tabs>
       </CardContent>
@@ -491,6 +518,77 @@ function MediaPreview({ media, className }: { media: PostVM["media"]; className?
   );
 }
 
+/**
+ * Giờ đăng của một bài, sửa được ngay tại chỗ: bấm vào giờ, gõ giờ mới, Enter (hoặc bấm ra ngoài) là lưu; Esc là thôi.
+ * Chỉ bài chưa đăng mới sửa được. Bài đổi giờ tay được coi là "đã sửa tay" nên AI lên lại kịch bản không ghi đè giờ đó.
+ * Muốn đổi cả NGÀY thì dùng nút Sửa.
+ */
+function PostTime({ post }: { post: PostVM }) {
+  const { act, pending } = useAct();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(post.time);
+  const editable = post.status === "PLANNED" || post.status === "FAILED";
+
+  function save() {
+    setEditing(false);
+    if (!value.trim() || value.trim() === post.time) return setValue(post.time);
+    // nhận nhiều cách gõ: "9:40", "0940", "21h30", "21h" (cùng bộ đọc với ô giờ cố định của nhóm)
+    const typed = /^\d{3,4}$/.test(value.trim()) ? value.trim().replace(/(\d{2})$/, ":$1") : value;
+    const time = parseFixedTimes(typed)[0];
+    if (!time) {
+      toast.error("Giờ chưa đúng. Gõ dạng 09:30 hoặc 21h.");
+      return setValue(post.time);
+    }
+    if (time === post.time) return setValue(post.time);
+    setValue(time);
+    // lỗi thì useAct tự báo; trang nạp lại xong thì giờ hiện theo dữ liệu thật (post.time)
+    act(() => updatePostAction(post.id, { text: post.text, date: post.date, time, media: post.media?.value ?? null }));
+  }
+
+  if (!editable) return <p className="py-0.5 text-sm font-semibold tabular-nums">{post.time}</p>;
+  if (editing) {
+    return (
+      // ô chữ thường chứ không dùng ô giờ của trình duyệt: ô đó hiện kiểu 12 giờ (AM/PM) trên máy đặt tiếng Anh và bị cắt chữ
+      <input
+        type="text"
+        inputMode="numeric"
+        maxLength={5}
+        placeholder="HH:MM"
+        autoFocus
+        onFocus={(e) => e.currentTarget.select()}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+          if (e.key === "Escape") {
+            setValue(post.time);
+            setEditing(false);
+          }
+        }}
+        aria-label="Giờ đăng mới"
+        className="w-full rounded-md border border-primary bg-background px-0.5 py-0.5 text-center text-sm font-semibold tabular-nums outline-none"
+      />
+    );
+  }
+  return (
+    <button
+      type="button"
+      disabled={pending}
+      onClick={() => {
+        setValue(post.time);
+        setEditing(true);
+      }}
+      title="Bấm để đổi giờ đăng"
+      aria-label={`Giờ đăng ${post.time}, bấm để đổi`}
+      className="group/time flex items-center gap-1 rounded-md px-1 py-0.5 text-sm font-semibold tabular-nums underline decoration-dotted decoration-muted-foreground/60 underline-offset-4 hover:bg-background hover:decoration-solid"
+    >
+      {pending ? <Loader2Icon className="size-3 animate-spin text-muted-foreground" /> : <PencilIcon className="size-3 text-muted-foreground opacity-60 group-hover/time:opacity-100" />}
+      {pending ? value : post.time}
+    </button>
+  );
+}
+
 function PostItem({ post, groupName, onEdit }: { post: PostVM; groupName: string; onEdit: () => void }) {
   const { act, pending } = useAct();
   const [expanded, setExpanded] = useState(false);
@@ -499,9 +597,9 @@ function PostItem({ post, groupName, onEdit }: { post: PostVM; groupName: string
   const long = post.text.length > 280 || post.text.split("\n").length > 6;
 
   return (
-    <li className={cn("grid grid-cols-[3.25rem_minmax(0,1fr)] gap-3", done && "opacity-70")}>
-      <div className="pt-2 text-right">
-        <p className="text-sm font-semibold tabular-nums">{post.time}</p>
+    <li className={cn("grid grid-cols-[4rem_minmax(0,1fr)] gap-3", done && "opacity-70")}>
+      <div className="flex flex-col items-end pt-1.5 text-right">
+        <PostTime post={post} />
         <p className="text-[11px] text-muted-foreground">{KIND_LABEL[post.media?.kind ?? "TEXT"]}</p>
       </div>
       <div className="flex min-w-0 flex-col gap-2">
@@ -665,37 +763,144 @@ function GroupSetup({ group, enabled }: { group: GroupVM; enabled: boolean }) {
   const { act, pending } = useAct();
   const [insight, setInsight] = useState(group.insight);
   const [perDay, setPerDay] = useState(group.postsPerDay);
-  const dirty = insight !== group.insight || perDay !== group.postsPerDay;
+  const [mode, setMode] = useState(group.scheduleMode);
+  const [fixedTimes, setFixedTimes] = useState(group.fixedTimes || "08:00, 20:00");
+  const dirty = insight !== group.insight || perDay !== group.postsPerDay || mode !== group.scheduleMode || (mode === "FIXED" && fixedTimes !== group.fixedTimes);
 
   return (
-    <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_16rem]">
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`insight-${group.id}`}>Mô tả nhóm cho AI</Label>
-        <Textarea
-          id={`insight-${group.id}`}
-          value={insight}
-          onChange={(e) => setInsight(e.target.value)}
-          rows={7}
-          maxLength={3000}
-          placeholder="Ví dụ: Nhóm chủ quán cafe và nhà hàng ở Hà Nội, hay làm bảng hiệu, ly sứ, thẻ tên nhân viên. Quan tâm giá tốt và làm nhanh. Thích giọng thân mật, ngắn gọn."
-        />
-        <p className="text-xs text-muted-foreground">Nên có: khách là ai, làm nghề gì, hay đặt sản phẩm gì, quan tâm điều gì, thích giọng văn thế nào.</p>
-      </div>
-      <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
+      <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`perday-${group.id}`}>Số bài mỗi ngày</Label>
-          <NativeSelect id={`perday-${group.id}`} value={perDay} onChange={(e) => setPerDay(Number(e.target.value))} className="h-9">
-            <option value={2}>2 bài</option>
-            <option value={3}>3 bài</option>
-          </NativeSelect>
+          <Label htmlFor={`insight-${group.id}`}>Mô tả nhóm cho AI (bạn nhập)</Label>
+          <Textarea
+            id={`insight-${group.id}`}
+            value={insight}
+            onChange={(e) => setInsight(e.target.value)}
+            rows={7}
+            maxLength={3000}
+            placeholder="Ví dụ: Nhóm chủ quán cafe và nhà hàng ở Hà Nội, hay làm bảng hiệu, ly sứ, thẻ tên nhân viên. Quan tâm giá tốt và làm nhanh. Thích giọng thân mật, ngắn gọn."
+          />
+          <p className="text-xs text-muted-foreground">Nên có: khách là ai, làm nghề gì, hay đặt sản phẩm gì, quan tâm điều gì, thích giọng văn thế nào.</p>
         </div>
-        <Button type="button" disabled={pending || !dirty} onClick={() => act(() => saveGroupCareAction(group.id, { insight, careEnabled: enabled, postsPerDay: perDay }))}>
-          {pending ? <Loader2Icon className="animate-spin" /> : <SaveIcon />} Lưu thiết lập
-        </Button>
-        <div className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
-          AI tự xem thời tiết, dịp lễ sắp tới, các bài đã đăng (để không lặp) và loại bài nhóm này hay phản hồi.
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`mode-${group.id}`}>Lịch và giờ đăng</Label>
+            <NativeSelect id={`mode-${group.id}`} value={mode} onChange={(e) => setMode(e.target.value === "FIXED" ? "FIXED" : "AUTO")} className="h-9">
+              <option value="AUTO">Hệ thống tự chỉnh theo phản hồi</option>
+              <option value="FIXED">Giờ cố định do tôi đặt</option>
+            </NativeSelect>
+          </div>
+          {mode === "AUTO" ? (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`perday-${group.id}`}>Tối đa mỗi ngày</Label>
+              <NativeSelect id={`perday-${group.id}`} value={perDay} onChange={(e) => setPerDay(Number(e.target.value))} className="h-9">
+                <option value={1}>1 bài</option>
+                <option value={2}>2 bài</option>
+                <option value={3}>3 bài</option>
+              </NativeSelect>
+              <p className="text-xs text-muted-foreground">Nhóm ít phản hồi thì hệ thống tự đăng thưa lại, phản hồi tốt thì tăng lại, không bao giờ vượt mức này.</p>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`times-${group.id}`}>Các giờ đăng mỗi ngày</Label>
+              <Input id={`times-${group.id}`} value={fixedTimes} onChange={(e) => setFixedTimes(e.target.value)} maxLength={60} placeholder="08:00, 12:00, 20:00" className="h-9" />
+              <p className="text-xs text-muted-foreground">Một đến ba giờ, cách nhau bằng dấu phẩy. Mỗi giờ một bài, ngày nào cũng vậy.</p>
+            </div>
+          )}
+          <Button
+            type="button"
+            disabled={pending || !dirty}
+            onClick={() => act(() => saveGroupCareAction(group.id, { insight, careEnabled: enabled, postsPerDay: perDay, schedule: { mode, fixedTimes } }))}
+          >
+            {pending ? <Loader2Icon className="animate-spin" /> : <SaveIcon />} Lưu thiết lập
+          </Button>
         </div>
       </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <SchedulePreview schedule={group.schedule} unsaved={mode !== group.scheduleMode || (mode === "FIXED" && fixedTimes !== group.fixedTimes) || perDay !== group.postsPerDay} />
+        <LearnedBox group={group} />
+      </div>
+
+      <p className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
+        Khi lên kịch bản, AI xem mô tả bạn nhập, bài học hệ thống tự rút, thời tiết, dịp lễ sắp tới và các bài đã đăng (để không lặp).
+      </p>
+    </div>
+  );
+}
+
+/** Lịch hệ thống sẽ dùng cho ba ngày tới và vì sao: để người dùng thấy lịch tự chỉnh đang chỉnh gì, không phải hộp đen. */
+function SchedulePreview({ schedule, unsaved }: { schedule: ScheduleVM; unsaved: boolean }) {
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <ClockIcon className="size-4 text-muted-foreground" />
+        <h4 className="text-sm font-semibold">Lịch đang áp dụng</h4>
+        <Badge variant="secondary">{schedule.mode === "AUTO" ? "Tự chỉnh" : "Cố định"}</Badge>
+      </div>
+      <ul className="flex flex-col gap-1.5 text-sm">
+        {schedule.days.map((d) => (
+          <li key={d.date} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="w-32 shrink-0 text-muted-foreground capitalize">{d.label}</span>
+            <span className="flex flex-wrap gap-1.5">
+              {d.times.map((t) => (
+                <span
+                  key={t}
+                  className={cn("rounded-md border px-2 py-0.5 text-xs tabular-nums", t === d.trial ? "border-amber-400 bg-amber-50 text-amber-900" : "bg-muted/50")}
+                  title={t === d.trial ? "Giờ đăng thử để học thêm" : undefined}
+                >
+                  {t}
+                  {t === d.trial && " · thử"}
+                </span>
+              ))}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <ul className="flex list-disc flex-col gap-1 pl-4 text-xs text-muted-foreground">
+        {schedule.why.map((w) => (
+          <li key={w}>{w}</li>
+        ))}
+      </ul>
+      {unsaved && <p className="text-xs text-amber-800">Bạn vừa đổi thiết lập: bấm Lưu để lịch ở đây tính lại.</p>}
+    </div>
+  );
+}
+
+/** Bài học hệ thống tự rút từ kết quả các bài đã đăng. Người dùng xem, cho học lại ngay, hoặc xóa khi thấy sai. */
+function LearnedBox({ group }: { group: GroupVM }) {
+  const { act, pending } = useAct();
+  const lines = group.learned?.text.split("\n").map((l) => l.replace(/^- /, "").trim()).filter(Boolean) ?? [];
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <SparklesIcon className="size-4 text-muted-foreground" />
+        <h4 className="text-sm font-semibold">Bài học hệ thống tự rút</h4>
+        {group.learned?.at && <span className="text-xs text-muted-foreground">cập nhật {group.learned.at}, từ {group.learned.posts} bài</span>}
+      </div>
+      {lines.length > 0 ? (
+        <ul className="flex list-disc flex-col gap-1 pl-4 text-sm">
+          {lines.map((l) => (
+            <li key={l}>{l}</li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Chưa có. Sau khi nhóm có khoảng 6 bài đã đăng, hệ thống tự đọc kết quả (bài nào được phản hồi, đăng lúc nào, khách nói gì) và ghi lại vài điều rút ra ở đây. Hiện nhóm có{" "}
+          {group.measured} bài đã đăng trong khoảng tính.
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" size="sm" disabled={pending || group.measured < 3} onClick={() => act(() => relearnGroupAction(group.id))}>
+          {pending ? <Loader2Icon className="animate-spin" /> : <RotateCcwIcon />} Học lại ngay
+        </Button>
+        {group.learned && (
+          <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => act(() => clearLearnedAction(group.id))}>
+            <Trash2Icon /> Xóa bài học
+          </Button>
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground">Hệ thống tự học lại mỗi khi nhóm có thêm khoảng 5 bài đã đăng. Bài học được dùng cùng với mô tả bạn nhập, không thay thế nó.</p>
     </div>
   );
 }
@@ -726,12 +931,14 @@ function BucketBars({ title, buckets }: { title: string; buckets: Bucket[] }) {
   );
 }
 
-function StatsView({ stats, recording, statsDays }: { stats: GroupStatsVM | null; recording: boolean; statsDays: number }) {
+function StatsView({ stats, hours, recording, statsDays }: { stats: GroupStatsVM | null; hours: ScheduleVM["hours"]; recording: boolean; statsDays: number }) {
+  // theo từng giờ đã đăng (xếp theo giờ trong ngày, không theo tỉ lệ): đây là số liệu hệ thống dùng để tự chỉnh giờ đăng (D152)
+  const hourBuckets: Bucket[] = hours.map((h) => ({ key: String(h.hour), label: `${h.hour}h`, posts: h.posts, withReply: h.withReply, replies: 0 }));
   const notice = (
     <p className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
       &quot;Phản hồi&quot; là tin khách trả lời bài của bot hoặc tag bot trong vòng 24 giờ sau khi đăng (Zalo chỉ cho bot thấy những tin này). Tin của nhân viên đã ghép nối
-      không tính. Số liệu bắt đầu có từ bản cập nhật này.
-      {!recording && " Hiện chưa đo được: cần bật Hộp thư Zalo hoặc Trợ lý nhận lệnh (Cài đặt Zalo > Trợ lý AI) để hệ thống lưu tin trong nhóm."}
+      không tính. Bài đăng đủ 24 giờ thì kết quả được ghi hẳn vào bài, dọn tin nhắn cũ không làm mất số liệu.
+      {!recording && " Hiện chưa đo được: cần bật Hộp thư Zalo hoặc Trợ lý nhận lệnh (Kết nối > Zalo > Cài đặt chung > Trợ lý AI) để hệ thống lưu tin trong nhóm."}
     </p>
   );
   if (!stats || stats.posts === 0) {
@@ -768,6 +975,12 @@ function StatsView({ stats, recording, statsDays }: { stats: GroupStatsVM | null
         <BucketBars title="Theo buổi đăng" buckets={stats.bySlot} />
         <BucketBars title="Theo dạng bài" buckets={stats.byKind} />
       </div>
+      {hourBuckets.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <BucketBars title="Theo giờ đăng" buckets={hourBuckets} />
+          <p className="text-xs text-muted-foreground">Hệ thống dựa vào bảng này để tự chọn giờ đăng cho nhóm (tab Thiết lập nhóm, mục Lịch đang áp dụng).</p>
+        </div>
+      )}
       {stats.best.some((b) => b.replies > 0) && (
         <div className="flex flex-col gap-2 rounded-xl border p-4">
           <h4 className="text-sm font-semibold">Bài được phản hồi nhiều nhất</h4>

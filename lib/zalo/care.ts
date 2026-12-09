@@ -1,8 +1,9 @@
 import "server-only";
 import { chatErrorNotice, getChatProvider } from "@/lib/ai/chat";
 import { db } from "@/lib/db";
+import { buildLearnPrompt, learningDue, planSchedule, readLearned, scheduleModeOf, type SchedulePlan } from "./care-learn";
 import { performanceNotes } from "./care-stats";
-import { loadCareStats } from "./care-stats-load";
+import { loadCareStats, measureDuePosts, type GroupStats } from "./care-stats-load";
 import { CARE_BOARD } from "@/lib/pinterest/board-use";
 import { getEnv } from "@/lib/env";
 import { todayKey } from "@/lib/jobs/limits";
@@ -23,6 +24,7 @@ import {
   readPostText,
   summarizeWeather,
   upcomingHolidays,
+  zonedDateTime,
   type MediaChoice,
   type MediaSource,
   type WeatherDay,
@@ -153,7 +155,13 @@ export async function generateCarePlan(groupId: string, opts?: { includeToday?: 
   const horizon = Math.min(3, Math.max(1, opts?.days ?? s.careHorizonDays));
   const start = opts?.includeToday ? today : addDays(today, 1);
   const days = Array.from({ length: horizon }, (_, i) => addDays(start, i));
-  const postsPerDay = Math.min(3, Math.max(2, group.postsPerDay));
+  const postsPerDay = Math.min(3, Math.max(1, group.postsPerDay));
+
+  // Tự học (D152): ghi kết quả các bài đã đủ 24 giờ, rồi rút lại bài học của nhóm nếu đã có đủ bài mới. Cả hai bước hỏng thì
+  // vẫn lên kịch bản như thường (chỉ là chưa có số liệu mới), nên lỗi ở đây không được làm dừng việc chính.
+  await measureDuePosts([groupId]).catch((e) => console.error("Kịch bản chăm sóc: không ghi được kết quả đo:", errText(e)));
+  const learning = await refreshGroupLearning(groupId).catch(() => null);
+  const learned = learning?.ok ? learning.learned : group.learnedInsight;
 
   const [knowledge, media, recent, weather, materials, groupChat, stats] = await Promise.all([
     getKnowledgeForAI({ role: "CARE_PLANNER", question: group.insight ?? "" }),
@@ -170,6 +178,16 @@ export async function generateCarePlan(groupId: string, opts?: { includeToday?: 
   const groupMessages = groupChat
     ? await db.zaloMessage.findMany({ where: { contactId: groupChat.id, direction: "IN", kind: "TEXT" }, orderBy: { createdAt: "desc" }, take: 15, select: { text: true } })
     : [];
+
+  // Lịch của từng ngày (D152): giờ cố định người dùng đặt, hoặc hệ thống tự chọn số bài và giờ theo phản hồi của nhóm.
+  // Giờ đã qua của hôm nay thì bỏ (lên kịch bản "tính cả hôm nay" lúc giữa ngày).
+  const schedule = planSchedule({ mode: scheduleModeOf(group.scheduleMode), fixedTimes: group.fixedTimes, max: postsPerDay, posts: stats?.measured ?? [], days });
+  const earliest = Date.now() + 5 * 60_000;
+  const slotList = schedule.days
+    .map((d) => ({ date: d.date, times: d.times.filter((t) => (zonedDateTime(d.date, t, tz)?.getTime() ?? 0) >= earliest) }))
+    .filter((d) => d.times.length > 0);
+  if (slotList.length === 0) return { ok: false, error: "Các giờ đăng của những ngày này đều đã qua. Hãy lên kịch bản cho ngày mai, hoặc đổi giờ đăng của nhóm." };
+  const slots = new Map(slotList.map((d) => [d.date, d.times]));
 
   const choices: MediaChoice[] = media.map((m) => ({ code: m.code, kind: m.kind, label: m.label, source: m.source }));
   const { system, user } = buildPlanPrompt({
@@ -189,6 +207,8 @@ export async function generateCarePlan(groupId: string, opts?: { includeToday?: 
     knowledge: knowledge.text,
     brief: opts?.brief ?? null,
     performance: stats ? performanceNotes(stats.summary, stats.best) : "",
+    slots: slotList,
+    learned,
   });
   void recordKnowledgeUse({ role: "CARE_PLANNER", question: `Kịch bản chăm sóc nhóm ${group.name}`, usedIds: knowledge.usedIds, droppedIds: knowledge.droppedIds, unknown: false });
 
@@ -204,7 +224,7 @@ export async function generateCarePlan(groupId: string, opts?: { includeToday?: 
       })
     ).text;
   const singleUseCodes = new Set(media.filter((m) => m.source === "PIN").map((m) => m.code));
-  const read = (raw: string) => parsePlan(raw, { days, postsPerDay, mediaCodes: new Map(media.map((m) => [m.code, m.kind])), now: new Date(), tz, singleUseCodes });
+  const read = (raw: string) => parsePlan(raw, { days, postsPerDay, mediaCodes: new Map(media.map((m) => [m.code, m.kind])), now: new Date(), tz, singleUseCodes, slots });
 
   // Model thỉnh thoảng trả về khối không đọc được (D121): hỏi lại một lần rồi mới báo lỗi, để người dùng khỏi phải bấm lại
   let planned: ReturnType<typeof parsePlan> | undefined;
@@ -241,6 +261,75 @@ export async function generateCarePlan(groupId: string, opts?: { includeToday?: 
     }),
   ]);
   return { ok: true, created: planned.length, kept };
+}
+
+/* ---------- Tự học: lịch đang áp dụng và bài học của nhóm (D152) ---------- */
+
+/** Số ngày số liệu dùng để tính lịch và rút bài học: đủ dài để có bài, đủ ngắn để theo kịp thay đổi của nhóm. */
+export const LEARN_WINDOW_DAYS = 60;
+
+/**
+ * Lịch hệ thống sẽ dùng cho một nhóm vào các ngày cho trước, kèm lý do, để trang Kịch bản chăm sóc và trợ lý Zalo cho người
+ * dùng thấy. Cùng một hàm tính (planSchedule) với lúc lên kịch bản thật nên điều hiện ra đúng là điều sẽ chạy.
+ */
+export function scheduleOf(group: { scheduleMode: string; fixedTimes: string | null; postsPerDay: number }, stats: GroupStats | null | undefined, days: string[]): SchedulePlan {
+  return planSchedule({ mode: scheduleModeOf(group.scheduleMode), fixedTimes: group.fixedTimes, max: Math.min(3, Math.max(1, group.postsPerDay)), posts: stats?.measured ?? [], days });
+}
+
+export type LearnResult = { ok: true; learned: string | null; updated: boolean; note: string } | { ok: false; error: string };
+
+/**
+ * Rút (lại) "bài học của nhóm" từ kết quả các bài đã đăng: một lượt hỏi AI, lưu vào zalo_groups.learnedInsight. Không `force`
+ * thì chỉ chạy khi đã có đủ bài mới kể từ lần học trước (learningDue), nên gọi trước mỗi lần lên kịch bản cũng không tốn thêm
+ * token ngoài những lần thật sự có cái mới để học. AI trả lời không đọc được thì giữ nguyên bài học cũ.
+ */
+export async function refreshGroupLearning(groupId: string, opts: { force?: boolean } = {}): Promise<LearnResult> {
+  const s = await getZaloSettings();
+  if (!s.enabled || !s.care) return { ok: false, error: "Kịch bản chăm sóc đang tắt." };
+  const group = await db.zaloGroup.findUnique({ where: { id: groupId }, select: { name: true, insight: true, learnedInsight: true, learnedPosts: true } });
+  if (!group) return { ok: false, error: "Không tìm thấy nhóm." };
+
+  const stats = (await loadCareStats({ groupIds: [groupId], days: LEARN_WINDOW_DAYS })).get(groupId);
+  const measured = stats?.measured.length ?? 0;
+  const due = learningDue({ measured, learnedPosts: group.learnedPosts, hasLearned: !!group.learnedInsight });
+  if (!stats || (!due && !opts.force)) return { ok: true, learned: group.learnedInsight, updated: false, note: "Chưa có đủ bài mới để học lại." };
+  if (measured < 3) return { ok: true, learned: group.learnedInsight, updated: false, note: `Nhóm mới có ${measured} bài đã đăng trong ${LEARN_WINDOW_DAYS} ngày qua, chưa đủ để rút bài học.` };
+
+  const knowledge = await getKnowledgeForAI({ role: "CARE_PLANNER", question: group.insight ?? "" });
+  const { system, user } = buildLearnPrompt({
+    workshopName: knowledge.workshopName,
+    groupName: group.name,
+    insight: group.insight ?? "",
+    performance: performanceNotes(stats.summary, stats.best),
+    hours: scheduleOf({ scheduleMode: "AUTO", fixedTimes: null, postsPerDay: 3 }, stats, []).hours,
+    best: stats.best,
+    silent: stats.silent,
+    customerReplies: stats.replyTexts,
+    previous: group.learnedInsight,
+  });
+  const ask = async () =>
+    readLearned(
+      (
+        await getChatProvider().complete({
+          model: s.chatModel,
+          messages: [
+            { role: "system", content: [{ type: "text", text: system }] },
+            { role: "user", content: [{ type: "text", text: user }] },
+          ],
+          signal: AbortSignal.timeout(60_000),
+        })
+      ).text,
+    );
+  let learned: string | null;
+  try {
+    learned = (await ask()) ?? (await ask()); // không đọc được thì hỏi lại một lần (D121)
+  } catch (e) {
+    console.error("Bài học của nhóm: không gọi được AI:", errText(e));
+    return { ok: false, error: chatErrorNotice(e) };
+  }
+  if (!learned) return { ok: false, error: "AI chưa rút được bài học đọc được, hệ thống giữ bài học cũ. Hãy thử lại sau." };
+  await db.zaloGroup.update({ where: { id: groupId }, data: { learnedInsight: learned, learnedAt: new Date(), learnedPosts: measured } });
+  return { ok: true, learned, updated: true, note: `Đã rút bài học từ ${measured} bài đã đăng.` };
 }
 
 /* ---------- Viết hoặc viết lại một bài theo yêu cầu ---------- */
@@ -378,6 +467,9 @@ export async function runCareCycle(): Promise<{ skipped?: string; planned: numbe
   const from = zonedStartOfDay(tomorrow, tz)!;
   const to = zonedStartOfDay(addDays(tomorrow, 1), tz)!;
   const groups = await db.zaloGroup.findMany({ where: { isActive: true, careEnabled: true }, select: { id: true, name: true } });
+
+  // Tự đo (D152): ghi kết quả các bài đã đủ 24 giờ của MỌI nhóm, kể cả nhóm hôm nay không cần lên kịch bản mới
+  await measureDuePosts().catch((e) => console.error("Kịch bản chăm sóc: không ghi được kết quả đo:", errText(e)));
 
   let planned = 0;
   const errors: string[] = [];

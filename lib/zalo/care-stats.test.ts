@@ -41,6 +41,13 @@ describe("measurePosts", () => {
   it("bài không ai phản hồi", () => {
     expect(measurePosts([post("a", at(8))], [], new Set()).get("a")).toEqual({ replies: 0, people: 0, firstReplyMin: null });
   });
+
+  it("bài đã có kết quả lưu sẵn (đã đo xong) thì dùng số đã lưu, không tính lại từ tin nhắn (D152)", () => {
+    const stored = { replies: 4, people: 2, firstReplyMin: 7 };
+    const r = measurePosts([post("a", at(8), { stored }), post("b", at(12))], [{ createdAt: at(12, 30), senderId: "khach1" }], new Set());
+    expect(r.get("a")).toEqual(stored); // tin nhắn cũ đã bị dọn: số liệu vẫn còn
+    expect(r.get("b")).toEqual({ replies: 1, people: 1, firstReplyMin: 30 });
+  });
 });
 
 describe("summarize và performanceNotes", () => {

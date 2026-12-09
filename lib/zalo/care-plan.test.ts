@@ -306,3 +306,58 @@ describe("mẫu Pinterest làm ảnh cho bài (D139)", () => {
     expect(loose.map((p) => p.mediaCode)).toEqual(["M1", "M1"]);
   });
 });
+
+describe("lịch đã chốt và bài học của nhóm (D152)", () => {
+  const base = { now: "Thứ Ba 01/12/2026 15:00", days: ["2026-12-02", "2026-12-03"], postsPerDay: 3, groupName: "Cà phê Gió", insight: "", workshopName: "Xưởng A", location: "Hà Nội", weather: [], holidays: [], recentPosts: [], recentGroupMessages: [], materials: "", media: [], knowledge: "" };
+  const slots = [
+    { date: "2026-12-02", times: ["08:15", "20:30"] },
+    { date: "2026-12-03", times: ["15:00"] },
+  ];
+
+  it("có giờ đã chốt: lời dặn bảo viết đúng một bài cho mỗi giờ, không để AI tự chọn giờ", () => {
+    const p = buildPlanPrompt({ ...base, slots });
+    expect(p.system).toContain("Giờ đăng ĐÃ ĐƯỢC CHỐT SẴN");
+    expect(p.system).not.toContain("chọn khung giờ dễ thu hút nhất");
+    expect(p.user).toContain("GIỜ ĐĂNG ĐÃ CHỐT (mỗi giờ một bài):");
+    expect(p.user).toContain("- 2026-12-02: 08:15, 20:30");
+    expect(p.user).toContain("- 2026-12-03: 15:00");
+  });
+
+  it("không có giờ đã chốt thì lời dặn như trước", () => {
+    const p = buildPlanPrompt(base);
+    expect(p.system).toContain("Mỗi ngày đăng 3 lượt, chọn khung giờ dễ thu hút nhất");
+    expect(p.user).not.toContain("GIỜ ĐĂNG ĐÃ CHỐT");
+  });
+
+  it("bài học của nhóm được đưa vào lời nhờ, kèm lời nhắc vẫn giữ nguyên tắc", () => {
+    const p = buildPlanPrompt({ ...base, learned: "- Bài hỏi ý kiến đăng buổi tối được phản hồi nhiều" });
+    expect(p.user).toContain("BÀI HỌC ĐÃ RÚT RA VỀ NHÓM NÀY");
+    expect(p.user).toContain("- Bài hỏi ý kiến đăng buổi tối được phản hồi nhiều");
+    expect(buildPlanPrompt(base).user).not.toContain("BÀI HỌC ĐÃ RÚT RA");
+  });
+
+  const opts = { days: ["2026-12-02", "2026-12-03"], postsPerDay: 3, mediaCodes: new Map<string, "IMAGE" | "VIDEO">(), now: new Date("2026-12-01T08:00:00Z"), tz: TZ, slots: new Map(slots.map((s) => [s.date, s.times])) };
+  const post = (date: string, time: string, text = "Bài") => ({ date, time, kind: "TEXT", text });
+  const clock = (d: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
+
+  it("AI ghi lệch giờ: bài được xếp vào đúng giờ đã chốt gần nhất", () => {
+    const r = parsePlan(JSON.stringify({ posts: [post("2026-12-02", "08:00"), post("2026-12-02", "19:30"), post("2026-12-03", "09:00")] }), opts);
+    expect(r.map((p) => clock(p.scheduledAt))).toEqual(["08:15", "20:30", "15:00"]);
+  });
+
+  it("AI viết thừa bài cho một ngày: chỉ giữ đủ số giờ đã chốt, dù postsPerDay cho phép nhiều hơn", () => {
+    const r = parsePlan(JSON.stringify({ posts: [post("2026-12-03", "08:00", "A"), post("2026-12-03", "12:00", "B"), post("2026-12-03", "20:00", "C")] }), opts);
+    expect(r).toHaveLength(1);
+    expect(clock(r[0].scheduledAt)).toBe("15:00");
+  });
+
+  it("giờ AI ghi sai dạng vẫn nhận được giờ đã chốt", () => {
+    const r = parsePlan(JSON.stringify({ posts: [post("2026-12-03", "buổi chiều")] }), opts);
+    expect(r.map((p) => clock(p.scheduledAt))).toEqual(["15:00"]);
+  });
+
+  it("ngày không có giờ đã chốt nào (các giờ đã qua) thì không nhận bài của ngày đó", () => {
+    const r = parsePlan(JSON.stringify({ posts: [post("2026-12-02", "08:15"), post("2026-12-03", "15:00")] }), { ...opts, slots: new Map([["2026-12-03", ["15:00"]]]) });
+    expect(r.map((p) => clock(p.scheduledAt))).toEqual(["15:00"]);
+  });
+});

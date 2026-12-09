@@ -5,15 +5,17 @@ import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import { addDays } from "@/lib/stats/range";
 import { todayKey } from "@/lib/jobs/limits";
-import { loadCareStats } from "@/lib/zalo/care-stats-load";
+import { LEARN_WINDOW_DAYS, scheduleOf } from "@/lib/zalo/care";
+import { scheduleModeOf } from "@/lib/zalo/care-learn";
+import { loadCareStats, measureDuePosts } from "@/lib/zalo/care-stats-load";
 import { getZaloSettings } from "@/lib/zalo/settings";
 import { zonedStartOfDay } from "@/lib/time";
 import { CareBoard, type AssetVM, type GroupVM, type PostVM } from "./care-board";
 
 export const metadata: Metadata = { title: "Kịch bản chăm sóc" };
 
-/** Số ngày tính hiệu quả ở tab Hiệu quả và ở danh sách nhóm. */
-const STATS_DAYS = 30;
+/** Số ngày tính hiệu quả ở tab Hiệu quả và ở danh sách nhóm: cùng khoảng với số liệu hệ thống dùng để tự chỉnh lịch (D152). */
+const STATS_DAYS = LEARN_WINDOW_DAYS;
 
 const fileUrl = (p: string | null | undefined) => (p ? `/api/files/${p.split("/").map(encodeURIComponent).join("/")}` : null);
 
@@ -42,7 +44,7 @@ export default async function CarePage({ searchParams }: { searchParams: Promise
           Kịch bản chăm sóc đang tắt.{" "}
           {user.role === "ADMIN" ? (
             <>
-              Bật ở <Link href="/admin/zalo/care" className="underline">Cài đặt Zalo &gt; Chăm sóc nhóm</Link>.
+              Bật ở <Link href="/admin/connections/zalo/settings?muc=cham-soc" className="underline">Kết nối &gt; Zalo &gt; Cài đặt chung &gt; Chăm sóc nhóm</Link>.
             </>
           ) : (
             "Báo quản trị viên nếu cần dùng."
@@ -78,17 +80,33 @@ export default async function CarePage({ searchParams }: { searchParams: Promise
     }),
     db.zaloAsset.findMany({ orderBy: { createdAt: "desc" }, take: 60 }),
   ]);
+  // Tự đo (D152): bài nào đăng đã đủ 24 giờ thì ghi kết quả vào bài, để số liệu không mất khi dọn tin nhắn cũ. Lỗi thì bỏ qua.
+  await measureDuePosts(groups.map((g) => g.id)).catch(() => 0);
   // số liệu phản hồi không lấy được (ví dụ máy chủ chưa chạy migration) thì trang vẫn mở, chỉ tab Hiệu quả trống
   const stats = await loadCareStats({ groupIds: groups.map((g) => g.id), days: STATS_DAYS }).catch(() => null);
 
+  // lịch hệ thống sẽ dùng cho ba ngày tới, tính bằng đúng hàm của lúc lên kịch bản
+  const nextDays = [1, 2, 3].map((i) => addDays(today, i));
+  const dayFmt = new Intl.DateTimeFormat("vi-VN", { timeZone: "UTC", weekday: "long", day: "2-digit", month: "2-digit" });
   const groupVMs: GroupVM[] = groups.map((g) => {
     const st = stats?.get(g.id);
+    const plan = scheduleOf(g, st, nextDays);
     return {
       id: g.id,
       name: g.name,
       insight: g.insight ?? "",
       careEnabled: g.careEnabled,
       postsPerDay: g.postsPerDay,
+      scheduleMode: scheduleModeOf(g.scheduleMode),
+      fixedTimes: (g.fixedTimes ?? "").split(",").filter(Boolean).join(", "),
+      learned: g.learnedInsight ? { text: g.learnedInsight, at: g.learnedAt ? sentFmt.format(g.learnedAt) : null, posts: g.learnedPosts } : null,
+      measured: st?.measured.length ?? 0,
+      schedule: {
+        mode: plan.mode,
+        days: plan.days.map((d) => ({ date: d.date, label: dayFmt.format(new Date(`${d.date}T00:00:00Z`)), times: d.times, trial: d.trial })),
+        why: plan.why,
+        hours: plan.hours.filter((h) => h.posts > 0).map((h) => ({ hour: h.hour, posts: h.posts, withReply: h.withReply })),
+      },
       posts: g.posts.map((p) => ({
         id: p.id,
         date: dateFmt.format(p.scheduledAt),

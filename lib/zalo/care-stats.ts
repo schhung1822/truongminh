@@ -10,9 +10,13 @@ import { CARE_TOPIC_KEYS, topicLabel } from "./care-topics";
 
 export const REPLY_WINDOW_MS = 24 * 3600_000;
 
-export type SentPost = { id: string; sentAt: Date; kind: "TEXT" | "IMAGE" | "VIDEO"; topic: string | null; text: string };
-export type GroupMessage = { createdAt: Date; senderId: string | null };
 export type PostResult = { replies: number; people: number; firstReplyMin: number | null };
+/**
+ * `stored` = kết quả đã ghi vào bài sau khi bài đăng đủ 24 giờ (D152). Có thì dùng luôn, không tính lại từ tin nhắn: nhờ vậy
+ * số liệu không đổi và không mất khi tin nhắn cũ bị dọn.
+ */
+export type SentPost = { id: string; sentAt: Date; kind: "TEXT" | "IMAGE" | "VIDEO"; topic: string | null; text: string; stored?: PostResult | null };
+export type GroupMessage = { createdAt: Date; senderId: string | null };
 
 /**
  * Phản hồi của từng bài. `posts` là các bài ĐÃ ĐĂNG của MỘT nhóm; `messages` là tin đến của nhóm đó. Tin không rõ người gửi
@@ -26,6 +30,10 @@ export function measurePosts(posts: SentPost[], messages: GroupMessage[], staffI
     const start = p.sentAt.getTime();
     const next = sorted[i + 1]?.sentAt.getTime() ?? Infinity;
     const end = Math.min(start + REPLY_WINDOW_MS, next);
+    if (p.stored) {
+      out.set(p.id, p.stored);
+      return;
+    }
     const inWindow = msgs.filter((m) => m.createdAt.getTime() >= start && m.createdAt.getTime() < end);
     out.set(p.id, {
       replies: inWindow.length,

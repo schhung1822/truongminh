@@ -4,8 +4,11 @@ import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import { todayKey } from "@/lib/jobs/limits";
 import { zonedStartOfDay } from "@/lib/time";
-import { generateCarePlan, writeCarePost } from "../care";
+import { addDays } from "@/lib/stats/range";
+import { generateCarePlan, LEARN_WINDOW_DAYS, scheduleOf, writeCarePost } from "../care";
+import { scheduleModeOf } from "../care-learn";
 import { zonedDateTime } from "../care-plan";
+import { loadCareStats } from "../care-stats-load";
 import { preview } from "../text";
 import { MAX_PLAN_DAYS, clockOf, dayKeyOf, groupsText, matchGroups, parseClock, parseDay, planText, whenLabel, type CarePostView } from "./care-text";
 import { refFor, resolveRef } from "./protocol";
@@ -20,7 +23,7 @@ import type { ToolCtx, ToolOutcome } from "./tools";
  */
 
 const PRIVATE_ONLY = "Việc kịch bản chăm sóc anh/chị nhắn riêng cho em nhé, nhắn ở đây thì cả nhóm thấy bản nháp.";
-const CARE_OFF = "Kịch bản chăm sóc đang tắt. Quản trị viên bật ở Cài đặt Zalo > Chăm sóc nhóm rồi anh/chị nhắn lại giúp em.";
+const CARE_OFF = "Kịch bản chăm sóc đang tắt. Quản trị viên bật ở Kết nối > Zalo > Cài đặt chung > Chăm sóc nhóm rồi anh/chị nhắn lại giúp em.";
 
 /** Điều kiện chung của mọi lệnh chăm sóc; trả câu báo nếu chưa làm được. */
 function gate(ctx: ToolCtx): ToolOutcome | null {
@@ -33,7 +36,7 @@ const tz = () => getEnv().APP_TIMEZONE;
 
 async function findGroup(raw: string | undefined): Promise<{ group: ZaloGroup } | { error: string }> {
   const groups = await db.zaloGroup.findMany({ where: { isActive: true }, orderBy: { name: "asc" } });
-  if (groups.length === 0) return { error: "Chưa có nhóm Zalo nào đang bật trong hệ thống. Báo người ra lệnh nhờ quản trị viên thêm nhóm ở Cài đặt Zalo > Nhóm." };
+  if (groups.length === 0) return { error: "Chưa có nhóm Zalo nào đang bật trong hệ thống. Báo người ra lệnh nhờ quản trị viên thêm nhóm ở Kết nối > Zalo > Nhóm." };
   const names = groups.slice(0, 15).map((g) => `"${g.name}"`).join(", ");
   if (!raw?.trim()) {
     if (groups.length === 1) return { group: groups[0] };
@@ -81,6 +84,29 @@ async function upcoming(groupId: string): Promise<PostRow[]> {
 
 /* ---------- Xem ---------- */
 
+/**
+ * Một hai dòng về phần tự học của nhóm (D152) để người xem kịch bản qua Zalo cũng biết lịch đang chạy thế nào: lịch tự chỉnh
+ * hay cố định, ngày mai đăng giờ nào, và hệ thống đã rút bài học chưa. Cùng hàm tính với trang web; lỗi thì bỏ qua dòng này.
+ */
+async function learningNote(groupId: string): Promise<string | null> {
+  try {
+    const group = await db.zaloGroup.findUnique({ where: { id: groupId }, select: { scheduleMode: true, fixedTimes: true, postsPerDay: true, learnedInsight: true } });
+    if (!group) return null;
+    const stats = (await loadCareStats({ groupIds: [groupId], days: LEARN_WINDOW_DAYS })).get(groupId);
+    const day = scheduleOf(group, stats, [addDays(todayKey(), 1)]).days[0];
+    const times = day.times.map((t) => (t === day.trial ? `${t} (giờ đăng thử)` : t)).join(", ");
+    const lessons = group.learnedInsight ? group.learnedInsight.split("\n").filter(Boolean).length : 0;
+    return [
+      `Lịch ${scheduleModeOf(group.scheduleMode) === "FIXED" && group.fixedTimes ? "cố định" : "tự chỉnh theo phản hồi"}: ngày mai đăng lúc ${times}.`,
+      lessons > 0 ? `Hệ thống đã tự rút ${lessons} bài học về nhóm này từ các bài đã đăng (xem ở web, tab Thiết lập nhóm).` : null,
+    ]
+      .filter(Boolean)
+      .join(" ");
+  } catch {
+    return null;
+  }
+}
+
 export async function showCare(ctx: ToolCtx, args: { nhom?: string }): Promise<ToolOutcome> {
   const blocked = gate(ctx);
   if (blocked) return blocked;
@@ -97,6 +123,7 @@ export async function showCare(ctx: ToolCtx, args: { nhom?: string }): Promise<T
   const posts = await upcoming(g.group.id);
   return {
     final: planText({
+      note: await learningNote(g.group.id),
       head: posts.length > 0 ? `Kịch bản của nhóm "${g.group.name}" từ hôm nay (${posts.length} bài):` : `Nhóm "${g.group.name}" chưa có bài nào từ hôm nay. Anh/chị nhắn "lên kịch bản nhóm ${g.group.name}" để em soạn.`,
       posts: posts.map((p) => viewOf(ctx, p, g.group.name)),
       tz: tz(),

@@ -1,3 +1,4 @@
+import { fitToSlots } from "./care-learn";
 import { CARE_TOPIC_KEYS, CARE_TOPICS, normalizeTopic, type CareTopic } from "./care-topics";
 import { z } from "zod";
 import { addDays } from "@/lib/stats/range";
@@ -175,16 +176,26 @@ export type PlanPromptInput = {
   brief?: string | null;
   /** khối "hiệu quả bài đã đăng" của nhóm (performanceNotes ở care-stats.ts); trống = chưa đủ dữ liệu */
   performance?: string;
+  /**
+   * Giờ đăng ĐÃ CHỐT cho từng ngày (D152: lịch tự chỉnh theo số liệu, hoặc giờ cố định người dùng đặt). Có thì AI chỉ viết bài
+   * cho đúng các giờ này; bỏ trống thì AI tự chọn giờ như trước, mỗi ngày `postsPerDay` bài.
+   */
+  slots?: { date: string; times: string[] }[];
+  /** "bài học của nhóm" hệ thống tự rút từ các đợt trước (D152); trống = chưa có */
+  learned?: string | null;
 };
 
 export const PLAN_MARKER = "[[KICH_BAN_CHAM_SOC]]";
 
 export function buildPlanPrompt(i: PlanPromptInput): { system: string; user: string } {
+  const slots = (i.slots ?? []).filter((d) => d.times.length > 0);
   const sys: string[] = [
     `${PLAN_MARKER} Bạn là chuyên viên chăm sóc khách hàng của ${i.workshopName}. Nhiệm vụ: lên KỊCH BẢN đăng bài vào nhóm Zalo khách hàng.`,
     "",
     "NGUYÊN TẮC:",
-    `- Mỗi ngày đăng ${i.postsPerDay} lượt, chọn khung giờ dễ thu hút nhất với nhóm này (thường 7:30-9:00 sáng, 11:30-13:00 trưa, 19:00-21:30 tối; điều chỉnh theo insight nhóm). Các lượt trong cùng ngày cách nhau ít nhất 3 tiếng, trong khoảng 07:00 đến 21:30.`,
+    slots.length
+      ? "- Giờ đăng ĐÃ ĐƯỢC CHỐT SẴN cho từng ngày (mục GIỜ ĐĂNG ĐÃ CHỐT bên dưới): viết đúng MỘT bài cho mỗi giờ đó, ghi đúng ngày và giờ đó, không thêm bài, không đổi giờ. Nội dung hợp với lúc đăng (bài buổi sáng khác bài buổi tối)."
+      : `- Mỗi ngày đăng ${i.postsPerDay} lượt, chọn khung giờ dễ thu hút nhất với nhóm này (thường 7:30-9:00 sáng, 11:30-13:00 trưa, 19:00-21:30 tối; điều chỉnh theo insight nhóm). Các lượt trong cùng ngày cách nhau ít nhất 3 tiếng, trong khoảng 07:00 đến 21:30.`,
     "- Xen kẽ các dạng: TEXT (chỉ chữ), IMAGE (kèm ảnh, ví dụ mẫu mã mới), VIDEO (kèm video). Chỉ dùng IMAGE/VIDEO khi trong danh sách tư liệu có ảnh/video phù hợp, và ghi mã tư liệu vào \"media\". Không có tư liệu phù hợp thì dùng TEXT.",
     "- Nội dung gắn với hoàn cảnh thực tế: thời tiết, dịp lễ sắp tới, mùa vụ, nhu cầu của nhóm. Viết tự nhiên như người thật, thân thiện, tối đa khoảng 600 ký tự, có thể dùng vài emoji, KHÔNG dùng Markdown.",
     "- Không bịa giá, khuyến mãi, cam kết hay số liệu. Chỉ nói những gì có trong thông tin xưởng và danh sách chất liệu. Cuối bài có thể mời khách nhắn xưởng để được tư vấn.",
@@ -211,6 +222,10 @@ export function buildPlanPrompt(i: PlanPromptInput): { system: string; user: str
     `NGÀY CẦN LÊN KỊCH BẢN: ${i.days.join(", ")}`,
     `Địa điểm: ${i.location}`,
   ];
+  if (slots.length) user.push("GIỜ ĐĂNG ĐÃ CHỐT (mỗi giờ một bài):\n" + slots.map((d) => `- ${d.date}: ${d.times.join(", ")}`).join("\n"));
+  if (i.learned?.trim()) {
+    user.push(`BÀI HỌC ĐÃ RÚT RA VỀ NHÓM NÀY (hệ thống tự tổng hợp từ kết quả các bài đã đăng; làm theo khi viết, nhưng vẫn giữ mọi nguyên tắc ở trên):\n${i.learned.trim().slice(0, 1200)}`);
+  }
   user.push(
     i.weather.length
       ? "Dự báo thời tiết:\n" + i.weather.map((w) => `- ${w.date}: ${w.tMin}-${w.tMax}°C, khả năng mưa ${w.rainProb}%`).join("\n")
@@ -350,6 +365,28 @@ export function extractJson(raw: string): unknown {
   }
 }
 
+/** Đặt lại giờ của các bài theo giờ đã chốt của từng ngày (fitToSlots); bài không còn giờ nào thì bỏ. Bài sai dạng để nguyên cho bước kiểm sau loại. */
+function retime(list: unknown[], slots: ReadonlyMap<string, string[]>): unknown[] {
+  const byDay = new Map<string, { index: number; time: string }[]>();
+  list.forEach((entry, index) => {
+    const e = entry as { date?: unknown; time?: unknown } | null;
+    if (!e || typeof e.date !== "string" || !slots.has(e.date)) return;
+    const day = byDay.get(e.date) ?? [];
+    day.push({ index, time: typeof e.time === "string" ? e.time : "" });
+    byDay.set(e.date, day);
+  });
+  const out = [...list];
+  const drop = new Set<number>();
+  for (const [date, items] of byDay) {
+    const fitted = fitToSlots(items.map((x) => x.time), slots.get(date) ?? []);
+    items.forEach((x, k) => {
+      if (fitted[k] === null) drop.add(x.index);
+      else out[x.index] = { ...(list[x.index] as object), time: fitted[k] };
+    });
+  }
+  return out.filter((_, i) => !drop.has(i));
+}
+
 /**
  * Kiểm tra và làm sạch kịch bản AI trả về: bỏ bài sai ngày/giờ, giới hạn số bài mỗi ngày, bài có ảnh/video mà
  * tư liệu không tồn tại thì chuyển thành TEXT, bỏ bài đã qua giờ. `singleUseCodes` = các mã chỉ được dùng cho MỘT bài
@@ -357,10 +394,23 @@ export function extractJson(raw: string): unknown {
  */
 export function parsePlan(
   raw: string,
-  opts: { days: string[]; postsPerDay: number; mediaCodes: Map<string, "IMAGE" | "VIDEO">; now: Date; tz: string; singleUseCodes?: ReadonlySet<string> },
+  opts: {
+    days: string[];
+    postsPerDay: number;
+    mediaCodes: Map<string, "IMAGE" | "VIDEO">;
+    now: Date;
+    tz: string;
+    singleUseCodes?: ReadonlySet<string>;
+    /**
+     * Giờ đăng đã chốt của từng ngày (D152). Có thì bài của ngày đó được xếp vào đúng các giờ này (bài AI ghi lệch giờ nhận giờ
+     * trống gần nhất, thừa bài thì bỏ) và số bài mỗi ngày theo số giờ đã chốt thay cho `postsPerDay`.
+     */
+    slots?: ReadonlyMap<string, string[]>;
+  },
 ): PlannedPost[] {
   const data = extractJson(raw) as { posts?: unknown };
-  const list = Array.isArray(data?.posts) ? data.posts : [];
+  let list = Array.isArray(data?.posts) ? data.posts : [];
+  if (opts.slots) list = retime(list, opts.slots);
   const allowed = new Set(opts.days);
   const perDay = new Map<string, number>();
   const usedOnce = new Set<string>();
@@ -371,7 +421,7 @@ export function parsePlan(
     if (!p.success || !allowed.has(p.data.date)) continue;
     const at = zonedDateTime(p.data.date, p.data.time, opts.tz);
     if (!at || at.getTime() < opts.now.getTime() + 5 * 60_000) continue;
-    if ((perDay.get(p.data.date) ?? 0) >= opts.postsPerDay) continue;
+    if ((perDay.get(p.data.date) ?? 0) >= (opts.slots ? (opts.slots.get(p.data.date)?.length ?? 0) : opts.postsPerDay)) continue;
 
     let kind = p.data.kind;
     let mediaCode = p.data.media && opts.mediaCodes.has(p.data.media) ? p.data.media : null;

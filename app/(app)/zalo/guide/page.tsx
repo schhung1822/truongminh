@@ -68,21 +68,19 @@ const TASKS: Task[] = [
   {
     id: "ket-noi",
     title: "Kết nối bot Zalo",
-    desc: "Tạo bot trên điện thoại, dán token vào web.",
+    desc: "Tự tạo bot trên điện thoại, dán token vào web.",
     icon: PlugIcon,
-    admin: true,
   },
   {
     id: "nhom",
     title: "Thêm bot vào nhóm khách",
     desc: "Mời bot, đặt tên nhóm, gửi tin thử.",
     icon: UsersRoundIcon,
-    admin: true,
   },
   {
     id: "cai-dat",
     title: "Bật và chỉnh các chức năng",
-    desc: "Cài đặt Zalo: công tắc, nhân viên, chăm sóc.",
+    desc: "Cài đặt chung của Zalo: công tắc, nhân viên, chăm sóc.",
     icon: SettingsIcon,
     admin: true,
   },
@@ -343,17 +341,22 @@ export default async function ZaloGuidePage() {
               </Split>
             </Section>
 
-            <Section id="cham-soc" n={++n} title="Lên và đăng kịch bản chăm sóc nhóm" lead="AI soạn sẵn 2-3 bài mỗi ngày cho từng nhóm. Bạn xem, sửa rồi đăng.">
+            <Section id="cham-soc" n={++n} title="Lên và đăng kịch bản chăm sóc nhóm" lead="AI soạn sẵn bài cho từng nhóm theo lịch hệ thống tự chỉnh. Bạn xem, sửa rồi đăng.">
               <Steps>
                 <li>
                   Mở menu <B>Zalo › Kịch bản chăm sóc</B>. Cột trái là các nhóm: chấm xanh là đang chăm sóc, kèm số bài chờ và số bài lỗi. Bấm một nhóm để mở.
                 </li>
                 <li>
-                  Lần đầu: sang tab <B>Thiết lập nhóm</B>, viết <B>mô tả nhóm</B> (khách là ai, hay đặt gì, thích giọng văn nào), chọn 2 hoặc 3 bài mỗi ngày, bấm Lưu, rồi bật công
+                  Lần đầu: sang tab <B>Thiết lập nhóm</B>, viết <B>mô tả nhóm</B> (khách là ai, hay đặt gì, thích giọng văn nào), chọn cách xếp lịch (hệ thống tự chỉnh theo phản hồi, hoặc giờ cố định bạn đặt), bấm Lưu, rồi bật công
                   tắc <B>Đang chăm sóc</B>.
                 </li>
                 <li>
                   Bấm <B>AI lên kịch bản</B>. Bài hiện ở tab <B>Lịch đăng</B> theo từng ngày, trông như tin nhắn sẽ hiện trong nhóm.
+                </li>
+                <li>
+                  Hệ thống tự đo và tự học: mỗi bài đăng đủ 24 giờ được ghi lại số phản hồi. Từ đó hệ thống tự dời giờ đăng sang khung nhóm hay phản hồi, đăng thưa lại khi nhóm ít
+                  phản hồi, và sau khoảng 6 bài thì tự rút vài <B>bài học của nhóm</B> để AI viết sát hơn. Xem ở tab <B>Thiết lập nhóm</B> (Lịch đang áp dụng, Bài học hệ thống tự rút)
+                  và tab <B>Hiệu quả</B>.
                 </li>
                 <li>
                   Bài nào cần sửa thì bấm <B>Sửa</B>: đổi chữ, giờ đăng, chọn ảnh. Bài ổn thì bấm <B>Đăng ngay</B>, hoặc để máy chủ tự đăng đúng giờ nếu quản trị viên đã bật.
@@ -370,7 +373,7 @@ export default async function ZaloGuidePage() {
                   caption="Hộp Sửa bài: ngày giờ, nội dung, ảnh đính kèm. Bài sửa tay được giữ khi AI lên lại kịch bản."
                   need="Hộp thoại Sửa bài của Kịch bản chăm sóc"
                 />
-                <Figure name="zalo-care-thiet-lap" caption="Tab Thiết lập nhóm: mô tả nhóm cho AI và số bài mỗi ngày." need="Tab Thiết lập nhóm của Kịch bản chăm sóc" />
+                <Figure name="zalo-care-thiet-lap" caption="Tab Thiết lập nhóm: mô tả nhóm cho AI, cách xếp lịch đăng, lịch đang áp dụng và bài học hệ thống tự rút." need="Tab Thiết lập nhóm của Kịch bản chăm sóc" />
               </Split>
               <Note title="Ảnh cho bài.">
                 AI lấy ảnh từ kho{" "}
@@ -439,9 +442,10 @@ export default async function ZaloGuidePage() {
               </Split>
             </Section>
 
-            {admin && (
+            {/* Ai được dùng bot cũng tự kết nối bot của mình (D150); quản trị viên thấy và khóa được mọi bot */}
+            <>
               <>
-                <Section id="ket-noi" n={++n} title="Kết nối bot Zalo" lead="Quản trị viên làm một lần cho mỗi bot. Kết nối được nhiều bot.">
+                <Section id="ket-noi" n={++n} title="Kết nối bot Zalo" lead="Ai được dùng bot cũng tự thêm bot của mình, không cần qua quản lý. Mỗi bot làm một lần; thêm được nhiều bot.">
                   <Steps>
                     <li>
                       Trên điện thoại, mở Zalo, tìm <B>Zalo Bot Creator</B>, tạo bot và lấy <B>token</B> trong tin báo tạo bot thành công.
@@ -449,20 +453,25 @@ export default async function ZaloGuidePage() {
                     <li>
                       Trên web vào{" "}
                       <Link href="/admin/connections/zalo" className="underline underline-offset-4">
-                        Hệ thống › Kết nối › Zalo
+                        Zalo › Bot Zalo
                       </Link>
-                      , bấm <B>Thêm bot</B>, đặt tên gợi nhớ, dán token, bấm Kiểm tra và lưu.
+                      , bấm <B>Thêm bot</B>, gõ đúng <B>tên bot đang hiện trên Zalo</B>, dán token, bấm Kiểm tra và thêm. Hệ thống mở trang riêng của bot.
                     </li>
                     <li>
-                      Bot hiện “Chưa nhận được tin” thì bấm <B>⋯</B> ở dòng bot, chọn <B>Đăng ký webhook</B>.
+                      Trên trang của bot, làm theo khung <B>Các bước để bot chạy</B>: bước nào chưa xong thì có nút hoặc dòng lệnh ngay tại đó (đăng ký webhook, ghép nối, thêm vào nhóm).
                     </li>
                     <li>
-                      Vào{" "}
-                      <Link href="/admin/zalo" className="underline underline-offset-4">
-                        Cài đặt Zalo
-                      </Link>
-                      , gạt công tắc <B>Bật Zalo</B>.
+                      Ghép nối: chép dòng lệnh <Cmd>/ghepnoi</Cmd> kèm mã của bạn, dán vào chat <B>riêng</B> với bot rồi gửi. Người khác muốn dùng bot này thì gửi dòng lệnh với mã của họ.
                     </li>
+                    {admin && (
+                      <li>
+                        Quản trị viên: công tắc <B>Bật Zalo</B> của cả xưởng nằm ở{" "}
+                        <Link href="/admin/connections/zalo/settings" className="underline underline-offset-4">
+                          Kết nối › Zalo › Cài đặt chung
+                        </Link>
+                        . Bạn thấy bot của mọi nhân viên; tắt bot của ai là vô hiệu hóa, người đó không tự bật lại được.
+                      </li>
+                    )}
                   </Steps>
                   <div className="grid items-start gap-5 sm:grid-cols-3">
                     <Figure size="phone" name="timungdungzalobot" caption="1. Tìm “zalo bot creator” trong Zalo." need="Ảnh điện thoại: tìm Zalo Bot Creator" />
@@ -470,20 +479,20 @@ export default async function ZaloGuidePage() {
                     <Figure size="phone" name="tokenbot" caption="3. Tin báo tạo bot xong, có token (đã che)." need="Ảnh điện thoại: tin Khởi tạo Bot thành công (che token)" />
                   </div>
                   <Split>
-                    <Figure name="themzalobot" caption="Hệ thống › Kết nối › Zalo: nút Thêm bot, vai trò và tình trạng từng bot." need="Trang Hệ thống > Kết nối > Zalo" />
-                    <Figure size="dialog" name="dienthongtinzalobot" caption="Hộp Thêm bot Zalo: tên gợi nhớ, token, nút Kiểm tra và lưu." need="Hộp thoại Thêm bot Zalo" />
+                    <Figure name="themzalobot" caption="Bot Zalo: nút Thêm bot, mỗi bot một thẻ có tình trạng và hạn mức." need="Trang Hệ thống > Kết nối > Zalo" />
+                    <Figure size="dialog" name="dienthongtinzalobot" caption="Hộp Thêm bot Zalo: tên bot trên Zalo, token, nút Kiểm tra và thêm." need="Hộp thoại Thêm bot Zalo" />
                   </Split>
                 </Section>
 
                 <Section id="nhom" n={++n} title="Thêm bot vào nhóm khách" lead="Bot chỉ thấy nhóm sau khi có người tag bot hoặc trả lời tin của bot trong nhóm.">
                   <Steps>
                     <li>Trong Zalo Bot Creator, mở bot, lấy link của bot rồi gửi vào nhóm. Trưởng nhóm bấm link và xác nhận thêm bot.</li>
-                    <li>Nhờ một người trong nhóm tag bot một lần. Nhóm hiện ở Cài đặt Zalo › Nhóm và gửi ảnh với tên tạm “Nhóm mới (...)”.</li>
+                    <li>Nhờ một người đã ghép nối tag bot một lần trong nhóm. Nhóm hiện ở phần Nhóm của bot (trên trang của bot đó) với tên tạm “Nhóm mới (...)”.</li>
                     <li>
                       Đặt tên nhóm (bot lấy làm tên khách khi nhân viên tag bot), bấm <B>Gửi tin thử</B> để chắc bot gửi được.
                     </li>
                   </Steps>
-                  <Figure name="zalo-caidat-nhom" caption="Cài đặt Zalo › Nhóm và gửi ảnh: bảng nhóm, ô tên nhóm, nút Gửi tin thử." need="Trang Cài đặt Zalo > Nhóm và gửi ảnh" />
+                  <Figure name="zalo-caidat-nhom" caption="Phần Nhóm của bot: bảng nhóm, ô tên nhóm, nút Gửi tin thử." need="Trang của một bot, phần Nhóm của bot" />
                   <More title="Chữ đi kèm mỗi ảnh gửi vào nhóm">
                     <p>Soạn ở ô “Chữ đi kèm mỗi ảnh”; hệ thống tự điền các chỗ trống, dòng nào không có thông tin thì tự bỏ:</p>
                     <ul className="list-disc space-y-1 pl-5">
@@ -497,11 +506,13 @@ export default async function ZaloGuidePage() {
                   </More>
                 </Section>
 
-                <Section id="cai-dat" n={++n} title="Bật và chỉnh các chức năng" lead="Mọi công tắc ở Cài đặt Zalo. Trang Tổng quan có danh sách việc cần làm lần đầu.">
+              </>
+              {admin && (
+                <Section id="cai-dat" n={++n} title="Bật và chỉnh các chức năng" lead="Mọi công tắc dùng chung cho cả xưởng nằm ở Kết nối › Zalo › Cài đặt chung.">
                   <Figure
                     name="zalo-caidat-tong-quan"
-                    caption="Cài đặt Zalo › Tổng quan: (1) các bước bắt đầu và công tắc tổng, (2) công tắc từng chức năng, bấm Cấu hình để chỉnh chi tiết."
-                    need="Trang Cài đặt Zalo > Tổng quan"
+                    caption="Kết nối › Zalo › Cài đặt chung: công tắc tổng ở trên cùng, bên dưới là công tắc từng chức năng, bấm Cấu hình để chỉnh chi tiết."
+                    need="Trang Kết nối > Zalo > Cài đặt chung"
                   />
                   <Split>
                     <div className="space-y-3">
@@ -513,16 +524,16 @@ export default async function ZaloGuidePage() {
                         VPS theo README).
                       </p>
                     </div>
-                    <Figure name="zalo-caidat-cham-soc" caption="Cài đặt Zalo › Chăm sóc nhóm: công tắc, thành phố, số ngày." need="Trang Cài đặt Zalo > Chăm sóc nhóm" />
+                    <Figure name="zalo-caidat-cham-soc" caption="Kết nối › Zalo › Cài đặt chung › Chăm sóc nhóm: công tắc, thành phố, số ngày." need="Trang Kết nối > Zalo > Cài đặt chung > Chăm sóc nhóm" />
                   </Split>
                   <Figure
                     name="laymaghepnoi"
-                    caption="Cài đặt Zalo › Nhân viên và quyền: chọn Quyền dùng bot, bấm Chép hướng dẫn (mã và email đã che)."
-                    need="Trang Cài đặt Zalo > Nhân viên và quyền (che mã)"
+                    caption="Kết nối › Zalo › Nhân viên và quyền: chọn Quyền dùng bot, bấm Chép hướng dẫn (mã và email đã che)."
+                    need="Trang Kết nối > Zalo > Nhân viên và quyền (che mã)"
                   />
                 </Section>
-              </>
-            )}
+              )}
+            </>
 
             <section id="tra-cuu" className="scroll-mt-6 space-y-3 border-t border-neutral-200 pt-10">
               <h2 className="text-xl font-semibold tracking-tight text-neutral-950">Tra cứu thêm</h2>

@@ -6,8 +6,10 @@ import { requireUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import { getStorage } from "@/lib/storage";
-import { generateCarePlan, loadMediaOptions, publishPost, runDuePosts, type DueSummary } from "@/lib/zalo/care";
+import { generateCarePlan, loadMediaOptions, publishPost, refreshGroupLearning, runDuePosts, type DueSummary } from "@/lib/zalo/care";
+import { fixedTimesProblem, parseFixedTimes, scheduleModeOf } from "@/lib/zalo/care-learn";
 import { zonedDateTime } from "@/lib/zalo/care-plan";
+import { measureDuePosts } from "@/lib/zalo/care-stats-load";
 import { getZaloSettings } from "@/lib/zalo/settings";
 
 type Result = { error?: string; ok?: string };
@@ -25,15 +27,65 @@ function fail(e: unknown): Result {
 
 const revalidate = () => revalidatePath("/zalo/care");
 
-/** Lưu mô tả (insight) và cài đặt chăm sóc của một nhóm. */
-export async function saveGroupCareAction(groupId: string, input: { insight: string; careEnabled: boolean; postsPerDay: number }): Promise<Result> {
+/**
+ * Lưu mô tả (insight) và cài đặt chăm sóc của một nhóm. `schedule` (D152): cách xếp lịch đăng. Tự chỉnh (AUTO) thì hệ thống
+ * tự chọn số bài mỗi ngày (không quá postsPerDay) và giờ đăng theo phản hồi của nhóm; cố định (FIXED) thì đăng đúng các giờ
+ * người dùng nhập, số bài mỗi ngày bằng số giờ đó. Bỏ trống `schedule` = không đổi cách xếp lịch (công tắc bật/tắt chăm sóc).
+ */
+export async function saveGroupCareAction(
+  groupId: string,
+  input: { insight: string; careEnabled: boolean; postsPerDay: number; schedule?: { mode: string; fixedTimes: string } },
+): Promise<Result> {
   try {
     await requireCare();
-    const p = z.object({ insight: z.string().trim().max(3000), careEnabled: z.boolean(), postsPerDay: z.number().int().min(2).max(3) }).safeParse(input);
+    const p = z.object({ insight: z.string().trim().max(3000), careEnabled: z.boolean(), postsPerDay: z.number().int().min(1).max(3) }).safeParse(input);
     if (!p.success) return { error: p.error.issues[0].message };
-    await db.zaloGroup.update({ where: { id: groupId }, data: { insight: p.data.insight || null, careEnabled: p.data.careEnabled, postsPerDay: p.data.postsPerDay } });
+    const data: { insight: string | null; careEnabled: boolean; postsPerDay: number; scheduleMode?: string; fixedTimes?: string | null } = {
+      insight: p.data.insight || null,
+      careEnabled: p.data.careEnabled,
+      postsPerDay: p.data.postsPerDay,
+    };
+    if (input.schedule) {
+      const mode = scheduleModeOf(input.schedule.mode);
+      data.scheduleMode = mode;
+      if (mode === "FIXED") {
+        const problem = fixedTimesProblem(String(input.schedule.fixedTimes ?? ""));
+        if (problem) return { error: problem };
+        const times = parseFixedTimes(input.schedule.fixedTimes);
+        data.fixedTimes = times.join(",");
+        data.postsPerDay = times.length;
+      }
+    }
+    await db.zaloGroup.update({ where: { id: groupId }, data });
     revalidate();
     return { ok: "Đã lưu nhóm." };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Rút lại ngay "bài học của nhóm" từ kết quả các bài đã đăng (một lượt hỏi AI), không chờ đủ bài mới. */
+export async function relearnGroupAction(groupId: string): Promise<Result> {
+  try {
+    await requireCare();
+    await measureDuePosts([groupId]);
+    const r = await refreshGroupLearning(groupId, { force: true });
+    if (!r.ok) return { error: r.error };
+    revalidate();
+    return r.updated ? { ok: r.note } : { error: r.note };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Xóa bài học hệ thống đã rút cho nhóm (khi thấy nó sai). Hệ thống sẽ tự rút lại khi có đủ bài mới. */
+export async function clearLearnedAction(groupId: string): Promise<Result> {
+  try {
+    await requireCare();
+    // giữ learnedPosts: bài học mới chỉ được rút lại khi có thêm bài, không phải ngay lần lên kịch bản kế tiếp từ đúng số liệu cũ
+    await db.zaloGroup.update({ where: { id: groupId }, data: { learnedInsight: null, learnedAt: null } });
+    revalidate();
+    return { ok: "Đã xóa bài học của nhóm." };
   } catch (e) {
     return fail(e);
   }

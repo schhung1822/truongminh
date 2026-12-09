@@ -99,7 +99,7 @@ describe("viết danh sách bài", () => {
       { name: "Cà phê Gió", careEnabled: true, postsPerDay: 2, pending: 4, hasInsight: true },
       { name: "Khách sỉ", careEnabled: false, postsPerDay: 2, pending: 0, hasInsight: false },
     ]);
-    expect(t).toContain("• Cà phê Gió: 4 bài chờ đăng, tự lên kịch bản 2 bài/ngày");
+    expect(t).toContain("• Cà phê Gió: 4 bài chờ đăng, tự lên kịch bản tối đa 2 bài/ngày");
     expect(t).toContain("• Khách sỉ: chưa có bài chờ đăng, chưa có mô tả nhóm");
     expect(groupsText([])).toContain("Chưa có nhóm Zalo nào");
   });
