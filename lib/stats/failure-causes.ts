@@ -1,8 +1,8 @@
 /**
  * Phân loại ảnh tạo lỗi theo NGUYÊN NHÂN để trang Thống kê gom đếm (docs/DECISIONS.md D130). Phép tính thuần.
  *
- * Câu lỗi gốc (generated_images.errorMessage) do hệ thống tự viết ở lib/providers/kie.ts, lib/jobs/process.ts và
- * lib/jobs/references.ts, riêng phần trong ngoặc là nguyên văn kie.ai trả về. Thêm một kiểu câu lỗi mới ở các file đó thì
+ * Câu lỗi gốc (generated_images.errorMessage) do hệ thống tự viết ở lib/providers/kie.ts, lib/jobs/process.ts,
+ * lib/jobs/extra-refs.ts và lib/jobs/references.ts, riêng phần trong ngoặc là nguyên văn kie.ai trả về. Thêm một kiểu câu lỗi mới ở các file đó thì
  * thêm một dòng vào CAUSES bên dưới, nếu không nó rơi vào "Lỗi khác".
  */
 
@@ -10,6 +10,7 @@ export type FailureCauseKey =
   | "credits"
   | "api_key"
   | "missing_file"
+  | "input_image"
   | "too_many_refs"
   | "no_reference"
   | "pinterest"
@@ -63,6 +64,13 @@ const CAUSES: (FailureCause & { test: RegExp })[] = [
     fix: "admin",
     advice: "Đồng bộ lại dữ liệu chất liệu (npm run materials:import) hoặc vào Quản trị > Chất liệu tải lại ảnh hai lớp của các chất liệu được nêu tên.",
     test: /không còn trong kho ảnh/i,
+  },
+  {
+    key: "input_image",
+    label: "Ảnh tải lên của lượt không còn dùng được",
+    fix: "review",
+    advice: "Tạo lượt mới và tải lại ảnh mẫu tham chiếu hoặc ảnh sản phẩm (logo theo mẫu, gắn logo lên sản phẩm). Nếu lặp lại, kiểm tra kho ảnh có bị xóa file trong thư mục mockups không.",
+    test: /ảnh mẫu tham chiếu của lượt|ảnh sản phẩm của lượt|ảnh logo đã tạo/i,
   },
   {
     key: "too_many_refs",

@@ -6,6 +6,7 @@ import { randomInt } from "node:crypto";
  *   materials/{mã chất liệu}/{vai trò}-{ngẫu nhiên}.webp   vai trò: layer1, layer2, reference
  *   mockups/{brandId}/{yyyy-mm}/{ngẫu nhiên}.webp          ảnh AI gốc và ảnh hoàn thiện
  *   mockups/{brandId}/{yyyy-mm}/{ngẫu nhiên}-thumb.webp    ảnh thu nhỏ (suy ra từ khóa ảnh hoàn thiện)
+ *   mockups/{brandId}/refs/{ngẫu nhiên}.jpg                 ảnh mẫu tham chiếu, ảnh sản phẩm người dùng tải lên (D146)
  *   logos/{customerId}/{ngẫu nhiên}.{đuôi}                  logo gốc (giữ nguyên định dạng) và bản đã chuẩn hóa (png)
  *   logos/{customerId}/{ngẫu nhiên}-ai-v2.png              bản logo gửi cho AI (suy ra từ khóa bản chuẩn hóa)
  *   zalo/..., zalo-assets/...                               ảnh khách gửi qua Zalo và tư liệu chăm sóc (giữ cách đặt tên cũ)
@@ -88,6 +89,21 @@ export function refTagKeys(referenceKey: string, version: string): string[] {
   const keys: string[] = [];
   for (let cell = 1; cell <= 10; cell++) for (const kind of ["ENGRAVE", "CUT"] as const) keys.push(refTagKey(referenceKey, cell, kind, version));
   return keys;
+}
+
+/**
+ * Ảnh người dùng tải lên để AI xem khi làm việc cho một thương hiệu (D146): ảnh mẫu logo tham chiếu và ảnh sản phẩm cần gắn
+ * logo. Nằm dưới "mockups/{brandId}/refs/" nên công khai như ảnh mockup (đưa thẳng địa chỉ cho kie.ai), tên file ngẫu nhiên,
+ * luôn là JPEG (đã chuẩn hóa ở lib/imaging/ref-image.ts).
+ */
+export function refImageKey(brandId: string): string {
+  return `mockups/${brandId}/refs/${randomId(16)}.jpg`;
+}
+
+/** Key có đúng là ảnh tải lên của thương hiệu này không (trình duyệt gửi key lại lúc tạo phiên: không tin key lạ). */
+export function isRefImageKey(key: string, brandId: string): boolean {
+  const prefix = `mockups/${brandId}/refs/`;
+  return !!brandId && key.startsWith(prefix) && /^[a-z0-9]{16}\.jpg$/.test(key.slice(prefix.length));
 }
 
 /** Key được phép công khai (đưa thẳng địa chỉ R2 cho trình duyệt và kie.ai). Còn lại đi qua /api/files có kiểm tra đăng nhập. */

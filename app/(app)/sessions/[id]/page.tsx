@@ -11,6 +11,7 @@ import { PinThumb } from "@/components/pinterest/pin-thumb";
 import { requireUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { readAiState, readPinIds, standaloneDesignLabel } from "@/lib/jobs/ai-state";
+import { ON_PRODUCT_LABEL, readSessionMode, REF_LOGO_LABEL } from "@/lib/jobs/session-mode";
 import { loadSessionViews } from "@/lib/jobs/views";
 import { canEditOwned } from "@/lib/permissions";
 import { listQuotes } from "@/lib/quoting/store";
@@ -46,19 +47,39 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
 
   // phiên thiết kế theo mẫu Pinterest (D125): các mẫu sale đã chọn, hiện lại ở đầu trang
   const samplePinIds = readPinIds(session.aiAnalysis);
-  const [images, settings, quotes, samplePinRows] = await Promise.all([
+  // hai kiểu phiên của D146: logo theo mẫu tham chiếu (phiên gốc) và gắn logo lên sản phẩm (phiên con của nó)
+  const mode = readSessionMode(session.aiAnalysis);
+  const refLogo = mode?.kind === "refLogo" ? mode : null;
+  const onProduct = mode?.kind === "onProduct" ? mode : null;
+  const productPinIds = onProduct?.pinIds ?? [];
+  const batchIds = refLogo ? refLogo.batch.filter((x) => x !== session.id) : [];
+  const [images, settings, quotes, samplePinRows, productPinRows, batchRows] = await Promise.all([
     loadSessionViews(session.id, user),
     getSettings(),
     listQuotes({ sessionId: session.id, limit: 5 }),
     samplePinIds.length > 0 ? db.pinterestPin.findMany({ where: { id: { in: samplePinIds } }, select: { id: true, title: true, sourceImageUrl: true } }) : [],
+    productPinIds.length > 0 ? db.pinterestPin.findMany({ where: { id: { in: productPinIds } }, select: { id: true, title: true, sourceImageUrl: true } }) : [],
+    // các logo khác làm trong cùng lượt "logo theo mẫu" (mỗi logo một phiên)
+    batchIds.length > 0
+      ? db.consultSession.findMany({
+          where: { id: { in: batchIds } },
+          select: { id: true, logo: { select: { normalizedPath: true } }, images: { where: { retries: { none: {} } }, select: { status: true } } },
+        })
+      : [],
   ]);
   const samplePins = samplePinIds.map((pinId) => samplePinRows.find((p) => p.id === pinId)).filter((p): p is NonNullable<typeof p> => !!p);
+  const productPins = productPinIds.map((pinId) => productPinRows.find((p) => p.id === pinId)).filter((p): p is NonNullable<typeof p> => !!p);
+  const batch = batchIds.map((bid) => batchRows.find((b) => b.id === bid)).filter((b): b is NonNullable<typeof b> => !!b);
   const { brand } = session.logo;
   const fmt = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" });
   const isDesign = session.type === "DESIGN";
   const catalogId = isDesign ? session.parentId : session.id;
   /** thiết kế theo mẫu Pinterest: phiên thiết kế đi thẳng từ logo, không qua phiên ảnh chất liệu */
   const pinDesign = isDesign && !session.parentId;
+  /** nhãn cạnh tên thương hiệu */
+  const typeLabel = !isDesign ? null : refLogo ? REF_LOGO_LABEL : onProduct ? ON_PRODUCT_LABEL : pinDesign ? standaloneDesignLabel(session.aiAnalysis) : "Bước 2: thiết kế";
+  /** các lượt con: thiết kế bước 2 của phiên catalog, hoặc các lượt gắn lên sản phẩm của phiên logo theo mẫu */
+  const showChildren = (!isDesign || !!refLogo) && session.children.length > 0;
   // phiên do AI chọn chất liệu (D115): đang phân tích, phân tích hỏng, hoặc đã có nhận xét logo và lý do chọn từng chất liệu
   const aiState = readAiState(session.aiAnalysis);
   const ai = aiState.kind === "done" ? aiState.analysis : null;
@@ -72,7 +93,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
         <BackButton fallbackHref={`/customers?logoId=${encodeURIComponent(session.logoId)}`} />
         {isDesign && catalogId && (
           <Link href={`/sessions/${catalogId}`} className={buttonVariants({ variant: "ghost", size: "sm" })}>
-            <ArrowLeftIcon /> Về phiên catalog
+            <ArrowLeftIcon /> {onProduct ? "Về phiên logo theo mẫu" : "Về phiên catalog"}
           </Link>
         )}
       </div>
@@ -93,7 +114,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
         <div className="min-w-0">
           <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold">
             {brand.name}
-            {isDesign && <Badge variant="secondary">{pinDesign ? standaloneDesignLabel(session.aiAnalysis) : "Bước 2: thiết kế"}</Badge>}
+            {typeLabel && <Badge variant="secondary">{typeLabel}</Badge>}
           </h1>
           <p className="text-muted-foreground">
             {brand.customer.name}
@@ -102,11 +123,45 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
           <p className="text-xs text-muted-foreground">
             Tạo lúc {fmt.format(session.createdAt)} bởi {session.createdBy.name}
           </p>
-          {isDesign && (
+          {isDesign && !mode && (
             <p className="mt-1 text-sm">
               Sản phẩm: <b>{session.productType}</b> · {session.variantsPerMaterial} phương án mỗi chất liệu
               {session.note ? ` · Ghi chú: ${session.note}` : ""}
             </p>
+          )}
+          {mode && (session.productType || session.note) && (
+            <p className="mt-1 text-sm">
+              {session.productType && (
+                <>
+                  Sản phẩm: <b>{session.productType}</b>
+                </>
+              )}
+              {session.note ? `${session.productType ? " · " : ""}Ghi chú: ${session.note}` : ""}
+            </p>
+          )}
+          {refLogo && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-muted-foreground">Mẫu tham chiếu:</span>
+              <a href={fileUrl(refLogo.samplePath)!} target="_blank" rel="noreferrer noopener" className="block size-14 overflow-hidden rounded-md border bg-muted" title="Mở ảnh mẫu tham chiếu">
+                <img src={fileUrl(refLogo.samplePath)!} alt="Ảnh mẫu tham chiếu" className="size-full object-cover" />
+              </a>
+              <span className="text-muted-foreground">{images.some((i) => i.materialId) ? "Chất liệu của xưởng, kiểu dáng theo mẫu" : `Chất liệu theo mẫu, màu theo ${refLogo.colorFrom === "logo" ? "logo của khách" : "mẫu"}`}</span>
+            </div>
+          )}
+          {onProduct && (onProduct.productPaths.length > 0 || productPins.length > 0) && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-muted-foreground">Sản phẩm:</span>
+              {onProduct.productPaths.map((key) => (
+                <a key={key} href={fileUrl(key)!} target="_blank" rel="noreferrer noopener" className="block size-14 overflow-hidden rounded-md border bg-muted" title="Mở ảnh sản phẩm">
+                  <img src={fileUrl(key)!} alt="Ảnh sản phẩm" className="size-full object-cover" />
+                </a>
+              ))}
+              {productPins.map((p) => (
+                <a key={p.id} href={p.sourceImageUrl} target="_blank" rel="noreferrer noopener" className="block size-14 overflow-hidden rounded-md border" title={p.title ?? "Mở ảnh mẫu"}>
+                  <PinThumb src={p.sourceImageUrl} alt={p.title ?? "Mẫu Pinterest"} className="size-full object-cover" loading="lazy" />
+                </a>
+              ))}
+            </div>
           )}
           {samplePins.length > 0 && (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
@@ -137,7 +192,8 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
           sessionId={session.id}
           initialImages={images}
           canRefinish={canEditOwned(user, session.createdById)}
-          designHref={catalogId ? `/sessions/${catalogId}/design` : undefined}
+          designHref={catalogId && !mode ? `/sessions/${catalogId}/design` : undefined}
+          productHref={refLogo ? `/sessions/${session.id}/product` : onProduct && session.parentId ? `/sessions/${session.parentId}/product` : undefined}
           isDesign={isDesign}
           labelMode={settings.labelMode}
           defaultLabelPos={settings.labelPos}
@@ -171,11 +227,41 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
         </Card>
       )}
 
-      {!isDesign && session.children.length > 0 && (
+      {batch.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>Các lượt thiết kế (bước 2)</CardTitle>
-            <CardDescription>Mỗi lượt là một lần thiết kế theo chất liệu khách chọn.</CardDescription>
+            <CardTitle>Các logo khác làm cùng lượt</CardTitle>
+            <CardDescription>Mỗi logo có một phiên kết quả riêng, cùng dùng ảnh mẫu tham chiếu này.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="flex flex-wrap gap-3">
+              {batch.map((b) => {
+                const done = b.images.filter((i) => i.status === "SUCCESS").length;
+                const failed = b.images.filter((i) => i.status === "FAILED").length;
+                const running = b.images.length - done - failed;
+                return (
+                  <li key={b.id}>
+                    <Link href={`/sessions/${b.id}`} className="flex w-36 flex-col items-center gap-1.5 rounded-xl border bg-card p-2 text-center no-underline transition-colors hover:border-primary">
+                      <span className="flex size-20 items-center justify-center overflow-hidden rounded-md border bg-white">
+                        <img src={fileUrl(b.logo.normalizedPath)!} alt="Logo" className="max-h-full max-w-full object-contain" />
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {running > 0 ? `${running} đang tạo · ${done}/${b.images.length} xong` : failed > 0 ? `${failed} lỗi · ${done}/${b.images.length} xong` : `${done}/${b.images.length} ảnh xong`}
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+
+      {showChildren && (
+        <Card>
+          <CardHeader>
+            <CardTitle>{refLogo ? "Các lượt gắn lên sản phẩm" : "Các lượt thiết kế (bước 2)"}</CardTitle>
+            <CardDescription>{refLogo ? "Mỗi lượt là một lần gắn các ảnh logo đã tạo lên sản phẩm." : "Mỗi lượt là một lần thiết kế theo chất liệu khách chọn."}</CardDescription>
           </CardHeader>
           <CardContent>
             <TileGrid>
@@ -187,7 +273,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
                   <FolderTile
                     key={c.id}
                     href={`/sessions/${c.id}`}
-                    name={c.productType ?? "Thiết kế"}
+                    name={c.productType ?? (refLogo ? "Gắn lên sản phẩm" : "Thiết kế")}
                     subtitle={`${fmt.format(c.createdAt)} · ${c.createdBy.name}`}
                     footer={
                       running > 0

@@ -4,6 +4,7 @@
  * (danh sách chất liệu đã chọn) hoặc FAILED kèm lý do. File này chỉ có kiểu và phép đọc thuần, dùng được ở cả máy chủ lẫn
  * trình duyệt và kiểm thử được.
  */
+import { sessionModeLabel } from "./session-mode";
 
 /** Kết quả cuối: nhận xét logo và lý do chọn từng chất liệu. Bản ghi cũ (trước D119) không có `status`. */
 export type SessionAiAnalysis = {
@@ -79,5 +80,6 @@ export function isDirectDesign(raw: unknown): boolean {
 
 /** Tên gọi của một phiên thiết kế KHÔNG có phiên cha, để hiện ở trang phiên, Lịch sử và danh sách phiên của logo. */
 export function standaloneDesignLabel(raw: unknown): string {
-  return isDirectDesign(raw) ? "Thiết kế theo chất liệu chỉ định" : "Thiết kế theo mẫu Pinterest";
+  // hai kiểu phiên của D146 (logo theo mẫu tham chiếu, gắn logo lên sản phẩm) có tên riêng
+  return sessionModeLabel(raw) ?? (isDirectDesign(raw) ? "Thiết kế theo chất liệu chỉ định" : "Thiết kế theo mẫu Pinterest");
 }

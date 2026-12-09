@@ -18,6 +18,7 @@ export type ErrorHint = { kind: ErrorHintKind; message: string };
 const DATA_HINTS: Partial<Record<FailureCauseKey, string>> = {
   no_reference: "Một chất liệu trong trang mẫu này chưa có đủ ảnh để AI tham khảo. Vui lòng báo quản trị viên kiểm tra Thư viện mẫu; \"Tạo lại\" sẽ vẫn lỗi tới khi đó.",
   missing_file: "Ảnh của một số chất liệu trong ảnh này không còn trong kho ảnh của hệ thống. Vui lòng báo quản trị viên đồng bộ lại dữ liệu chất liệu; \"Tạo lại\" sẽ vẫn lỗi tới khi đó.",
+  input_image: "Ảnh đã tải lên cho lượt này (ảnh mẫu tham chiếu hoặc ảnh sản phẩm), hoặc ảnh logo dùng để gắn lên sản phẩm, không còn dùng được. Vui lòng tạo lượt mới và tải ảnh lên lại; \"Tạo lại\" sẽ vẫn lỗi.",
   pinterest: "Ảnh Pinterest đã chọn không còn trong thư viện. Vui lòng tạo lại lượt thiết kế và chọn một ảnh phong cách khác.",
 };
 
@@ -52,7 +53,7 @@ const RETRY_NOTE: Record<AiIssueKind, string> = {
   content: "",
 };
 
-/** Loại lỗi AI của một câu lỗi ảnh gốc; null = lỗi dữ liệu của hệ thống (thiếu ảnh chất liệu, ảnh Pinterest). */
+/** Loại lỗi AI của một câu lỗi ảnh gốc; null = lỗi dữ liệu của hệ thống (thiếu ảnh chất liệu, ảnh Pinterest, ảnh tải lên). */
 export function imageIssueKind(raw: string | null): AiIssueKind | null {
   const key = classifyFailure(raw).key;
   return DATA_HINTS[key] ? null : (AI_KINDS[key] ?? "system");

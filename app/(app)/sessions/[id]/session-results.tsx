@@ -11,6 +11,7 @@ import {
   Loader2Icon,
   PaletteIcon,
   RefreshCwIcon,
+  ShirtIcon,
   XIcon,
   ZoomInIcon,
 } from "lucide-react";
@@ -73,6 +74,7 @@ export function SessionResults({
   initialImages,
   canRefinish,
   designHref,
+  productHref,
   isDesign,
   labelMode = "overlay",
   defaultLabelPos = "br",
@@ -83,6 +85,8 @@ export function SessionResults({
   canRefinish: boolean;
   /** đường dẫn sang Bước 2 (thiết kế theo chất liệu khách chọn) */
   designHref?: string;
+  /** đường dẫn sang trang "Gắn logo lên sản phẩm" (phiên logo theo mẫu tham chiếu và các lượt gắn của nó, D146) */
+  productHref?: string;
   /** đang xem một lượt thiết kế (bước 2) */
   isDesign: boolean;
   /** kiểu nhãn mặc định trong Cấu hình (ảnh chưa chọn riêng) */
@@ -94,6 +98,8 @@ export function SessionResults({
   const [zoom, setZoom] = useState<ImageView | null>(null);
   // chọn chất liệu khách ưng ý bằng cách bấm số trên ảnh catalog, rồi sang Bước 2
   const canPick = !isDesign && !!designHref;
+  // trang "gắn lên sản phẩm" là của phiên logo theo mẫu: đường dẫn trỏ sang phiên khác tức là đang xem một lượt gắn
+  const isOnProduct = !!productHref && !productHref.startsWith(`/sessions/${sessionId}/`);
   const [selected, setSelected] = useState<string[]>([]);
   const [showNumbers, setShowNumbers] = useState(true);
   const [offline, setOffline] = useState(false);
@@ -290,6 +296,16 @@ export function SessionResults({
                 </div>
               )}
             </>
+          )}
+          {done > 0 && productHref && (
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 p-2.5">
+              <Link href={productHref} className={cn(buttonVariants({ size: "default" }), "h-10 px-4")}>
+                <ShirtIcon /> {isOnProduct ? "Gắn lên sản phẩm khác" : "Gắn logo lên sản phẩm"}
+              </Link>
+              <span className="text-sm text-muted-foreground">
+                {isOnProduct ? "Chọn ảnh logo và sản phẩm khác để gắn tiếp." : "Tải ảnh sản phẩm lên hoặc chọn mẫu trong kho Pinterest để xem logo trên sản phẩm thật."}
+              </span>
+            </div>
           )}
           {offline && <Badge variant="secondary">Mất kết nối, đang thử lại</Badge>}
         </CardContent>

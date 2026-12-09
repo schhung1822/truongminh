@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ListChecksIcon, XIcon } from "lucide-react";
+import { ImagesIcon, ListChecksIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 import {
   listLogoFavoritePinsAction,
@@ -14,13 +15,14 @@ import type { PickerPin } from "@/app/(app)/sessions/[id]/design/pinterest-actio
 import { FolderTile, TileGrid } from "@/components/folder-ui";
 import { PinDesignDialog } from "@/components/pinterest/pin-design-dialog";
 import { PinThumb } from "@/components/pinterest/pin-thumb";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { ACTION_BUTTON_CLASS, ActionLabel } from "./action-label";
 import { QuickCreate, type QuickCreateData } from "./quick-create";
 
 /**
  * Khung của MỘT logo đang chọn, dùng chung cho Trang chính và mục Khách hàng: các nút tạo ảnh (AI chọn chất liệu, Tất cả
- * chất liệu, Chọn bộ chất liệu; tên đặt ở D126), nút Mẫu Pinterest (mở hộp thiết kế theo mẫu, D125), các pin khách đã thích, và danh sách các phiên
+ * chất liệu, Chọn bộ chất liệu; tên đặt ở D126), nút Mẫu Pinterest (mở hộp thiết kế theo mẫu, D125), nút Logo theo mẫu (sang
+ * trang làm logo theo ảnh mẫu tham chiếu, D146), các pin khách đã thích, và danh sách các phiên
  * đã làm với logo này.
  * `onPickSheets`: bấm "Chọn bộ chất liệu" (nơi gọi chuyển sang bước chọn trang mẫu của mình).
  * `initialPins`: mẫu Pinterest đã chọn sẵn ở trang Mẫu Pinterest; có thì hộp thiết kế theo mẫu tự mở với mẫu đó.
@@ -76,6 +78,11 @@ export function LogoPanel({
             isAdmin={quick.isAdmin}
             initialPins={initialPins}
           />
+          {/* Làm logo theo mẫu tham chiếu (D146): mở trang riêng để tải ảnh mẫu, chọn thêm logo và chất liệu */}
+          <Link href={`/sessions/reference?logoId=${encodeURIComponent(logoId)}`} className={buttonVariants({ variant: "outline", className: ACTION_BUTTON_CLASS })}>
+            <ImagesIcon />
+            <ActionLabel title="Logo theo mẫu" hint="Làm theo ảnh mẫu tham chiếu" />
+          </Link>
         </QuickCreate>
       </div>
 
@@ -116,8 +123,14 @@ export function LogoPanel({
             <FolderTile
               key={s.id}
               href={`/sessions/${s.id}`}
-              name={s.pinDesign ? `Thiết kế ${s.createdAt}` : `Phiên ${s.createdAt}`}
-              subtitle={s.pinDesign ? `${(s.designLabel ?? "Thiết kế theo mẫu Pinterest").replace(/^Thiết kế t/, "T")} · ${s.pinDesign} · ${s.creatorName}` : s.creatorName}
+              name={s.refLogo ? `Logo theo mẫu ${s.createdAt}` : s.pinDesign ? `Thiết kế ${s.createdAt}` : `Phiên ${s.createdAt}`}
+              subtitle={
+                s.refLogo
+                  ? `Theo ảnh mẫu tham chiếu · ${s.creatorName}`
+                  : s.pinDesign
+                    ? `${(s.designLabel ?? "Thiết kế theo mẫu Pinterest").replace(/^Thiết kế t/, "T")} · ${s.pinDesign} · ${s.creatorName}`
+                    : s.creatorName
+              }
               footer={
                 s.running > 0
                   ? `${s.running} đang tạo · ${s.done}/${s.total} xong`

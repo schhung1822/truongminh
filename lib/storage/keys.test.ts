@@ -1,5 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { contentTypeOf, isPublicKey, logoAiKey, logoKey, materialKey, mockupKey, randomId, safeExt, slugCode, thumbKey } from "./keys";
+import { contentTypeOf, isPublicKey, isRefImageKey, logoAiKey, logoKey, materialKey, mockupKey, randomId, refImageKey, safeExt, slugCode, thumbKey } from "./keys";
+
+describe("refImageKey", () => {
+  it("nằm dưới thư mục refs của thương hiệu, tên ngẫu nhiên, đuôi jpg, và công khai để AI đọc được", () => {
+    const key = refImageKey("brand123");
+    expect(key).toMatch(/^mockups\/brand123\/refs\/[a-z0-9]{16}\.jpg$/);
+    expect(isPublicKey(key)).toBe(true);
+    expect(refImageKey("brand123")).not.toBe(key);
+  });
+
+  it("isRefImageKey chỉ nhận key đúng thương hiệu và đúng dạng", () => {
+    const key = refImageKey("brand123");
+    expect(isRefImageKey(key, "brand123")).toBe(true);
+    expect(isRefImageKey(key, "brand999")).toBe(false);
+    expect(isRefImageKey(key, "")).toBe(false);
+    expect(isRefImageKey("mockups/brand123/2026-12/abcdefgh12345678.webp", "brand123")).toBe(false);
+    expect(isRefImageKey("mockups/brand123/refs/../../logos/x.jpg", "brand123")).toBe(false);
+    expect(isRefImageKey("mockups/brand123/refs/abcdefgh12345678.jpg/x", "brand123")).toBe(false);
+    expect(isRefImageKey("", "brand123")).toBe(false);
+  });
+});
 
 describe("randomId", () => {
   it("đủ độ dài, chỉ gồm chữ thường và số, và khác nhau giữa các lần gọi", () => {

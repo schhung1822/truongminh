@@ -14,7 +14,7 @@ import { combinedPrompt, planTiles, stitchedAspect, stitchedGrid, taskCount, TIL
 import { canEditOwned } from "@/lib/permissions";
 import { fallbackImageNumber } from "./finish";
 import { assertQuota, todayKey } from "./limits";
-import { getStyleRefPinIds, MAX_IMAGES_PER_SESSION, type LayoutSnapshot } from "./snapshot";
+import { getUsedPinIds, MAX_IMAGES_PER_SESSION, type LayoutSnapshot } from "./snapshot";
 
 type SheetRow = NonNullable<Awaited<ReturnType<typeof findSheet>>>;
 type UsableMaterial = SheetRow["materials"][number]["material"];
@@ -388,9 +388,10 @@ export async function retryImage(user: SessionUser, imageId: string): Promise<{ 
     });
     await tx.usageLog.createMany({ data: usageRows(user.id, image.id, old.kind, todayKey(), built.tiles) });
     if (old.kind === "DESIGN") {
-      const styleRefPinIds = getStyleRefPinIds(built.layoutSnapshot as unknown as LayoutSnapshot);
-      if (styleRefPinIds.length > 0) {
-        await tx.generatedImageStyleRefPin.createMany({ data: styleRefPinIds.map((pinId) => ({ imageId: image.id, pinId })) });
+      // pin dùng làm ảnh phong cách, hoặc làm mẫu sản phẩm để gắn logo (D146)
+      const usedPinIds = getUsedPinIds(built.layoutSnapshot as unknown as LayoutSnapshot);
+      if (usedPinIds.length > 0) {
+        await tx.generatedImageStyleRefPin.createMany({ data: usedPinIds.map((pinId) => ({ imageId: image.id, pinId })) });
       }
     }
   });

@@ -6,7 +6,9 @@ import { requireUser } from "@/lib/auth/dal";
 import { retryAutoCatalogSession, runAutoCatalogAnalysis, startAutoCatalogSession } from "@/lib/jobs/auto";
 import { createAllMaterialsSession, createCatalogSession, retryImage } from "@/lib/jobs/create";
 import { createDesignSession } from "@/lib/jobs/design";
+import { createOnProductSession } from "@/lib/jobs/on-product";
 import { retryPinDesignSession, runPinDesignAnalysis, startPinDesignSession } from "@/lib/jobs/pin-design";
+import { createRefLogoSessions } from "@/lib/jobs/ref-logo";
 import { kickSession } from "@/lib/jobs/process";
 import { isLabelPos, isLabelStyle, type LabelPos, type LabelStyle } from "@/lib/imaging/label-pos";
 import { refinishSession } from "@/lib/jobs/refinish";
@@ -122,6 +124,66 @@ export async function createDesignSessionAction(input: {
 }): Promise<{ error?: string; sessionId?: string }> {
   const user = await requireUser();
   const r = await createDesignSession(user, input);
+  if (r.sessionId) {
+    const id = r.sessionId;
+    after(() => kickSession(id));
+  }
+  return r;
+}
+
+const strings = (v: unknown, max: number): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").map((x) => x.slice(0, 500)).slice(0, max) : []);
+
+/**
+ * Làm logo theo mẫu tham chiếu (D146): một ảnh mẫu đã tải lên + các logo cần làm (cùng thương hiệu) + các chất liệu (có thể
+ * không chọn). Mỗi logo ra một phiên; trả về mã phiên đầu tiên để chuyển tới, kèm mã mọi phiên của lượt.
+ */
+export async function createRefLogoSessionsAction(input: {
+  logoIds: string[];
+  samplePath: string;
+  materialIds: string[];
+  variants: number;
+  colorFrom: string;
+  note: string;
+}): Promise<{ error?: string; sessionId?: string; sessionIds?: string[] }> {
+  const user = await requireUser();
+  const clean = {
+    logoIds: strings(input?.logoIds, 50),
+    samplePath: String(input?.samplePath ?? "").slice(0, 500),
+    materialIds: strings(input?.materialIds, 50),
+    variants: Number(input?.variants),
+    colorFrom: String(input?.colorFrom ?? ""),
+    note: String(input?.note ?? ""),
+  };
+  let ids: string[] = [];
+  const r = await guarded("bắt đầu làm logo theo mẫu tham chiếu", async () => {
+    const made = await createRefLogoSessions(user, clean);
+    ids = made.sessionIds ?? [];
+    return { error: made.error, sessionId: ids[0] };
+  });
+  // gửi sang nhà cung cấp SAU khi đã trả lời trình duyệt, lần lượt từng phiên của lượt
+  for (const id of ids) after(() => kickSession(id));
+  return { ...r, sessionIds: ids };
+}
+
+/** Gắn các ảnh logo đã tạo lên ảnh sản phẩm tải lên hoặc mẫu sản phẩm trong kho Pinterest (D146). */
+export async function createOnProductSessionAction(input: {
+  parentSessionId: string;
+  sourceImageIds: string[];
+  productPaths: string[];
+  pinIds: string[];
+  productName: string;
+  note: string;
+}): Promise<{ error?: string; sessionId?: string }> {
+  const user = await requireUser();
+  const clean = {
+    parentSessionId: String(input?.parentSessionId ?? "").slice(0, 191),
+    sourceImageIds: strings(input?.sourceImageIds, 50),
+    productPaths: strings(input?.productPaths, 50),
+    pinIds: strings(input?.pinIds, 50),
+    productName: String(input?.productName ?? ""),
+    note: String(input?.note ?? ""),
+  };
+  const r = await guarded("bắt đầu gắn logo lên sản phẩm", () => createOnProductSession(user, clean));
   if (r.sessionId) {
     const id = r.sessionId;
     after(() => kickSession(id));

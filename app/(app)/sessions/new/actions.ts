@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { standaloneDesignLabel } from "@/lib/jobs/ai-state";
+import { readSessionMode } from "@/lib/jobs/session-mode";
 import { canEditCustomer } from "@/lib/permissions";
 import { fileUrl } from "@/lib/storage";
 
@@ -120,9 +121,11 @@ export type LogoSessionOption = {
   pinDesign: string | null;
   /** tên gọi của kiểu phiên thiết kế đó ("Thiết kế theo mẫu Pinterest"...); phiên ảnh chất liệu thì null */
   designLabel: string | null;
+  /** phiên "logo theo mẫu tham chiếu" (D146): không có loại sản phẩm, hiện tên riêng ở danh sách phiên của logo */
+  refLogo: boolean;
 };
 
-/** Phiên hiện ở danh sách: phiên ảnh chất liệu, và phiên thiết kế theo mẫu Pinterest (phiên DESIGN không có phiên cha). */
+/** Phiên hiện ở danh sách: phiên ảnh chất liệu, và các phiên DESIGN không có phiên cha (thiết kế theo mẫu Pinterest, logo theo mẫu tham chiếu). */
 const TOP_LEVEL_SESSION = { OR: [{ type: "CATALOG" as const }, { type: "DESIGN" as const, parentId: null }] };
 
 /** Các phiên tư vấn đã tạo với một logo (mới nhất trước). */
@@ -152,6 +155,7 @@ export async function listLogoSessionsAction(logoId: string): Promise<{ sessions
         total: s.images.length,
         pinDesign: s.type === "DESIGN" ? (s.productType ?? "Thiết kế") : null,
         designLabel: s.type === "DESIGN" ? standaloneDesignLabel(s.aiAnalysis) : null,
+        refLogo: s.type === "DESIGN" && readSessionMode(s.aiAnalysis)?.kind === "refLogo",
       };
     }),
   };

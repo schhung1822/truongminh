@@ -27,6 +27,26 @@ export function aspectSize(ratio: string, resolution: Resolution): { width: numb
     : { width: Math.round((edge * w) / h), height: edge };
 }
 
+/**
+ * Tỉ lệ khung (trong ASPECT_RATIOS) gần nhất với một ảnh có sẵn, so theo logarit để ảnh dọc và ảnh ngang được xét như nhau.
+ * Dùng khi ảnh AI phải giữ nguyên khung của ảnh người dùng đưa vào (ảnh sản phẩm cần gắn logo, D146).
+ */
+export function nearestAspect(width: number, height: number, fallback: AspectRatio = "1:1"): AspectRatio {
+  if (!(width > 0) || !(height > 0)) return fallback;
+  const target = Math.log(width / height);
+  let best: AspectRatio = fallback;
+  let bestDiff = Number.POSITIVE_INFINITY;
+  for (const r of ASPECT_RATIOS) {
+    const { w, h } = parseAspect(r);
+    const diff = Math.abs(Math.log(w / h) - target);
+    if (diff < bestDiff - 1e-9) {
+      best = r;
+      bestDiff = diff;
+    }
+  }
+  return best;
+}
+
 // Giới hạn cứng
 export const MAX_MATERIALS_PER_IMAGE = 10; // một ảnh: API tối đa 16 ảnh tham chiếu = 1 logo + chất liệu
 export const MAX_MATERIALS_IN_SHEET = 200; // một trang mẫu có thể dài hơn một ảnh: tự chia thành nhiều ảnh khi tạo

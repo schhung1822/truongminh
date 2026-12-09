@@ -33,8 +33,25 @@ export type LayoutSnapshot = {
     pinterestPinId?: string;
     /** PinterestPin.id (CSDL của ta) dùng làm ảnh phong cách tham khảo thêm cho AI, tối đa MAX_STYLE_REF_PINS; không chọn thì bỏ trống */
     pinterestPinIds?: string[];
+    /**
+     * Ảnh "logo làm theo mẫu tham chiếu" (D146): key ảnh mẫu người dùng tải lên và màu lấy theo mẫu hay theo logo. Ảnh tham
+     * chiếu gửi AI: 1 = logo, 2 = ảnh mẫu, 3 = chất liệu (nếu có chọn). Xem lib/jobs/ref-logo.ts.
+     */
+    refLogo?: { samplePath: string; colorFrom: "sample" | "logo" };
+    /**
+     * Ảnh "gắn logo lên sản phẩm" (D146): `sourceImageId` là ảnh logo đã tạo (GeneratedImage.id, lấy ảnh gốc AI của nó), sản
+     * phẩm là ảnh tải lên (`productPath`) hoặc một mẫu Pinterest (`pinId`). Ảnh tham chiếu gửi AI: 1 = ảnh logo, 2 = ảnh
+     * sản phẩm; KHÔNG gửi lại logo gốc hay chất liệu. Xem lib/jobs/on-product.ts.
+     */
+    onProduct?: { sourceImageId: string; productPath?: string; pinId?: string };
   };
 };
+
+/** Mọi PinterestPin.id một ảnh đã dùng (ảnh phong cách, hoặc mẫu sản phẩm để gắn logo), để ghi thống kê pin được dùng. */
+export function getUsedPinIds(snap: Pick<LayoutSnapshot, "design">): string[] {
+  const product = snap.design?.onProduct?.pinId;
+  return [...getStyleRefPinIds(snap), ...(product ? [product] : [])];
+}
 
 /**
  * Danh sách PinterestPin.id dùng làm ảnh phong cách tham khảo của một ảnh thiết kế, đọc được cả ảnh cũ (field số ít

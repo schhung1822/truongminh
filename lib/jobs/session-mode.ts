@@ -1,0 +1,40 @@
+import { isRefColorSource, type RefColorSource } from "@/lib/design/reference";
+
+/**
+ * Hai kiểu phiên thêm ở D146, đều là phiên DESIGN và ghi dấu ở cột consult_sessions.aiAnalysis (cùng cách với phiên thiết kế
+ * theo chất liệu chỉ định `{ direct: true }` của D129, nên không phải đổi cấu trúc CSDL):
+ * - `{ refLogo: { samplePath, colorFrom, batch } }`: LÀM LOGO THEO MẪU THAM CHIẾU, phiên không có phiên cha. `batch` là các
+ *   phiên cùng lượt (một lượt nhiều logo thì mỗi logo một phiên), gồm cả phiên này.
+ * - `{ onProduct: { productPaths, pinIds } }`: GẮN LOGO LÊN SẢN PHẨM, phiên con của một phiên "logo theo mẫu".
+ * File này chỉ có kiểu và phép đọc thuần, dùng được ở máy chủ lẫn trình duyệt.
+ */
+export type RefLogoMode = { kind: "refLogo"; samplePath: string; colorFrom: RefColorSource; batch: string[] };
+export type OnProductMode = { kind: "onProduct"; productPaths: string[]; pinIds: string[] };
+export type SessionMode = RefLogoMode | OnProductMode;
+
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length > 0) : []);
+
+/** Đọc cột aiAnalysis (JSON bất kỳ). Không phải hai kiểu phiên trên, hoặc dữ liệu lạ, thì null. */
+export function readSessionMode(raw: unknown): SessionMode | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const o = raw as { refLogo?: unknown; onProduct?: unknown };
+  if (o.refLogo && typeof o.refLogo === "object") {
+    const r = o.refLogo as { samplePath?: unknown; colorFrom?: unknown; batch?: unknown };
+    if (typeof r.samplePath !== "string" || !r.samplePath) return null;
+    return { kind: "refLogo", samplePath: r.samplePath, colorFrom: isRefColorSource(r.colorFrom) ? r.colorFrom : "sample", batch: strings(r.batch) };
+  }
+  if (o.onProduct && typeof o.onProduct === "object") {
+    const p = o.onProduct as { productPaths?: unknown; pinIds?: unknown };
+    return { kind: "onProduct", productPaths: strings(p.productPaths), pinIds: strings(p.pinIds) };
+  }
+  return null;
+}
+
+export const REF_LOGO_LABEL = "Logo theo mẫu tham chiếu";
+export const ON_PRODUCT_LABEL = "Gắn logo lên sản phẩm";
+
+/** Tên gọi của kiểu phiên, hoặc null nếu không phải hai kiểu trên. */
+export function sessionModeLabel(raw: unknown): string | null {
+  const mode = readSessionMode(raw);
+  return mode ? (mode.kind === "refLogo" ? REF_LOGO_LABEL : ON_PRODUCT_LABEL) : null;
+}

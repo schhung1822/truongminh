@@ -10,6 +10,7 @@ import { getStorage } from "@/lib/storage";
 import { mockupKey } from "@/lib/storage/keys";
 import { mapLimit } from "./async";
 import { renderFinal } from "./finish";
+import { ensureStoredImageUrl, InputImageError } from "./extra-refs";
 import { ensurePinterestPinUrl, PinterestReferenceError } from "./pinterest-reference";
 import { finishKindOf } from "@/lib/prompts/finish";
 import { ensureLogoUrl, ensureMaterialUrl, ensureTaggedMaterialUrl, MissingReferenceFileError, missingReferenceMessage, NoReferenceError } from "./references";
@@ -136,6 +137,23 @@ async function submitTiles(img: { id: string; model: string; resolution: string 
   return true;
 }
 
+/**
+ * Ảnh tham chiếu của một ảnh "gắn logo lên sản phẩm" (D146): 1 = ảnh GỐC AI của logo đã tạo (chưa có đầu trang, nhãn),
+ * 2 = ảnh sản phẩm (ảnh người dùng tải lên, hoặc một mẫu trong kho Pinterest). Không gửi logo gốc hay ảnh chất liệu.
+ */
+async function onProductInputUrls(on: NonNullable<NonNullable<LayoutSnapshot["design"]>["onProduct"]>): Promise<string[]> {
+  const source = await db.generatedImage.findUnique({ where: { id: on.sourceImageId }, select: { originalPath: true } });
+  if (!source?.originalPath) throw new InputImageError("Ảnh logo đã tạo dùng để gắn lên sản phẩm không tìm thấy. Hãy tạo lượt gắn mới từ phiên logo theo mẫu.");
+  const pieceUrl = await ensureStoredImageUrl(source.originalPath, "Ảnh logo đã tạo");
+  if (on.pinId) {
+    const pin = await db.pinterestPin.findUnique({ where: { id: on.pinId } });
+    if (!pin) throw new PinterestReferenceError("Ảnh Pinterest chọn làm sản phẩm không còn trong thư viện. Hãy tạo lượt gắn mới và chọn mẫu khác.");
+    return [pieceUrl, await ensurePinterestPinUrl(pin)];
+  }
+  if (!on.productPath) throw new InputImageError("Ảnh sản phẩm của lượt này không tìm thấy trong kho. Hãy tạo lượt mới và tải ảnh lên lại.");
+  return [pieceUrl, await ensureStoredImageUrl(on.productPath, "Ảnh sản phẩm")];
+}
+
 /** Gửi tác vụ sang nhà cung cấp cho một ảnh PENDING. An toàn khi nhiều nơi cùng gọi (chỉ một nơi "chiếm" được). */
 export async function submitImage(imageId: string): Promise<void> {
   const claim = await db.generatedImage.updateMany({
@@ -160,8 +178,34 @@ export async function submitImage(imageId: string): Promise<void> {
 
   try {
     const snapshot = img.layoutSnapshot as unknown as LayoutSnapshot;
+    /** Gửi một tác vụ thường (không chia mảnh) với đúng các ảnh tham chiếu đã chuẩn bị, rồi chuyển ảnh sang PROCESSING. */
+    const send = async (inputUrls: string[]) => {
+      const { taskId } = await getProvider().createTask({
+        model: img.model,
+        prompt: img.promptUsed,
+        inputUrls,
+        aspectRatio: img.aspectRatio,
+        resolution: img.resolution,
+        callbackUrl: callbackUrl(),
+      });
+      await db.generatedImage.updateMany({
+        where: { id: imageId, status: "PENDING" },
+        data: { status: "PROCESSING", taskId, lastPolledAt: null },
+      });
+      clearDeferred(shared().throttle, imageId);
+    };
+
+    // Gắn logo lên sản phẩm (D146): bộ ảnh tham chiếu hoàn toàn khác (ảnh logo đã tạo + ảnh sản phẩm)
+    const onProduct = img.kind === "DESIGN" ? snapshot.design?.onProduct : undefined;
+    if (onProduct) {
+      await send(await onProductInputUrls(onProduct));
+      return;
+    }
+
     const pinterestPinIds = img.kind === "DESIGN" ? getStyleRefPinIds(snapshot) : [];
-    if (1 + snapshot.cells.length + pinterestPinIds.length > MAX_REFERENCE_IMAGES) {
+    // Logo theo mẫu tham chiếu (D146): ảnh mẫu người dùng tải lên là ảnh tham chiếu số 2, ngay sau logo
+    const sampleRef = img.kind === "DESIGN" ? snapshot.design?.refLogo : undefined;
+    if (1 + (sampleRef ? 1 : 0) + snapshot.cells.length + pinterestPinIds.length > MAX_REFERENCE_IMAGES) {
       throw new NoReferenceError(`(quá giới hạn ${MAX_REFERENCE_IMAGES} ảnh tham chiếu)`);
     }
     const materials = await db.material.findMany({ where: { id: { in: snapshot.cells.map((c) => c.materialId) } } });
@@ -216,19 +260,9 @@ export async function submitImage(imageId: string): Promise<void> {
       return;
     }
 
-    const { taskId } = await getProvider().createTask({
-      model: img.model,
-      prompt: img.promptUsed,
-      inputUrls: [logoUrl, ...materialUrls, ...styleRefUrls], // ảnh 1 là logo, sau đó theo đúng thứ tự ô, cuối cùng (các) ảnh phong cách tham khảo nếu có
-      aspectRatio: img.aspectRatio,
-      resolution: img.resolution,
-      callbackUrl: callbackUrl(),
-    });
-    await db.generatedImage.updateMany({
-      where: { id: imageId, status: "PENDING" },
-      data: { status: "PROCESSING", taskId, lastPolledAt: null },
-    });
-    clearDeferred(shared().throttle, imageId);
+    const sampleUrls = sampleRef ? [await ensureStoredImageUrl(sampleRef.samplePath, "Ảnh mẫu tham chiếu")] : [];
+    // ảnh 1 là logo, (ảnh mẫu tham chiếu nếu là logo theo mẫu), sau đó theo đúng thứ tự ô, cuối cùng (các) ảnh phong cách tham khảo nếu có
+    await send([logoUrl, ...sampleUrls, ...materialUrls, ...styleRefUrls]);
   } catch (e) {
     if (e instanceof ProviderRateLimitError) {
       // kie.ai báo gửi quá nhanh: cả hệ thống nghỉ một lúc, ảnh này chờ lâu dần rồi gửi lại (không tính lần thử lại)
@@ -238,7 +272,7 @@ export async function submitImage(imageId: string): Promise<void> {
       return;
     }
     console.error(`submitImage ${imageId} lỗi:`, errorText(e));
-    const retryable = !(e instanceof NoReferenceError || e instanceof PinterestReferenceError || e instanceof ProviderFatalError);
+    const retryable = !(e instanceof NoReferenceError || e instanceof PinterestReferenceError || e instanceof InputImageError || e instanceof ProviderFatalError);
     await failOrRetry(imageId, img.attempt, errorText(e), retryable);
   }
 }

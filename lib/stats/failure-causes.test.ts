@@ -13,6 +13,11 @@ describe("classifyFailure", () => {
     expect(key("Khóa API kie.ai không hợp lệ hoặc đã bị thu hồi (Unauthorized).")).toBe("api_key");
     expect(key(missingReferenceMessage(["ZY-HT-001", "SU-BAC"]))).toBe("missing_file");
     expect(key("Chất liệu ZY-12 chưa có ảnh tham chiếu.")).toBe("no_reference");
+    // ảnh đầu vào của "logo theo mẫu" và "gắn logo lên sản phẩm" (lib/jobs/extra-refs.ts, lib/jobs/process.ts)
+    expect(key("Ảnh mẫu tham chiếu của lượt này không tìm thấy trong kho. Hãy tạo lượt mới và tải ảnh lên lại.")).toBe("input_image");
+    expect(key("Ảnh sản phẩm của lượt này không tìm thấy trong kho. Hãy tạo lượt mới và tải ảnh lên lại.")).toBe("input_image");
+    expect(key("Ảnh logo đã tạo dùng để gắn lên sản phẩm không tìm thấy. Hãy tạo lượt gắn mới từ phiên logo theo mẫu.")).toBe("input_image");
+    expect(key("Ảnh Pinterest chọn làm sản phẩm không còn trong thư viện. Hãy tạo lượt gắn mới và chọn mẫu khác.")).toBe("pinterest");
     expect(key("Chất liệu (quá giới hạn 16 ảnh tham chiếu) chưa có ảnh tham chiếu.")).toBe("too_many_refs");
     expect(key("kie.ai chỉ nhận tối đa 16 ảnh tham chiếu mỗi lượt.")).toBe("too_many_refs");
     expect(key("Một ảnh phong cách Pinterest đã chọn không còn trong thư viện. Hãy chọn lại ảnh rồi tạo thiết kế mới.")).toBe("pinterest");
