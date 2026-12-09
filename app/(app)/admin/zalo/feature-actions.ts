@@ -2,10 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { logActivity } from "@/lib/activity";
-import { requireAdmin } from "@/lib/auth/dal";
+import { requireAdmin, requireUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { restartPinFeed } from "@/lib/pinterest/feed-queue";
 import { BOT_ACCESS_LABELS, isBotAccess } from "@/lib/zalo/access";
+import { canManageBot } from "@/lib/zalo/bot-access";
 import { testChat } from "@/lib/zalo/bot";
 import { ZALO_SETTING_DEFAULTS, updateZaloSettings, type ZaloSettings } from "@/lib/zalo/settings";
 import { ensurePairCode, regeneratePairCode } from "@/lib/zalo/staff";
@@ -13,14 +14,13 @@ import { ensurePairCode, regeneratePairCode } from "@/lib/zalo/staff";
 type Result = { error?: string; ok?: string };
 
 function refresh() {
-  revalidatePath("/admin/zalo", "layout");
+  revalidatePath("/admin/connections", "layout"); // mọi trang về Zalo nằm trong Kết nối > Zalo (D150)
   revalidatePath("/zalo/care");
 }
 
-/** Việc ghép nối và quyền dùng bot còn hiện ở trang Kết nối > Zalo (ai đang dùng bot nào) và trang Tài khoản của tôi. */
+/** Việc ghép nối và quyền dùng bot còn hiện ở trang Tài khoản của tôi. */
 function refreshStaff() {
   refresh();
-  revalidatePath("/admin/connections", "layout");
   revalidatePath("/account");
 }
 
@@ -72,7 +72,6 @@ export async function toggleZaloFeatureAction(name: keyof ZaloSettings, value: b
   // Bật lại Zalo hoặc bật lại "gửi mẫu Pinterest mới": bắt đầu theo dõi lại từ lúc này, pin lưu trong lúc tắt không bị gửi (D127)
   if (value && (name === "enabled" || name === "pinFeed")) await restartPinFeed();
   refresh();
-  if (name === "pinFeed" || name === "enabled") revalidatePath("/admin/connections", "layout"); // thẻ trạng thái ở Kết nối > Pinterest
   if (name === "inbox") revalidatePath("/", "layout"); // mục Hộp thư Zalo hiện/ẩn trên menu của mọi trang
   return { ok: value ? "Đã bật." : "Đã tắt." };
 }
@@ -123,9 +122,15 @@ export async function rejectPairAction(contactId: string): Promise<Result> {
  * ghép lại được; muốn chặn hẳn thì đổi mã hoặc đặt quyền "Không dùng bot" cho tài khoản web.
  */
 export async function revokeStaffAction(contactId: string): Promise<Result> {
-  const admin = await requireAdmin();
-  const c = await db.zaloContact.findFirst({ where: { id: contactId, role: "STAFF" }, select: { displayName: true, user: { select: { name: true } } } });
+  const admin = await requireUser();
+  const c = await db.zaloContact.findFirst({
+    where: { id: contactId, role: "STAFF" },
+    select: { displayName: true, userId: true, user: { select: { name: true } }, bot: { select: { ownerId: true } } },
+  });
   if (!c) return { error: "Không tìm thấy ghép nối này." };
+  // Gỡ được: quản lý, chính người đã ghép (gỡ Zalo của mình), hoặc chủ của bot mà Zalo này đang nhắn (D150)
+  const allowed = admin.role === "ADMIN" || c.userId === admin.id || (c.bot !== null && canManageBot(admin, c.bot));
+  if (!allowed) return { error: "Bạn không có quyền gỡ ghép nối này." };
   await db.zaloContact.update({ where: { id: contactId }, data: { role: "CUSTOMER", userId: null, pairedAt: null } });
   await logActivity({ actor: admin, action: "ZALO_UNPAIR", target: c.displayName, detail: c.user ? `Tài khoản: ${c.user.name}` : null });
   refreshStaff();

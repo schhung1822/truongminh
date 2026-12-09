@@ -1,6 +1,6 @@
 /**
  * Các loại sự cố của trợ lý Zalo được ghi vào bảng zalo_assistant_issues (docs/DECISIONS.md D130). File thuần, dùng chung
- * cho nơi ghi (issues.ts) và trang Cài đặt Zalo.
+ * cho nơi ghi (issues.ts) và trang Kết nối > Zalo > Hoạt động.
  *
  * `visible`: người ra lệnh có nhận câu báo lỗi không. Loại không hiện ra (visible = false) là lần AI trả lời lệch nhưng
  * trợ lý nhắc lại và làm tiếp được; chúng vẫn được ghi vì nhiều lần lệch là dấu hiệu lời dặn hoặc model cần chỉnh.
@@ -45,6 +45,11 @@ export const ISSUE_KINDS = {
     label: "Bot không gửi được tin vào Zalo",
     visible: true,
     advice: "Người ra lệnh không nhận được câu trả lời. Kiểm tra kết nối bot ở Kết nối > Zalo và bot còn trong cuộc chat đó không.",
+  },
+  TAG_UNKNOWN: {
+    label: "Nhân viên tag trong nhóm nhưng bot không nhận ra tên mình (bot im lặng)",
+    visible: true,
+    advice: "Xem tin gốc: nếu nhân viên đang gọi bot thì mở bot đó ở Kết nối > Zalo và điền đúng tên bot hiện trên Zalo vào ô Tên bot trên Zalo, hay gặp sau khi đổi bot hoặc đổi tên bot. Nếu họ tag người khác khi trả lời tin của bot thì bỏ qua.",
   },
   BAD_FORMAT: {
     label: "AI trả lời sai quy ước (đã nhắc lại)",

@@ -2,6 +2,7 @@
  * Phần thuần của việc "làm theo mẫu khách từng ưng" và quy tắc xác nhận trước khi tốn lượt (docs/DECISIONS.md D129).
  * Không đụng CSDL: nhận dữ liệu lịch sử đã đọc sẵn, xếp hạng chất liệu, lập kế hoạch, viết câu hỏi xác nhận. Có test.
  */
+import { fold } from "../text";
 
 /** Một dấu vết cho thấy khách ưng một chất liệu. */
 export type MaterialSignal = {
@@ -83,8 +84,28 @@ export function execCapability(exec: PlanExec): "IMAGES" | "CARE" {
   return exec.kind === "care_publish" ? "CARE" : "IMAGES";
 }
 
+/** Nhóm Zalo nhận kết quả thay cho cuộc chat đã ra lệnh (D151: nhắn riêng cho bot "làm ... rồi gửi vào nhóm X"). */
+export type DeliveryTarget = { chatId: string; name: string };
+
+const plain = (s: string) => fold(s).replace(/\s+/g, " ").trim();
+
+/**
+ * Các nhóm khớp với tên người ra lệnh nói ("nhóm Gió", "gio", "Cà phê Gió"): không phân biệt dấu, hoa thường, bỏ chữ "nhóm" ở
+ * đầu. Có nhóm trùng ĐÚNG tên thì chỉ lấy các nhóm đó; không thì lấy các nhóm có tên CHỨA cụm đã nói (từ 2 ký tự). Nơi gọi chỉ
+ * gửi khi kết quả có đúng một nhóm: không nhóm nào hoặc nhiều nhóm thì hỏi lại, không đoán (ảnh gửi nhầm nhóm khách không rút lại được).
+ */
+export function matchGroups<T extends { name: string }>(groups: T[], said: string): T[] {
+  const want = plain(said).replace(/^nhom( |$)/, "");
+  if (!want) return [];
+  const exact = groups.filter((g) => plain(g.name) === want || plain(g.name).replace(/^nhom /, "") === want);
+  if (exact.length > 0) return exact;
+  return want.length >= 2 ? groups.filter((g) => plain(g.name).includes(want)) : [];
+}
+
 export type PendingPlan = {
   exec: PlanExec;
+  /** nhóm nhận kết quả, chốt từ lúc hỏi xác nhận để khi đồng ý vẫn gửi đúng nhóm đó; trống = về cuộc chat đã ra lệnh */
+  target?: DeliveryTarget | null;
   /** câu tả việc sẽ làm, dùng lại khi nhắc người ra lệnh và khi đưa vào bối cảnh cho AI */
   summary: string;
   /** số lượt (tác vụ AI) ước tính */

@@ -1,5 +1,6 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
+import type { Prisma } from "@/generated/prisma/client";
 import { decryptSecret } from "@/lib/crypto/secret-box";
 import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
@@ -40,6 +41,13 @@ export function clientFromEncryptedToken(tokenEnc: string, botId?: string): Zalo
 }
 
 /**
+ * Thứ tự chọn "bot mặc định" khi một nhóm hay hội thoại chưa gắn bot nào: bot chung của xưởng (không có chủ) trước, rồi mới
+ * tới bot riêng của nhân viên, trong mỗi loại thì bot kết nối sớm nhất (D150). Nhờ vậy nhân viên tự thêm bot của mình không
+ * làm đổi bot mà dữ liệu cũ đang đi qua.
+ */
+const DEFAULT_BOT_ORDER: Prisma.ZaloBotOrderByWithRelationInput[] = [{ ownerId: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }];
+
+/**
  * Client của một bot. Có botId: đúng bot đó, null nếu bot đang tắt. botId trống: bot trong .env; .env không có token thì
  * lấy bot đang bật được kết nối sớm nhất (để nhóm thêm tay và dữ liệu cũ vẫn có bot dùng khi đã bỏ token khỏi .env).
  */
@@ -50,7 +58,7 @@ export async function getBotClient(botId?: string | null): Promise<ZaloClient | 
   }
   const fromEnv = envBotClient();
   if (fromEnv) return fromEnv;
-  const first = await db.zaloBot.findFirst({ where: { isActive: true }, orderBy: { createdAt: "asc" }, select: { id: true, tokenEnc: true } });
+  const first = await db.zaloBot.findFirst({ where: { isActive: true }, orderBy: DEFAULT_BOT_ORDER, select: { id: true, tokenEnc: true } });
   return first ? clientFromEncryptedToken(first.tokenEnc, first.id) : null;
 }
 
@@ -65,17 +73,19 @@ export async function botIdOfChat(chatId: string): Promise<string | null> {
 /**
  * Vai trò và tên của bot đang ở một cuộc chat (D138). Bot kết nối ở Hệ thống > Kết nối > Zalo có vai trò riêng trong bảng
  * zalo_bots; bot đặt trong .env không có dòng ở bảng đó nên lấy `envBotRole` (cấu hình zalo.envBotRole). Cách chọn bot giống
- * hệt getBotClient: bot của cuộc chat, không có thì bot .env, không có nữa thì bot đang bật được kết nối sớm nhất.
+ * hệt getBotClient: bot của cuộc chat, không có thì bot .env, không có nữa thì bot mặc định (DEFAULT_BOT_ORDER).
+ * `tagName` = tên bot trên Zalo do chủ bot nhập (D150), dùng để nhận ra khi được @tag trong nhóm.
  */
-export async function botRoleOfChat(chatId: string, envBotRole: BotRole): Promise<{ role: BotRole; name: string | null }> {
+export async function botRoleOfChat(chatId: string, envBotRole: BotRole): Promise<{ role: BotRole; name: string | null; tagName: string | null }> {
+  const select = { role: true, name: true, tagName: true } as const;
   const botId = await botIdOfChat(chatId);
   if (botId) {
-    const row = await db.zaloBot.findUnique({ where: { id: botId }, select: { role: true, name: true } });
-    if (row) return { role: botRoleOf(row.role), name: row.name };
+    const row = await db.zaloBot.findUnique({ where: { id: botId }, select });
+    if (row) return { role: botRoleOf(row.role), name: row.name, tagName: row.tagName };
   }
-  if (getEnv().ZALO_BOT_TOKEN) return { role: envBotRole, name: null };
-  const first = await db.zaloBot.findFirst({ where: { isActive: true }, orderBy: { createdAt: "asc" }, select: { role: true, name: true } });
-  return first ? { role: botRoleOf(first.role), name: first.name } : { role: envBotRole, name: null };
+  if (getEnv().ZALO_BOT_TOKEN) return { role: envBotRole, name: null, tagName: null };
+  const first = await db.zaloBot.findFirst({ where: { isActive: true }, orderBy: DEFAULT_BOT_ORDER, select });
+  return first ? { role: botRoleOf(first.role), name: first.name, tagName: first.tagName } : { role: envBotRole, name: null, tagName: null };
 }
 
 /** Client để gửi tin vào một cuộc chat (đúng bot đang ở trong cuộc chat đó). */

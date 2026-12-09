@@ -107,8 +107,8 @@ export default async function KieConnectionPage() {
             </InfoRow>
             <InfoRow label="Trợ lý chat">
               <span className="font-mono text-xs">{zalo.chatModel}</span> ·{" "}
-              <Link href="/admin/zalo/bot" className="underline underline-offset-4">
-                đổi và thử ở Cài đặt Zalo &gt; Trợ lý AI
+              <Link href="/admin/connections/zalo/settings?muc=tro-ly" className="underline underline-offset-4">
+                đổi và thử ở Kết nối &gt; Zalo &gt; Cài đặt chung &gt; Trợ lý AI
               </Link>
             </InfoRow>
           </dl>

@@ -90,7 +90,7 @@ export async function runAssistantTurn(input: {
   const history = thread.state.messages;
   /** các bước của riêng lượt này: lời người ra lệnh, bước AI chọn, kết quả công cụ */
   const turn: ThreadMsg[] = [{ r: "u", c: input.text }];
-  /** ghi một sự cố của lượt này vào nhật ký để quản trị viên xem lại ở Cài đặt Zalo (D130); không bao giờ ném lỗi */
+  /** ghi một sự cố của lượt này vào nhật ký để quản trị viên xem lại ở Kết nối > Zalo > Hoạt động (D130); không bao giờ ném lỗi */
   const note = (kind: IssueKind, extra: { detail?: string | null; tool?: string } = {}) =>
     logIssue({ kind, chatId: ctx.chat.chatId, isGroup: ctx.isGroup, chatName: ctx.groupName, staffName: ctx.user.name, command: input.text, model, ...extra });
 

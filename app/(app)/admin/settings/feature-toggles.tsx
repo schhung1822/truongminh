@@ -7,7 +7,7 @@ import { toggleZaloFeatureAction } from "@/app/(app)/admin/zalo/feature-actions"
 
 /**
  * Các công tắc bật/tắt chức năng ở Hệ thống > Cấu hình. Hộp thư Zalo dùng chung công tắc `zalo.inbox` với trang
- * Cài đặt Zalo > Trợ lý AI: tắt thì mục Hộp thư Zalo ẩn khỏi menu của mọi người (docs/DECISIONS.md D117).
+ * Kết nối > Zalo > Cài đặt chung > Trợ lý AI: tắt thì mục Hộp thư Zalo ẩn khỏi menu của mọi người (docs/DECISIONS.md D117).
  */
 export function FeatureToggles({ zaloInbox }: { zaloInbox: boolean }) {
   const [inbox, setInbox] = useState(zaloInbox);

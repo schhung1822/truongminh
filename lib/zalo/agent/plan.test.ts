@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { confirmQuestion, CONFIRM_FROM_TASKS, execCapability, HISTORY_MAX_MATERIALS, needsConfirm, PENDING_MAX_AGE_MS, pendingAlive, planFromHistory, rankMaterials, whyMaterial, type MaterialSignal, type PendingPlan } from "./plan";
+import { confirmQuestion, CONFIRM_FROM_TASKS, execCapability, HISTORY_MAX_MATERIALS, matchGroups, needsConfirm, PENDING_MAX_AGE_MS, pendingAlive, planFromHistory, rankMaterials, whyMaterial, type MaterialSignal, type PendingPlan } from "./plan";
 
 const sig = (code: string, source: MaterialSignal["source"], over: Partial<MaterialSignal> = {}): MaterialSignal => ({ materialId: code.toLowerCase(), code, name: `Chất liệu ${code}`, usable: true, source, sameLogo: false, at: 1000, ...over });
 
@@ -85,5 +85,30 @@ describe("việc chờ xác nhận", () => {
     const [won, chosen] = rankMaterials([sig("A", "quote_won"), sig("B", "design"), sig("B", "design")]);
     expect(whyMaterial(won)).toBe("đã chốt báo giá");
     expect(whyMaterial(chosen)).toBe("chọn 2 lần");
+  });
+});
+
+describe("matchGroups (gửi kết quả vào nhóm theo tên người ra lệnh nói)", () => {
+  const groups = [{ name: "Cà phê Gió" }, { name: "Gió Biển Resort" }, { name: "Nhóm Lascote" }, { name: "Ai Tư vấn khách sản xuất Xưởng" }];
+  it("khớp đúng tên, không phân biệt dấu và hoa thường", () => {
+    expect(matchGroups(groups, "ca phe gio")).toEqual([{ name: "Cà phê Gió" }]);
+    expect(matchGroups(groups, "  CÀ PHÊ   GIÓ ")).toEqual([{ name: "Cà phê Gió" }]);
+  });
+  it('bỏ chữ "nhóm" ở đầu, ở cả lời nói lẫn tên nhóm', () => {
+    expect(matchGroups(groups, "nhóm Lascote")).toEqual([{ name: "Nhóm Lascote" }]);
+    expect(matchGroups(groups, "lascote")).toEqual([{ name: "Nhóm Lascote" }]);
+    expect(matchGroups(groups, "nhóm cà phê gió")).toEqual([{ name: "Cà phê Gió" }]);
+  });
+  it("không trùng đúng tên thì lấy các nhóm có tên chứa cụm đã nói", () => {
+    expect(matchGroups(groups, "tư vấn khách")).toEqual([{ name: "Ai Tư vấn khách sản xuất Xưởng" }]);
+  });
+  it("cụm khớp nhiều nhóm thì trả hết để nơi gọi hỏi lại, không tự chọn", () => {
+    expect(matchGroups(groups, "gió")).toHaveLength(2);
+  });
+  it("không có nhóm nào, tên trống hay quá ngắn thì không khớp", () => {
+    expect(matchGroups(groups, "Nike")).toEqual([]);
+    expect(matchGroups(groups, "")).toEqual([]);
+    expect(matchGroups(groups, "nhóm")).toEqual([]);
+    expect(matchGroups(groups, "g")).toEqual([]);
   });
 });

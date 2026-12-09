@@ -205,7 +205,7 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
                     ? "Đồng bộ tự động đang tắt (ở khung tài khoản phía trên)."
                     : zalo.enabled
                       ? "Công tắc \"Gửi mẫu Pinterest mới vào nhóm\" đang tắt."
-                      : "Zalo đang tắt (công tắc tổng ở Cài đặt Zalo > Tổng quan)."}{" "}
+                      : "Zalo đang tắt (công tắc tổng ở Kết nối > Zalo > Cài đặt chung)."}{" "}
                   Bật lại thì việc theo dõi bắt
                   đầu từ lúc bật; pin lưu trong lúc tắt không được gửi.
                 </p>
@@ -217,7 +217,7 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
                 </Alert>
               )}
               <div>
-                <Link href="/admin/zalo/groups" className={buttonVariants({ variant: "outline" })}>
+                <Link href="/admin/connections/zalo/groups" className={buttonVariants({ variant: "outline" })}>
                   Chọn nhóm nhận, chữ đi kèm, lịch sử gửi
                 </Link>
               </div>

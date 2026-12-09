@@ -30,8 +30,12 @@ export const zaloSettingsSchema = z.object({
 
   /** Vai trò của bot đặt trong file .env (bot đó không có dòng trong bảng zalo_bots); xem lib/zalo/bot-roles.ts (D138). */
   envBotRole: z.enum(BOT_ROLES),
-  /** Tên bot hiển thị trên Zalo (để nhận ra và bỏ chữ @tag). Có tên thì chỉ tin nhắc đến tên này mới là lệnh; bỏ trống thì mọi tin bot nhận được từ nhân viên đều là lệnh. */
-  agentTagName: z.string().trim().max(60),
+  /**
+   * Tên bot hiển thị trên Zalo (để nhận ra và bỏ chữ @tag); nhiều bot thì ghi các tên cách nhau bằng dấu phẩy (D149). Có tên
+   * thì chỉ tin nhắc đến một trong các tên này (hoặc tag đúng tên gợi nhớ của bot đang nhận tin) mới là lệnh; bỏ trống thì mọi
+   * tin bot nhận được từ nhân viên đều là lệnh.
+   */
+  agentTagName: z.string().trim().max(200),
   /** Model chat của kie.ai, ví dụ gpt-5-2. */
   chatModel: z.string().trim().min(1, "Vui lòng nhập tên model chat.").max(100),
   /** Lệnh gõ nhanh nào đang dùng được (ghép nối /ghepnoi bật riêng ở công tắc Ghép nối). */
@@ -78,7 +82,7 @@ export type ZaloSettings = z.infer<typeof zaloSettingsSchema>;
 
 export const ZALO_SETTING_DEFAULTS: ZaloSettings = {
   enabled: true,
-  inbox: false, // tạm ẩn Hộp thư Zalo (D117); bật lại bằng công tắc ở Hệ thống > Cấu hình hoặc Cài đặt Zalo > Trợ lý AI
+  inbox: false, // tạm ẩn Hộp thư Zalo (D117); bật lại bằng công tắc ở Hệ thống > Cấu hình hoặc Kết nối > Zalo > Cài đặt chung > Trợ lý AI
   aiDraft: true,
   groupSend: true,
   pairing: true,

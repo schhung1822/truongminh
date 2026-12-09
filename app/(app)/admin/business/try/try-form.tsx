@@ -53,7 +53,7 @@ export function TryForm({ model }: { model: string }) {
         <CardHeader>
           <CardTitle>Thử AI với kho kiến thức</CardTitle>
           <CardDescription>
-            Chọn một vai rồi hỏi như nhân viên hoặc khách sẽ hỏi, để xem AI trả lời gì và đã dùng những bài nào. Câu trả lời dùng đúng kiến thức mà vai đó được đọc. Model đang dùng: <b>{model}</b> (đổi ở Cài đặt Zalo).{" "}
+            Chọn một vai rồi hỏi như nhân viên hoặc khách sẽ hỏi, để xem AI trả lời gì và đã dùng những bài nào. Câu trả lời dùng đúng kiến thức mà vai đó được đọc. Model đang dùng: <b>{model}</b> (đổi ở Kết nối &gt; Zalo &gt; Cài đặt chung &gt; Trợ lý AI).{" "}
             <b>Mỗi lượt hỏi tốn một ít token kie.ai.</b> Lượt hỏi được ghi vào Nhật ký dùng, và câu AI không trả lời được sẽ vào mục Câu hỏi chưa trả lời.
           </CardDescription>
         </CardHeader>

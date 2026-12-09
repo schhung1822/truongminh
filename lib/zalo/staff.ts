@@ -8,7 +8,7 @@ import { isWeakPairCode, PAIR_CODE_LENGTH, PAIR_MAX_FAILS, pairLock } from "./pa
 
 /**
  * Người dùng bot Zalo (docs/DECISIONS.md D133): mã ghép nối cá nhân của từng tài khoản web, ghép một tài khoản Zalo với tài
- * khoản web bằng mã đó, và dữ liệu cho trang Cài đặt Zalo > Nhân viên và quyền.
+ * khoản web bằng mã đó, và dữ liệu cho trang Kết nối > Zalo > Nhân viên và quyền.
  */
 
 function randomPairCode(): string {
@@ -129,12 +129,15 @@ function unboundBotName(): { name: string; active: boolean } {
   return getEnv().ZALO_BOT_TOKEN ? { name: "Bot trong file .env", active: true } : { name: "Bot đã gỡ", active: false };
 }
 
-/** Các tài khoản Zalo đã ghép nối (nhân viên), kèm bot và lần ra lệnh gần nhất. */
-async function loadPairedZalo(where: Prisma.ZaloContactWhereInput): Promise<(PairedZalo & { userId: string | null })[]> {
+/**
+ * Các tài khoản Zalo đã ghép nối (nhân viên), kèm bot và lần ra lệnh gần nhất. Trang riêng của một bot (D150) gọi với
+ * `{ botId }` để lấy những người đang dùng đúng bot đó.
+ */
+export async function loadPairedZalo(where: Prisma.ZaloContactWhereInput): Promise<(PairedZalo & { userId: string | null; userName: string | null })[]> {
   const contacts = await db.zaloContact.findMany({
     where: { role: "STAFF", chatType: "PRIVATE", accountId: null, ...where },
     orderBy: { displayName: "asc" },
-    select: { id: true, displayName: true, userId: true, pairedAt: true, botId: true, bot: { select: { name: true, isActive: true } } },
+    select: { id: true, displayName: true, userId: true, pairedAt: true, botId: true, bot: { select: { name: true, isActive: true } }, user: { select: { name: true } } },
   });
   if (contacts.length === 0) return [];
   const last = await db.zaloAssistantThread.groupBy({ by: ["staffId"], where: { staffId: { in: contacts.map((c) => c.id) } }, _max: { updatedAt: true } });
@@ -143,6 +146,7 @@ async function loadPairedZalo(where: Prisma.ZaloContactWhereInput): Promise<(Pai
   return contacts.map((c) => ({
     contactId: c.id,
     userId: c.userId,
+    userName: c.user?.name ?? null,
     zaloName: c.displayName,
     botName: c.bot?.name ?? unbound.name,
     botActive: c.bot ? c.bot.isActive : unbound.active,

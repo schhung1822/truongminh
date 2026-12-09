@@ -21,7 +21,7 @@ export default async function ZaloInboxPage() {
           {user.role === "ADMIN" ? (
             <>
               Bật lại ở <Link href="/admin/settings" className="underline">Hệ thống &gt; Cấu hình</Link> (công tắc Hộp thư Zalo); Zalo cũng phải đang bật ở{" "}
-              <Link href="/admin/zalo" className="underline">Cài đặt Zalo</Link>.
+              <Link href="/admin/connections/zalo/settings" className="underline">Kết nối &gt; Zalo &gt; Cài đặt chung</Link>.
             </>
           ) : (
             "Báo quản trị viên nếu cần dùng."

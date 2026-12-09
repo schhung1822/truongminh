@@ -113,7 +113,7 @@ export async function pollWatchedBoards(): Promise<PollResult> {
       if (isPinterestRateLimit(e)) {
         st.pausedUntil = Date.now() + RATE_LIMIT_PAUSE_MS;
         message =
-          "Pinterest báo đã gọi quá hạn mức API (mã 429), tạm nghỉ 15 phút rồi hỏi lại. Nếu hay gặp, tăng số giây giữa hai lần kiểm tra ở Cài đặt Zalo > Nhóm và gửi ảnh.";
+          "Pinterest báo đã gọi quá hạn mức API (mã 429), tạm nghỉ 15 phút rồi hỏi lại. Nếu hay gặp, tăng số giây giữa hai lần kiểm tra ở Kết nối > Zalo > Cài đặt chung > Gửi ảnh vào nhóm.";
       }
       await db.pinterestAccount.update({ where: { id: accountId }, data: { feedError: message } }).catch(() => {});
     }

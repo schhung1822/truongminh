@@ -3,6 +3,7 @@ import { FB_LEAD_ENABLED } from "@/lib/fb/feature";
 import {
   BarChart3Icon,
   BookOpenIcon,
+  BotIcon,
   BoxesIcon,
   BrainIcon,
   BuildingIcon,
@@ -16,7 +17,6 @@ import {
   MessageSquareReplyIcon,
   MessagesSquareIcon,
   LayoutGridIcon,
-  MessageCircleIcon,
   NewspaperIcon,
   type LucideIcon,
   PaletteIcon,
@@ -71,7 +71,9 @@ export const navGroups: NavGroup[] = [
       { href: "/zalo", label: "Hộp thư Zalo", icon: InboxIcon, ready: true },
       { href: "/zalo/care", label: "Kịch bản chăm sóc", icon: CalendarHeartIcon, ready: true },
       { href: "/zalo/guide", label: "Hướng dẫn Zalo", icon: BookOpenIcon, ready: true },
-      { href: "/admin/zalo", label: "Cài đặt Zalo", icon: MessageCircleIcon, ready: true, adminOnly: true },
+      // Bot Zalo: mọi vai trò tự thêm và quản lý bot của mình; quản lý thấy thêm cài đặt chung của Zalo (D150).
+      // Trang nằm trong khu Kết nối nhưng có lối vào riêng ở đây vì đây là việc hằng ngày của sale và marketing.
+      { href: "/admin/connections/zalo", label: "Bot Zalo", icon: BotIcon, ready: true },
     ],
   },
   {
@@ -146,7 +148,7 @@ export function visibleNav(role: Role, hidden: readonly string[] = []): NavGroup
   return groups.map((g) => ({ ...g, items: g.items.filter(canSee) })).filter((g) => g.items.length > 0);
 }
 
-/** Mục menu đang được chọn theo đường dẫn: khớp dài nhất thắng (để /admin/zalo không bị /zalo nuốt). */
+/** Mục menu đang được chọn theo đường dẫn: khớp dài nhất thắng (để /admin/connections/zalo không bị /admin/connections nuốt). */
 export function activeHref(pathname: string, groups: NavGroup[]): string | null {
   let best: string | null = null;
   for (const g of groups) {

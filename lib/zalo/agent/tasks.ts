@@ -20,6 +20,8 @@ import { logIssue } from "./issues";
 
 /**
  * Giao kết quả của việc nhân viên giao cho bot: theo dõi phiên ảnh đã tạo, khi xong thì gửi ảnh lại đúng cuộc chat đã ra lệnh.
+ * Việc ra lệnh ở chat riêng nhưng nhờ gửi vào một nhóm (D151, cột notifyChatId): ảnh vào nhóm đó, còn lời báo "đã gửi", "gửi
+ * thiếu", "chưa tạo được" thì về chat riêng đã ra lệnh, vì nhóm có thể có khách đọc.
  * Việc theo dõi chạy trong tiến trình máy chủ; máy chủ khởi động lại thì `resumeBotTasks` (instrumentation.ts) nhặt lại các việc còn dang dở.
  */
 
@@ -156,6 +158,9 @@ async function deliver(taskId: string, stillOpen: number): Promise<void> {
   /** việc không ra ảnh, hoặc ảnh không tới được cuộc chat: ghi vào nhật ký sự cố của trợ lý (D130) */
   const failed = (detail: string) =>
     logIssue({ kind: "TASK_FAILED", chatId: task.chatId, isGroup: task.chatType === "GROUP", staffName: task.user.name, detail: `${detail}${url ? ` | Phiên: ${url}` : ""}` });
+  // nơi nói chuyện với NGƯỜI RA LỆNH: chat riêng đã ra lệnh nếu kết quả được nhờ gửi sang nhóm (D151), còn lại là chính cuộc chat nhận ảnh
+  const backChat = task.notifyChatId ?? task.chatId;
+  const toGroup = task.notifyChatId ? ((await db.zaloGroup.findUnique({ where: { chatId: task.chatId }, select: { name: true } }))?.name ?? "Zalo") : null;
 
   if (rows.length === 0) {
     // phiên AI chọn chất liệu hỏng ngay từ bước phân tích thì không có ảnh nào: lấy lý do AI đã ghi vào phiên
@@ -164,7 +169,7 @@ async function deliver(taskId: string, stillOpen: number): Promise<void> {
     // `why` là lý do gốc (ghi vào việc và nhật ký sự cố cho quản trị viên); `reason` là câu lịch sự gửi vào cuộc chat
     const why = raw ?? (ai.kind === "failed" ? ai.error : stillOpen > 0 ? "ảnh tạo quá lâu" : "không rõ lý do");
     const reason = raw ? hintForError(raw, "zalo").message : ai.kind === "failed" ? ai.error : aiNotice(stillOpen > 0 ? "busy" : "system", "zalo");
-    await sayToChat(task.chatId, `Dạ rất tiếc, ${what} của ${brand.name} chưa tạo được ạ. ${reason}
+    await sayToChat(backChat, `Dạ rất tiếc, ${what} của ${brand.name} chưa tạo được ạ${toGroup ? ` nên em chưa gửi gì vào nhóm "${toGroup}"` : ""}. ${reason}
 ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${url ? `: ${url}` : "."}`);
     await finish("FAILED", null, why.slice(0, 500));
     await failed(`${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} không ra ảnh nào: ${why}`);
@@ -233,7 +238,8 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${url ? `:
   if (mode === "refLogo" && sent > 0 && !task.resend) {
     await sayToChat(task.chatId, 'Muốn xem logo trên sản phẩm, anh/chị gửi ảnh sản phẩm rồi tag em và nói "gắn logo lên sản phẩm này" (hoặc "gắn ảnh 2 lên sản phẩm này").');
   }
-  if (sent < rows.length) await sayToChat(task.chatId, `Em gửi được ${sent}/${rows.length} ảnh${lastError ? ` (${lastError.slice(0, 200)})` : ""}.${url ? ` Xem đủ ảnh tại ${url}` : ""}`);
+  if (sent < rows.length) await sayToChat(backChat, `Em gửi được ${sent}/${rows.length} ảnh${toGroup ? ` vào nhóm "${toGroup}"` : ""}${lastError ? ` (${lastError.slice(0, 200)})` : ""}.${url ? ` Xem đủ ảnh tại ${url}` : ""}`);
+  else if (toGroup) await sayToChat(backChat, `Em đã gửi ${what} của ${brand.name} vào nhóm "${toGroup}" rồi ạ: ${sent} ảnh.${url ? ` Xem trên web: ${url}` : ""}`);
   await finish(sent > 0 ? "DONE" : "FAILED", `Gửi ${sent}/${rows.length} ảnh`, sent < rows.length ? lastError : null);
   if (sent < rows.length) await failed(`Chỉ gửi được ${sent}/${rows.length} ảnh của ${brand.name} vào cuộc chat: ${lastError ?? "không rõ lý do"}`);
 }

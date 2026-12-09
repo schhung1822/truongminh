@@ -119,6 +119,26 @@ describe("buildSystemPrompt", () => {
     expect(p).toContain("MÃ ĐÃ BIẾT: K1 = khách Anh Minh; L1 = logo Lascote.");
   });
 
+  it("nhóm NỘI BỘ của xưởng: nói rõ không có khách đọc và tên nhóm không phải tên khách (D151)", () => {
+    const p = buildSystemPrompt(tools, { ...facts, groupName: "Tư vấn sản xuất", groupInternal: true, hasRecentImage: true });
+    expect(p).toContain('nhóm Zalo NỘI BỘ của xưởng "Tư vấn sản xuất"');
+    expect(p).toContain("KHÔNG phải tên khách");
+    expect(p).not.toContain("không nhắc khách khác");
+  });
+
+  it("trong nhóm mà không có ảnh nào: dặn nói rõ ảnh phải gửi kèm tag; chat riêng thì không cần câu đó (D151)", () => {
+    const inGroup = buildSystemPrompt(tools, { ...facts, groupName: "Cà phê Gió" });
+    expect(inGroup).toContain("KHÔNG có. Trong nhóm, bot chỉ nhận được ảnh gửi KÈM TAG bot");
+    expect(buildSystemPrompt(tools, facts)).not.toContain("KÈM TAG");
+    expect(buildSystemPrompt(tools, { ...facts, groupName: "Cà phê Gió", hasRecentImage: true })).not.toContain("KÈM TAG");
+  });
+
+  it("chỉ khi có lệnh nhận gui_nhom (chat riêng) mới dặn cách gửi kết quả vào nhóm (D151)", () => {
+    const withTarget: ToolSpec[] = [...tools, { name: "tao_catalog", usage: "logo, gui_nhom: tên nhóm Zalo nhận kết quả (chỉ khi họ bảo gửi vào nhóm)", description: "Tạo catalog." }];
+    expect(buildSystemPrompt(withTarget, facts)).toContain('thêm "gui_nhom": "<tên nhóm>" vào CHÍNH lệnh');
+    expect(buildSystemPrompt(tools, facts)).not.toContain("gui_nhom");
+  });
+
   it("có ví dụ hai bước dùng chỗ trống chứ không dùng mã thật (để AI không chép nhầm một mã có sẵn)", () => {
     const p = buildSystemPrompt(tools, facts);
     expect(p).toContain('{"lenh":"gui_lai_anh","args":{"phien":"<mã P>"}}');

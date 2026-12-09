@@ -55,14 +55,15 @@ export function BotSettings({ initial, tokenSet }: { initial: ZaloSettings; toke
         <CardContent className="flex flex-col gap-4">
           <SwitchRow checked={v.agent} onChange={(c) => toggle("agent", c)} disabled={off} title="Bật trợ lý nhận lệnh" desc="Cần webhook, và nhân viên đã ghép nối Zalo với tài khoản web của mình (Nhân viên và quyền). Bot chỉ nhận được tin trong nhóm khi có người @bot." />
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="agentTagName">Tên bot trên Zalo (để nhận ra @tag)</Label>
-            <Input id="agentTagName" value={v.agentTagName} onChange={(e) => set("agentTagName", e.target.value)} maxLength={60} className="h-10 sm:max-w-sm" placeholder="Ví dụ: Trợ lý xưởng" />
+            <Label htmlFor="agentTagName">Tên gọi chung cho mọi bot (không bắt buộc)</Label>
+            <Input id="agentTagName" value={v.agentTagName} onChange={(e) => set("agentTagName", e.target.value)} maxLength={200} className="h-10 sm:max-w-md" placeholder="Ví dụ: Trợ lý xưởng" />
             <p className="text-xs text-muted-foreground">
-              Điền đúng tên bot hiển thị trên Zalo thì chỉ tin nhắc tên này mới là lệnh (chữ @tên bị bỏ trước khi hiểu lệnh). Bỏ trống thì mọi tin nhân viên gửi mà bot nhận được đều là lệnh.
+              Mỗi bot đã có ô &quot;Tên bot trên Zalo&quot; riêng ở trang của bot (Kết nối &gt; Zalo &gt; bấm vào bot): điền ở đó là đủ. Ô này chỉ dùng khi muốn MỌI bot cùng nhận thêm một tên
+              gọi nữa; nhiều tên thì cách nhau bằng dấu phẩy. Bot nào chưa có tên nào thì coi mọi tin nhân viên gửi mà nó nhận được là lệnh.
             </p>
           </div>
           <SaveButton onClick={() => save(["agentTagName"])} saving={saving}>
-            Lưu tên bot
+            Lưu tên gọi chung
           </SaveButton>
         </CardContent>
       </Card>

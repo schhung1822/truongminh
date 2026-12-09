@@ -97,6 +97,7 @@ model User {
   usageLogs         UsageLog[]
   promptTemplates   PromptTemplate[]
   zaloStaff         ZaloContact[]
+  zaloBots          ZaloBot[]          @relation("ZaloBotOwner")
   zaloBotTasks      ZaloBotTask[]
   quotes            Quote[]
   fbAccounts        FbAccount[]
@@ -518,6 +519,19 @@ model ZaloGroup {
   postsPerDay Int       @default(2) // số lượt đăng mỗi ngày (2-3)
   botId       String? // bot Zalo đang ở trong nhóm này (bảng zalo_bots); trống = bot đặt trong .env (hoặc bot mặc định nếu .env không có)
   pinFeed     Boolean   @default(false) // true = nhóm nhận mẫu Pinterest mới: pin vừa lưu vào board đang theo dõi được bot gửi vào đây (D127)
+  // Nhóm NỘI BỘ của xưởng (D151): chỉ có nhân viên, không có khách đọc. Trợ lý trả lời đầy đủ như ở chat riêng (liệt kê khách gần
+  // giống, báo giá kèm chi tiết nội bộ) và không lấy tên nhóm làm tên khách.
+  isInternal  Boolean   @default(false)
+  // Kịch bản chăm sóc tự học (D152). learnedInsight = "bài học của nhóm" do AI tự rút từ kết quả các bài đã đăng (loại bài, giờ
+  // đăng, cách viết nào được phản hồi, khách hay hỏi gì); dùng cùng với mô tả nhập tay ở cột insight khi lên kịch bản.
+  // learnedPosts = số bài đã đo lúc rút bài học gần nhất, để biết khi nào có đủ bài mới mà học lại.
+  learnedInsight String?   @db.Text
+  learnedAt      DateTime?
+  learnedPosts   Int       @default(0)
+  // Lịch đăng: AUTO = hệ thống tự chọn số bài mỗi ngày (không quá postsPerDay) và giờ đăng theo số liệu phản hồi của nhóm;
+  // FIXED = đăng đúng các giờ ở fixedTimes ("08:00,12:00,20:00").
+  scheduleMode   String    @default("AUTO") @db.VarChar(10)
+  fixedTimes     String?   @db.VarChar(60)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -548,12 +562,23 @@ model ZaloBot {
   lastCheckedAt    DateTime?
   lastError        String?   @db.Text // lỗi của lần kiểm tra / đăng ký webhook gần nhất
   webhookSetAt     DateTime? // lần cuối đăng ký webhook thành công
+  // Chủ bot (D150): tài khoản web đã thêm bot này, tự quản lý nó (token, tên, vai trò, nhóm). Trống = bot chung của xưởng, chỉ
+  // quản trị viên quản lý (mọi bot có từ trước D150). Quản trị viên luôn thấy và quản lý được mọi bot.
+  ownerId          String?
+  // Tên bot HIỂN THỊ trên Zalo (thứ người dùng gõ sau dấu @ trong nhóm). Zalo không cho hỏi tên này (getMe chỉ trả mã
+  // bot.xxxx) nên chủ bot tự điền; trống thì bot nhận @tag theo tên gợi nhớ ở cột name (D149).
+  tagName          String?   @db.VarChar(100)
+  // Quản trị viên vô hiệu hóa bot (D150): bot bị tắt và chủ bot không tự bật lại được cho tới khi quản trị viên mở.
+  lockedAt         DateTime?
+  lockedNote       String?   @db.VarChar(200)
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
+  owner    User?         @relation("ZaloBotOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   groups   ZaloGroup[]
   contacts ZaloContact[]
 
+  @@index([ownerId])
   @@map("zalo_bots")
 }
 
@@ -759,6 +784,12 @@ model ZaloPost {
   reason         String?        @db.VarChar(300) // vì sao AI chọn nội dung này (trời rét, dịp lễ...)
   // loại bài (lib/zalo/care-topics.ts: MEO, MAU_MOI, DIP_LE, UU_DAI, TUONG_TAC, CHAM_SOC) để so hiệu quả theo loại; trống = bài cũ/chưa rõ
   topic          String?        @db.VarChar(20)
+  // Kết quả đo của bài, ghi lại khi bài đăng đã đủ 24 giờ (D152): số tin khách phản hồi, số người phản hồi, phút tới phản hồi
+  // đầu tiên. Lưu vào bài để số liệu không mất khi dọn tin nhắn cũ; measuredAt trống = chưa đo (tính trực tiếp từ tin nhắn).
+  replies        Int?
+  repliers       Int?
+  firstReplyMin  Int?
+  measuredAt     DateTime?
   error          String?        @db.Text
   sentAt         DateTime?
   aiGenerated    Boolean        @default(true)
@@ -803,6 +834,9 @@ model ZaloBotTask {
   status         ZaloBotTaskStatus @default(RUNNING)
   // true = gửi lại ảnh của một phiên đã có (trợ lý: "gửi lại mẫu lần trước"): ảnh đã từng gửi vào nhóm này vẫn được gửi lần nữa
   resend         Boolean           @default(false)
+  // Ra lệnh ở chat riêng nhưng nhờ gửi kết quả vào một nhóm (D151): chatId là nhóm nhận ảnh, còn đây là chat riêng đã ra lệnh,
+  // nơi bot báo lại "đã gửi vào nhóm" hoặc lý do chưa làm được. Trống = kết quả về đúng cuộc chat đã ra lệnh.
+  notifyChatId   String?           @db.VarChar(100)
   summary        String?           @db.Text
   error          String?           @db.Text
   createdAt      DateTime          @default(now())

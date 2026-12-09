@@ -3,7 +3,7 @@
  * danh sách mục; "/help anh", "/help gia"... là hướng dẫn chi tiết một việc kèm câu mẫu chép dùng được.
  *
  * Chỉ nói những việc người hỏi làm được với ĐÚNG bot này: theo vai trò của bot (bot-roles.ts), quyền dùng bot của người hỏi
- * (access.ts) và các công tắc trong Cài đặt Zalo. Câu mẫu phải khớp với lệnh thật của trợ lý (agent/tools.ts); con số giới hạn
+ * (access.ts) và các công tắc trong Kết nối > Zalo > Cài đặt chung. Câu mẫu phải khớp với lệnh thật của trợ lý (agent/tools.ts); con số giới hạn
  * lấy từ hằng số của trợ lý để đổi một chỗ là /help đổi theo.
  */
 import type { ZaloBotAccess } from "@/generated/prisma/enums";
@@ -29,7 +29,7 @@ export type HelpCtx = {
   access: ZaloBotAccess | null;
   /** lệnh gõ nhanh đang bật (rỗng khi công tắc Lệnh gõ nhanh tắt) */
   commands: readonly string[];
-  /** tên để tag bot trong nhóm (Cài đặt Zalo); trống thì viết "@Bot" */
+  /** tên để tag bot trong nhóm (tên trên Zalo của bot, D150); trống thì viết "@Bot" */
   tagName: string;
 };
 
@@ -97,15 +97,15 @@ const canWrite = (c: HelpCtx) => c.access === "FULL";
 /** Mục này có dùng được với bot này, người này không; không thì trả lý do (câu cho người đọc). */
 function topicBlocked(t: HelpTopic, c: HelpCtx): string | null {
   if (t === "lenh") return null;
-  if (!c.agent) return "Trợ lý nhận lệnh đang tắt nên bot chỉ nhận lệnh gõ nhanh. Nhờ quản trị viên bật ở Cài đặt Zalo nếu cần.";
+  if (!c.agent) return "Trợ lý nhận lệnh đang tắt nên bot chỉ nhận lệnh gõ nhanh. Nhờ quản trị viên bật ở Kết nối > Zalo > Cài đặt chung nếu cần.";
   if (c.access === null) return "Zalo này chưa gắn với tài khoản trên web nên bot chưa nhận việc của bạn. Nhắn /ghepnoi kèm mã ở trang Tài khoản của tôi trên web.";
-  if (c.access === "NONE") return "Tài khoản của bạn đang ở quyền “Không dùng bot”. Nhờ quản trị viên xem ở Cài đặt Zalo > Nhân viên và quyền.";
+  if (c.access === "NONE") return "Tài khoản của bạn đang ở quyền “Không dùng bot”. Nhờ quản trị viên xem ở Kết nối > Zalo > Nhân viên và quyền.";
   const cap = TOPIC_CAP[t];
   const bot = c.botName ? `Bot ${c.botName}` : "Bot này";
   if (t === "nhom" && !(["LOOKUP", "IMAGES", "QUOTE"] as const).some((x) => roleHas(c.role, x)))
     return `${bot} (vai trò ${BOT_ROLE_LABEL[c.role]}) không nhận việc trong nhóm khách.`;
   if (cap && !roleHas(c.role, cap)) return `${bot} (vai trò ${BOT_ROLE_LABEL[c.role]}) không nhận việc ${TOPIC_TITLE[t]}. Nhắn cho bot khác của xưởng nếu cần.`;
-  if (t === "chamsoc" && !c.care) return "Kịch bản chăm sóc nhóm đang tắt. Nhờ quản trị viên bật ở Cài đặt Zalo > Chăm sóc nhóm nếu cần.";
+  if (t === "chamsoc" && !c.care) return "Kịch bản chăm sóc nhóm đang tắt. Nhờ quản trị viên bật ở Kết nối > Zalo > Cài đặt chung > Chăm sóc nhóm nếu cần.";
   if ((t === "anh" || t === "mau") && !canWrite(c)) return `Quyền dùng bot của bạn là “${BOT_ACCESS_LABELS[c.access]}”: không tạo được ảnh mới. Bạn vẫn gửi lại được ảnh cũ (gõ /help tracuu).`;
   return null;
 }
@@ -311,7 +311,8 @@ const TOPIC_TEXT: Record<HelpTopic, (c: HelpCtx) => string> = {
       `• Logo mới: gửi ảnh logo vào nhóm, phần chữ kèm ảnh ghi “${tag(c)} làm catalog cho logo này”. Ảnh gửi không tag thì bot không thấy (Zalo chỉ đưa bot tin có tag).`,
       "• Bot gửi ảnh và giá vào đúng nhóm đó, khách trong nhóm đọc được.",
       "• Khách nhắn hay tag bot thì bot không trả lời; tin của khách hiện ở Hộp thư Zalo trên web để bạn trả lời.",
-      "• Kịch bản chăm sóc, giá vốn chi tiết, tìm khách gần đúng: nhắn riêng cho bot.",
+      "• Ngại tag từng ảnh: nhắn RIÊNG cho bot rồi thêm “xong gửi vào nhóm <tên nhóm>”, bot giao kết quả vào nhóm đó và báo lại bạn. Ví dụ: làm catalog cho logo này, khách Anh Nam, thương hiệu Gió, xong gửi vào nhóm Gió",
+      "• Kịch bản chăm sóc, giá vốn chi tiết, tìm khách gần đúng: nhắn riêng cho bot. Nhóm nội bộ của xưởng (quản lý hoặc chủ bot đánh dấu ở trang của bot trên web) thì bot trả lời đầy đủ như chat riêng.",
       `• Bot nhớ mạch trò chuyện khoảng ${hours(THREAD_IDLE_RESET_MS)} giờ. Thấy bot hiểu lẫn chuyện cũ thì nhắn riêng /reset.`,
     ].join("\n"),
 

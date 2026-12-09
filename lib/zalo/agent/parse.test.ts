@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractJson, resolvePicks, stripTag, type CatalogImageCells } from "./parse";
+import { extractJson, resolvePicks, startsWithTag, stripTag, tagNames, type CatalogImageCells } from "./parse";
 
 describe("stripTag", () => {
   it("chưa đặt tên bot thì mọi tin là lệnh", () => {
@@ -14,6 +14,57 @@ describe("stripTag", () => {
   });
   it("tên bot có ký tự đặc biệt không làm hỏng regex", () => {
     expect(stripTag("@Bot (xưởng) làm đi", "Bot (xưởng)")).toEqual({ mentioned: true, text: "làm đi" });
+  });
+
+  it("gõ tên không dấu vẫn bỏ được chữ tag khỏi nội dung", () => {
+    expect(stripTag("@tro ly xuong lam catalog", "Trợ lý xưởng")).toEqual({ mentioned: true, text: "lam catalog" });
+  });
+
+  it("tin chỉ có mỗi chữ tag thì nội dung rỗng (nơi gọi hiện hướng dẫn hoặc ghi nhận ảnh)", () => {
+    expect(stripTag("@Trợ lý xưởng", "Trợ lý xưởng")).toEqual({ mentioned: true, text: "" });
+    expect(stripTag("  @Trợ lý xưởng  ", "Trợ lý xưởng").text).toBe("");
+  });
+
+  it("đổi bot mà ô tên còn là tên bot cũ (D149): tag đúng tên gợi nhớ của bot đang nhận tin vẫn là lệnh", () => {
+    // đúng tình huống đã gặp: ô tên còn "Bot của hùng 3", bot mới trên Zalo tên "Bot chat Công", tên gợi nhớ trên web "Bot chat công"
+    expect(stripTag("@Bot chat Công /help", "Bot của hùng 3")).toEqual({ mentioned: false, text: "@Bot chat Công /help" });
+    expect(stripTag("@Bot chat Công /help", "Bot của hùng 3", ["Bot chat công"])).toEqual({ mentioned: true, text: "/help" });
+    expect(stripTag("@Bot chat Công làm catalog cho logo này", "Bot của hùng 3", ["Bot chat công"]).text).toBe("làm catalog cho logo này");
+    // ô tên vẫn dùng được như cũ
+    expect(stripTag("@Bot của hùng 3 xong chưa", "Bot của hùng 3", ["Bot chat công"])).toEqual({ mentioned: true, text: "xong chưa" });
+  });
+
+  it("tên gợi nhớ chỉ tính khi viết liền sau dấu @ (tên gợi nhớ có thể là chữ thường gặp trong câu)", () => {
+    expect(stripTag("mai gửi mẫu cho sale nhé", "Trợ lý xưởng", ["Sale"]).mentioned).toBe(false);
+    expect(stripTag("@Anh Minh xem mẫu sale gửi nhé", "Trợ lý xưởng", ["Sale"]).mentioned).toBe(false);
+    expect(stripTag("@Sale báo giá ảnh 1 số 2", "Trợ lý xưởng", ["Sale"])).toEqual({ mentioned: true, text: "báo giá ảnh 1 số 2" });
+  });
+
+  it("ô tên ghi được nhiều tên cách nhau bằng dấu phẩy; tên dài được xét trước", () => {
+    expect(stripTag("@Bot nhóm sỉ tính giá", "Bot chat Công, Bot nhóm sỉ")).toEqual({ mentioned: true, text: "tính giá" });
+    expect(stripTag("@Bot chat Công tính giá", "Bot chat Công, Bot nhóm sỉ").mentioned).toBe(true);
+    expect(stripTag("@Bot khác tính giá", "Bot chat Công, Bot nhóm sỉ").mentioned).toBe(false);
+    expect(stripTag("@Bot chat Công 2 xong chưa", "Bot chat Công; Bot chat Công 2").text).toBe("xong chưa");
+  });
+
+  it("chưa điền tên nào: mọi tin là lệnh, nhưng tag tên gợi nhớ vẫn được bỏ khỏi nội dung", () => {
+    expect(stripTag("@Bot chat Công xong chưa", "", ["Bot chat công"])).toEqual({ mentioned: true, text: "xong chưa" });
+    expect(stripTag("xong chưa", " , ", ["Bot chat công"])).toEqual({ mentioned: true, text: "xong chưa" });
+  });
+});
+
+describe("tagNames, startsWithTag", () => {
+  it("tách ô tên theo dấu phẩy, chấm phẩy, xuống dòng; bỏ chữ @ thừa, tên trùng và chỗ trống", () => {
+    expect(tagNames("Bot chat Công, @Bot nhóm sỉ ;\n Bot chat Công")).toEqual(["Bot chat Công", "Bot nhóm sỉ"]);
+    expect(tagNames("  ")).toEqual([]);
+    expect(tagNames("Trợ lý xưởng")).toEqual(["Trợ lý xưởng"]);
+  });
+
+  it("nhận ra tin mở đầu bằng một chữ tag", () => {
+    expect(startsWithTag("@Bot chat Công /help")).toBe(true);
+    expect(startsWithTag("  @Ai đó xem nhé")).toBe(true);
+    expect(startsWithTag("xem @Ai đó")).toBe(false);
+    expect(startsWithTag("@ ")).toBe(false);
   });
 });
 

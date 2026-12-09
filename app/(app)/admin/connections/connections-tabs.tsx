@@ -3,25 +3,25 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { FB_LEAD_ENABLED } from "@/lib/fb/feature";
 import { PlatformIcon, type Platform } from "./platform-icon";
 
-const TABS: { href: string; label: string; adminOnly: boolean; platform?: Platform }[] = [
-  { href: "/admin/connections", label: "Tổng quan", adminOnly: true },
-  { href: "/admin/connections/extension", label: "Extension Facebook", adminOnly: false, platform: "facebook" },
-  { href: "/admin/connections/pinterest", label: "Pinterest", adminOnly: true, platform: "pinterest" },
-  { href: "/admin/connections/kie", label: "Kie.ai", adminOnly: true, platform: "kie" },
-  { href: "/admin/connections/zalo", label: "Zalo", adminOnly: true, platform: "zalo" },
+type Tab = { href: string; label: string; /** ai thấy mục này: mọi người, người quản lý extension Facebook, hay chỉ quản trị viên */ who: "all" | "fb" | "admin"; platform?: Platform };
+
+const TABS: Tab[] = [
+  { href: "/admin/connections", label: "Tổng quan", who: "admin" },
+  { href: "/admin/connections/extension", label: "Extension Facebook", who: "fb", platform: "facebook" },
+  { href: "/admin/connections/pinterest", label: "Pinterest", who: "admin", platform: "pinterest" },
+  { href: "/admin/connections/kie", label: "Kie.ai", who: "admin", platform: "kie" },
+  { href: "/admin/connections/zalo", label: "Zalo", who: "all", platform: "zalo" },
 ];
 
 /**
- * Thanh mục con của khu Hệ thống > Kết nối. Marketing chỉ quản lý extension của mình nên chỉ thấy đúng mục đó
- * (một mục thì không cần thanh chọn). Tổng quan chỉ sáng khi đúng /admin/connections.
+ * Thanh mục con của khu Hệ thống > Kết nối. Quản trị viên thấy hết; người khác thấy mục Zalo (bot của mình, D150), Marketing
+ * thêm mục Extension Facebook (`fb`). Chỉ còn một mục thì không cần thanh chọn. Tổng quan chỉ sáng khi đúng /admin/connections.
  */
-export function ConnectionsTabs({ isAdmin }: { isAdmin: boolean }) {
+export function ConnectionsTabs({ isAdmin, fb }: { isAdmin: boolean; fb: boolean }) {
   const pathname = usePathname();
-  // Lead Facebook đang tạm đóng (lib/fb/feature.ts) thì ẩn mục Extension Facebook
-  const tabs = TABS.filter((t) => (isAdmin || !t.adminOnly) && (FB_LEAD_ENABLED || t.platform !== "facebook"));
+  const tabs = TABS.filter((t) => (t.who === "all" || isAdmin || (t.who === "fb" && fb)) && (t.who !== "fb" || fb));
   if (tabs.length < 2) return null;
   return (
     <nav aria-label="Các kết nối của hệ thống" className="flex flex-wrap items-center gap-1.5 border-b pb-3">

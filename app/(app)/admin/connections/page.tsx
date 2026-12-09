@@ -26,7 +26,9 @@ function ago(ms: number): Date {
 
 export default async function ConnectionsOverviewPage() {
   const user = await requireUser();
-  if (user.role === "MKT") redirect("/admin/connections/extension"); // marketing chỉ có mục extension
+  // Tổng quan chỉ dành cho quản trị viên: marketing về mục extension của mình, còn lại về bot Zalo của mình (D150)
+  if (user.role === "MKT" && FB_LEAD_ENABLED) redirect("/admin/connections/extension");
+  if (user.role !== "ADMIN") redirect("/admin/connections/zalo");
   await requireAdmin();
 
   const env = getEnv();

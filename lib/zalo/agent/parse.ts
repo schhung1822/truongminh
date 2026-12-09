@@ -9,17 +9,69 @@ import { fold } from "../text";
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * Kiểm tra tin có nhắc tên bot không và bỏ chữ "@Tên bot" khỏi nội dung.
- * Chưa đặt tên bot thì mọi tin đều tính là lệnh (Zalo chỉ gửi cho bot các tin có tag).
+ * Tách ô tên bot trên Zalo (ô của từng bot, và ô tên gọi chung ở Cài đặt chung) thành từng tên. Xưởng chạy nhiều bot thì mỗi bot một tên hiển thị, ghi cách nhau
+ * bằng dấu phẩy, chấm phẩy hoặc xuống dòng (D149).
  */
-export function stripTag(text: string, tagName: string): { mentioned: boolean; text: string } {
-  const name = tagName.trim();
+export function tagNames(setting: string): string[] {
+  return [...new Set(setting.split(/[,;\n|]+/).map((s) => s.trim().replace(/^@\s*/, "").trim()).filter(Boolean))];
+}
+
+/** Bỏ dấu từng ký tự và nhớ vị trí của nó trong chuỗi gốc, để tìm trên chuỗi đã bỏ dấu rồi cắt đúng đoạn ở chuỗi gốc. */
+function foldWithMap(s: string): { folded: string; at: number[] } {
+  let folded = "";
+  const at: number[] = [];
+  for (let i = 0; i < s.length; ) {
+    const ch = String.fromCodePoint(s.codePointAt(i)!);
+    const f = fold(ch);
+    for (let k = 0; k < f.length; k++) at.push(i);
+    folded += f;
+    i += ch.length;
+  }
+  at.push(s.length);
+  return { folded, at };
+}
+
+/**
+ * Kiểm tra tin có gọi bot không và bỏ chữ "@Tên bot" khỏi nội dung. So khớp không phân biệt hoa thường và dấu.
+ * - `tagName`: (các) tên bot trên Zalo do quản trị viên điền. Có tên thì chỉ tin nhắc tới một trong các tên đó mới là lệnh
+ *   (Zalo đưa cho bot cả tin TRẢ LỜI tin của bot, ví dụ nhân viên trả lời ảnh bot gửi để nói với khách: tin đó không phải
+ *   lệnh). Chưa điền tên nào thì mọi tin đều tính là lệnh.
+ * - `aliases`: tên khác của chính bot đang nhận tin (tên gợi nhớ đặt ở Kết nối > Zalo). Chỉ tính khi viết liền sau dấu @
+ *   ("@Bot chat Công ..."), vì tên gợi nhớ có thể là một chữ thường gặp trong câu nói. Nhờ vậy đổi bot hay thêm bot mà quên
+ *   sửa ô tên thì bot vẫn nhận lệnh, không im lặng (D149).
+ * Tin chỉ có mỗi chữ tag thì `text` rỗng (nơi gọi hiện hướng dẫn, hoặc ghi nhận ảnh vừa gửi).
+ */
+export function stripTag(text: string, tagName: string | string[], aliases: string[] = []): { mentioned: boolean; text: string } {
   const t = text.trim();
-  if (!name) return { mentioned: true, text: t };
-  if (!fold(t).includes(fold(name))) return { mentioned: false, text: t };
-  const re = new RegExp(`@?\\s*${escapeRe(name).replace(/\s+/g, "\\s+")}`, "gi");
-  const stripped = t.replace(re, " ").replace(/\s+/g, " ").trim();
-  return { mentioned: true, text: stripped || t };
+  const names = Array.isArray(tagName) ? tagName.map((n) => n.trim()).filter(Boolean) : tagNames(tagName);
+  const { folded, at } = foldWithMap(t);
+  const pattern = (name: string, needAt: boolean) => `${needAt ? "@" : "@?"}\\s*${escapeRe(fold(name.trim())).replace(/\s+/g, "\\s+")}`;
+  // tên dài xét trước để "Bot chat Công 2" không bị cắt dở bởi "Bot chat Công"
+  const patterns = [...names.map((n) => pattern(n, false)), ...aliases.filter((a) => a.trim()).map((a) => pattern(a, true))].sort((a, b) => b.length - a.length);
+
+  const cuts: [number, number][] = [];
+  for (const p of patterns) {
+    for (const m of folded.matchAll(new RegExp(p, "g"))) {
+      if (m[0].length > 0) cuts.push([at[m.index], at[m.index + m[0].length]]);
+    }
+  }
+  if (cuts.length === 0) return { mentioned: names.length === 0, text: t };
+
+  cuts.sort((a, b) => a[0] - b[0]);
+  let out = "";
+  let pos = 0;
+  for (const [from, to] of cuts) {
+    if (from < pos) continue; // trùng với đoạn đã cắt
+    out += `${t.slice(pos, from)} `;
+    pos = to;
+  }
+  out += t.slice(pos);
+  return { mentioned: true, text: out.replace(/\s+/g, " ").trim() };
+}
+
+/** Tin mở đầu bằng một chữ tag ("@Ai đó ...")? Dùng để nhận ra nhân viên có tag mà bot không biết tên đó. */
+export function startsWithTag(text: string): boolean {
+  return /^@\S/.test(text.trim());
 }
 
 /* ---------- Đọc JSON trong câu trả lời của AI ---------- */

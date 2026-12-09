@@ -82,6 +82,8 @@ export type PromptFacts = {
   staffRole: string;
   /** tên nhóm Zalo nếu đang ở trong nhóm; null = chat riêng với bot */
   groupName: string | null;
+  /** nhóm đang nhắn là nhóm NỘI BỘ của xưởng (D151): không có khách đọc, tên nhóm không phải tên khách */
+  groupInternal?: boolean;
   /** trong 24 giờ qua cuộc chat có ảnh nào gửi lên không (dùng làm logo mới được) */
   hasRecentImage: boolean;
   /** số ảnh của phiên catalog gần nhất bot đã làm trong cuộc chat này (0 = chưa có) */
@@ -127,6 +129,12 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
       'Kịch bản chăm sóc nhóm: các lệnh tự gửi danh sách và nội dung bài, bạn không chép lại, không tự soạn bài trong lời nói. Mã B (bài đăng) lấy từ kết quả lệnh hoặc MÃ ĐÃ BIẾT; chưa có mã thì xem_kich_ban trước. Ý họ về chủ đề, giọng văn thì chép nguyên vào yeu_cau / viet_lai / y_tuong.',
     );
   }
+  // ở chat riêng, lệnh ra ảnh nhận thêm tên nhóm nhận kết quả (D151): tools.ts đã gắn "gui_nhom" vào cách dùng của các lệnh đó
+  if (tools.some((t) => t.usage.includes("gui_nhom"))) {
+    extra.push(
+      'Họ bảo gửi kết quả VÀO MỘT NHÓM ("xong gửi vào nhóm X", "làm rồi gửi sang nhóm X", "gửi lại mẫu đó vào nhóm X"): thêm "gui_nhom": "<tên nhóm>" vào CHÍNH lệnh tạo ảnh hoặc gui_lai_anh đó, chương trình tự tìm nhóm và tự gửi. Họ không nhắc nhóm nào thì không thêm tham số này.',
+    );
+  }
   return [
     // Nói rõ AI chỉ VIẾT lệnh, chương trình mới là bên thực hiện: gọi là "công cụ" thì model thỉnh thoảng tự bảo "phiên này em
     // không có công cụ nào" (vì yêu cầu gửi kie.ai không khai báo công cụ kiểu chuẩn) rồi từ chối làm.
@@ -155,8 +163,14 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
     "",
     "BỐI CẢNH:",
     `- Người ra lệnh: ${f.staffName} (${f.staffRole}). Bây giờ: ${f.now}.`,
-    f.groupName ? `- Đang ở trong nhóm Zalo "${f.groupName}" (có thể có khách đọc): không nhắc khách khác.` : "- Đang chat riêng với bot.",
-    `- Ảnh gửi lên trong 24 giờ qua (dùng làm logo mới, ảnh mẫu, ảnh sản phẩm được): ${f.hasRecentImage ? "CÓ" : "KHÔNG có"}.`,
+    !f.groupName
+      ? "- Đang chat riêng với bot."
+      : f.groupInternal
+        ? `- Đang ở trong nhóm Zalo NỘI BỘ của xưởng "${f.groupName}": chỉ có nhân viên, không có khách đọc, trả lời đầy đủ như ở chat riêng. Tên nhóm này KHÔNG phải tên khách: lệnh cần tên khách mà họ chưa nói thì hỏi.`
+        : `- Đang ở trong nhóm Zalo "${f.groupName}" (có thể có khách đọc): không nhắc khách khác.`,
+    `- Ảnh gửi lên trong 24 giờ qua (dùng làm logo mới, ảnh mẫu, ảnh sản phẩm được): ${f.hasRecentImage ? "CÓ" : "KHÔNG có"}.${
+      f.groupName && !f.hasRecentImage ? ' Trong nhóm, bot chỉ nhận được ảnh gửi KÈM TAG bot: họ nhắc tới ảnh hay logo "ở trên", "vừa gửi" thì nói rõ em không nhận được ảnh đó và nhờ họ gửi lại ảnh kèm tag em (hoặc nhắn riêng cho em).' : ""
+    }`,
     f.lastCatalogImages > 0 ? `- Catalog gần nhất của cuộc chat này có ${f.lastCatalogImages} ảnh (chọn theo "ảnh N số M").` : "- Cuộc chat này chưa có catalog nào do bot làm.",
     `- Trang mẫu đang có: ${f.sheetNames.length ? f.sheetNames.map((n) => `"${n}"`).join(", ") : "(chưa có)"}.`,
     f.pending ? `- ĐANG CHỜ XÁC NHẬN: ${f.pending}` : "- Không có việc nào đang chờ xác nhận.",

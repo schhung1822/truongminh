@@ -383,8 +383,8 @@ export default async function UsagePage({ searchParams }: { searchParams: Promis
               ? "Không có ảnh nào bị lỗi trong khoảng này."
               : `${nf.format(failures.length)} ảnh lỗi trong khoảng đã chọn, gom theo nguyên nhân để biết nên sửa gì trước.`}{" "}
             Lỗi của trợ lý Zalo (bot không xử lý được lệnh) xem ở{" "}
-            <Link href="/admin/zalo#loi-tro-ly" className="underline underline-offset-4">
-              Cài đặt Zalo
+            <Link href="/admin/connections/zalo/activity#loi-tro-ly" className="underline underline-offset-4">
+              Kết nối &gt; Zalo &gt; Hoạt động
             </Link>
             .
           </p>

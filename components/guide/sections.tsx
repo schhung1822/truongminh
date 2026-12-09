@@ -100,7 +100,7 @@ export function Permissions({ n, audience }: { n: number; audience: Audience }) 
             </Bullets>
           </InfoCard>
         </CardGrid>
-        <p>Các mục cài đặt (Cài đặt Zalo, Người dùng, Chất liệu, Thiết lập báo giá...) chỉ quản trị viên thấy. Cần đổi gì ở đó thì báo quản trị viên.</p>
+        <p>Các mục cài đặt (Người dùng, Chất liệu, Thiết lập báo giá, cài đặt chung của Zalo...) chỉ quản trị viên thấy. Cần đổi gì ở đó thì báo quản trị viên. Riêng bot Zalo thì bạn tự thêm và tự quản lý ở mục <B>Bot Zalo</B>.</p>
         <BotLayers />
         <SubHead>Quyền dùng bot của bạn</SubHead>
         <p>
@@ -140,7 +140,7 @@ export function Permissions({ n, audience }: { n: number; audience: Audience }) 
           ],
           [
             <RolePill key="r" role="admin" />,
-            "Toàn bộ menu, thêm: Cài đặt Zalo, Thông tin doanh nghiệp, Thiết lập báo giá, Chất liệu, Trang mẫu, Kiểu thiết kế, Prompt, Người dùng, Cấu hình, Kết nối, Thống kê, Nhật ký hoạt động.",
+            "Toàn bộ menu, thêm: cài đặt chung của Zalo (trong Bot Zalo), Thông tin doanh nghiệp, Thiết lập báo giá, Chất liệu, Trang mẫu, Kiểu thiết kế, Prompt, Người dùng, Cấu hình, Kết nối, Thống kê, Nhật ký hoạt động.",
             <>
               <B>Toàn quyền</B>: tạo và khóa tài khoản, kết nối bot, đặt quyền dùng bot, sửa mọi dữ liệu và cấu hình, xem giá vốn.
             </>,
@@ -150,7 +150,7 @@ export function Permissions({ n, audience }: { n: number; audience: Audience }) 
       <BotLayers />
       <SubHead>Quyền dùng bot của từng người</SubHead>
       <p>
-        Đặt ở <MenuPath path={["Cài đặt Zalo", "Nhân viên và quyền"]} />. Đổi là có hiệu lực ngay.
+        Đặt ở <MenuPath path={["Kết nối", "Zalo", "Nhân viên và quyền"]} />. Đổi là có hiệu lực ngay.
       </p>
       <BotAccessTable />
       <SubHead>Vai trò của từng bot</SubHead>
@@ -246,27 +246,30 @@ export function AdminSetup({ n }: { n: number }) {
 
       <SubHead badge="Bước 2">Tạo bot trên Zalo (làm trên điện thoại)</SubHead>
       <CreateBotBody audience="admin" />
-      <p>Sale cũng tự tạo bot được bằng Zalo của họ theo đúng ba bước này, rồi gửi riêng token cho bạn để kết nối ở Bước 3.</p>
+      <p>Sale và marketing cũng tự tạo bot bằng Zalo của họ theo đúng ba bước này rồi tự kết nối ở mục <B>Bot Zalo</B>, không cần gửi token cho bạn. Bạn vẫn thấy mọi bot của họ và vô hiệu hóa được bot nào không ổn.</p>
 
       <SubHead badge="Bước 3">Kết nối bot vào hệ thống và bật Zalo</SubHead>
       <Steps>
         <li>
-          Vào <MenuPath path={["Hệ thống", "Kết nối"]} />, chọn thẻ <B>Zalo</B>, bấm <B>Thêm bot</B>.
+          Vào <MenuPath path={["Zalo", "Bot Zalo"]} /> (cũng là thẻ <B>Zalo</B> trong Hệ thống › Kết nối), bấm <B>Thêm bot</B>.
         </li>
         <li>
-          Nhập <B>Tên gợi nhớ</B> (ví dụ: Bot nhóm khách sỉ), dán <B>Token của bot</B> rồi bấm <B>Kiểm tra và lưu</B>. Token đúng thì hệ thống mới lưu và tự đăng ký webhook (đường để bot nhận tin). Nếu bot hiện nhãn “Chưa nhận được tin”, bấm nút <B>⋯</B> ở cuối dòng của bot rồi chọn <B>Đăng ký webhook</B>.
+          Nhập <B>Tên bot trên Zalo</B> (gõ đúng tên bot đang hiện trong Zalo, bot dựa vào tên này để biết mình được tag), dán <B>Token của bot</B>, chọn bot này là <B>bot chung của xưởng</B> hay bot riêng của bạn, rồi bấm <B>Kiểm tra và thêm</B>. Token đúng thì hệ thống mới lưu, tự đăng ký webhook (đường để bot nhận tin) và mở trang riêng của bot.
         </li>
         <li>
-          Chọn <B>Vai trò</B> cho bot (bảng ở mục phân quyền phía trên).
+          Trang của bot có khung <B>Các bước để bot chạy</B>: bước nào chưa xong thì làm ngay tại đó (đăng ký webhook, nhập tên trên Zalo, ghép nối, thêm vào nhóm).
         </li>
         <li>
-          Vào <MenuPath path={["Cài đặt Zalo", "Tổng quan"]} />, gạt công tắc <B>Bật Zalo</B>. Bật thêm <B>Trợ lý nhận lệnh</B> (mục Trợ lý AI) và <B>Ghép nối nhân viên</B> (mục Nhân viên và quyền).
+          Ở phần <B>Tên và vai trò</B>, chọn <B>Vai trò</B> cho bot (bảng ở mục phân quyền phía trên) rồi bấm Lưu.
+        </li>
+        <li>
+          Vào <MenuPath path={["Kết nối", "Zalo", "Cài đặt chung"]} />, gạt công tắc <B>Bật Zalo</B>. Ở mục <B>Bật / tắt chức năng</B>, bật thêm <B>Trợ lý nhận lệnh</B> và <B>Ghép nối nhân viên</B>.
         </li>
       </Steps>
-      <Figure name="themzalobot" caption="Hệ thống › Kết nối › thẻ Zalo: nút Thêm bot; mỗi bot có ô Vai trò, số tin đã gửi và tình trạng webhook." need="Trang Hệ thống > Kết nối > Zalo, có ít nhất một bot đã kết nối" />
+      <Figure name="themzalobot" caption="Hệ thống › Kết nối › thẻ Zalo: nút Thêm bot; mỗi bot một thẻ có số tin đã gửi và tình trạng." need="Trang Hệ thống > Kết nối > Zalo, có ít nhất một bot đã kết nối" />
       <Split>
         <div className="space-y-4">
-          <Figure size="dialog" name="dienthongtinzalobot" caption="Hộp Thêm bot Zalo: tên gợi nhớ, token, nút Kiểm tra và lưu." need="Hộp thoại Thêm bot Zalo" />
+          <Figure size="dialog" name="dienthongtinzalobot" caption="Hộp Thêm bot Zalo: tên bot trên Zalo, token, nút Kiểm tra và thêm." need="Hộp thoại Thêm bot Zalo" />
           <Note tone="info" title="Kiểm tra trên điện thoại (không bắt buộc).">
             Trong Zalo Bot Creator, chọn bot, mở <B>Thiết lập chung</B>: ô Webhook URL đã trỏ về hệ thống là được, không cần nhập tay. Mất token thì làm mới ở mục <B>Bot Token</B>: Zalo gửi token mới qua tin nhắn và token cũ hết hiệu lực ngay, sau đó vào web bấm <B>Đổi token</B> ở bot đó.
           </Note>
@@ -283,7 +286,7 @@ export function AdminSetup({ n }: { n: number }) {
           Gửi link đó vào nhóm Zalo. <B>Trưởng nhóm</B> bấm vào link và xác nhận thêm bot.
         </li>
         <li>
-          Trong nhóm, gõ <Cmd>@tên bot</Cmd> hoặc trả lời một tin của bot. Nhóm sẽ hiện ở <MenuPath path={["Cài đặt Zalo", "Nhóm và gửi ảnh"]} />.
+          Trong nhóm, gõ <Cmd>@tên bot</Cmd> hoặc trả lời một tin của bot. Nhóm sẽ hiện ở phần <B>Nhóm của bot</B> trên trang của bot đó (quản trị viên xem mọi nhóm ở <MenuPath path={["Kết nối", "Zalo", "Nhóm"]} />).
         </li>
         <li>
           Bấm <B>Gửi tin thử</B>, rồi <B>đặt tên nhóm theo tên khách</B>: bot lấy tên này làm tên khách hàng khi nhận logo mới.
@@ -291,13 +294,13 @@ export function AdminSetup({ n }: { n: number }) {
       </Steps>
       <FigureRow>
         <Figure name="z2-moi-bot-vao-nhom" caption="Gửi link bot vào nhóm, trưởng nhóm xác nhận thêm bot." need="Ảnh Zalo: link bot gửi trong nhóm và màn hình xác nhận thêm bot" />
-        <Figure name="04-nhom-gui-anh" caption="Cài đặt Zalo › Nhóm và gửi ảnh: bảng nhóm, nút Gửi tin thử và ô tên nhóm." need="Trang Cài đặt Zalo > Nhóm và gửi ảnh, thấy bảng Nhóm Zalo" />
+        <Figure name="04-nhom-gui-anh" caption="Kết nối › Zalo › Nhóm: bảng nhóm, nút Gửi tin thử và ô tên nhóm." need="Trang Kết nối > Zalo > Nhóm, thấy bảng Nhóm Zalo" />
       </FigureRow>
 
       <SubHead badge="Bước 5">Cấp quyền dùng bot cho từng nhân viên</SubHead>
       <Steps>
         <li>
-          Vào <MenuPath path={["Cài đặt Zalo", "Nhân viên và quyền"]} />.
+          Vào <MenuPath path={["Kết nối", "Zalo", "Nhân viên và quyền"]} />.
         </li>
         <li>
           Ở cột <B>Quyền dùng bot</B>, chọn mức cho từng người.
@@ -310,7 +313,7 @@ export function AdminSetup({ n }: { n: number }) {
           , không cần bạn duyệt.
         </li>
       </Steps>
-      <Figure name="laymaghepnoi" caption="Cài đặt Zalo › Nhân viên và quyền: chọn Quyền dùng bot, bấm Chép hướng dẫn để gửi cho nhân viên. Mã ghép nối và email trong ảnh đã được che." need="Trang Cài đặt Zalo > Nhân viên và quyền (che mã ghép nối)" />
+      <Figure name="laymaghepnoi" caption="Kết nối › Zalo › Nhân viên và quyền: chọn Quyền dùng bot, bấm Chép hướng dẫn để gửi cho nhân viên. Mã ghép nối và email trong ảnh đã được che." need="Trang Kết nối > Zalo > Nhân viên và quyền (che mã ghép nối)" />
     </Section>
   );
 }

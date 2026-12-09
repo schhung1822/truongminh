@@ -19,7 +19,7 @@ export async function regenMyPairCodeAction(): Promise<AccountState> {
   if (!(await regeneratePairCode(user.id))) return { error: "Chưa tạo được mã mới, hãy thử lại." };
   await logActivity({ actor: user, action: "ZALO_PAIR_CODE", target: "Chính mình" });
   revalidatePath("/account");
-  revalidatePath("/admin/zalo", "layout");
+  revalidatePath("/admin/connections", "layout");
   return { ok: "Đã đổi mã ghép nối. Mã cũ không dùng được nữa." };
 }
 

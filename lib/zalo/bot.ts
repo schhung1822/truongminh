@@ -18,6 +18,7 @@ import { getStorage } from "@/lib/storage";
 import { zonedStartOfDay } from "@/lib/time";
 import { canUseBot } from "./access";
 import { handleAgentMessage } from "./agent";
+import { tagNames } from "./agent/parse";
 import { resetThreads } from "./agent/thread";
 import { buildChatMessages } from "./bot-prompt";
 import { ZaloError, type ZaloClient } from "./client";
@@ -336,7 +337,9 @@ async function helpFor(s: ZaloSettings, contact: ZaloContact, args: string): Pro
       botName: bot.name,
       access: user?.zaloBotAccess ?? null,
       commands: s.commands ? s.enabledCommands : [],
-      tagName: s.agentTagName,
+      // tên dùng trong câu mẫu "@Tên bot ...": tên trên Zalo của chính bot này, chưa nhập thì tên dùng chung ở Cài đặt chung,
+      // rồi mới tới tên gợi nhớ
+      tagName: tagNames(bot.tagName ?? "")[0] ?? tagNames(s.agentTagName)[0] ?? bot.name ?? "",
     },
     args,
   );
@@ -353,7 +356,7 @@ async function runPair(s: ZaloSettings, contact: ZaloContact, args: string, say:
     const code = contact.pairCode ?? String(randomInt(1000, 10000));
     await db.zaloContact.update({ where: { id: contact.id }, data: { pairCode: code, pairRequestedAt: new Date() } });
     return say(
-      `Mã ghép nối của bạn là ${code}. Nhờ quản trị viên mở Cài đặt Zalo > Nhân viên và quyền, đối chiếu đúng mã này rồi bấm "Cho phép". Sau đó gõ /help.\nĐã có tài khoản trên web thì nhanh hơn: nhắn /ghepnoi kèm mã ${PAIR_CODE_LENGTH} số ở trang Tài khoản của tôi, không cần chờ duyệt.`,
+      `Mã ghép nối của bạn là ${code}. Nhờ quản trị viên mở Kết nối > Zalo > Nhân viên và quyền, đối chiếu đúng mã này rồi bấm "Cho phép". Sau đó gõ /help.\nĐã có tài khoản trên web thì nhanh hơn: nhắn /ghepnoi kèm mã ${PAIR_CODE_LENGTH} số ở trang Tài khoản của tôi, không cần chờ duyệt.`,
     );
   }
 
@@ -369,7 +372,7 @@ async function runPair(s: ZaloSettings, contact: ZaloContact, args: string, say:
           : `Mã ghép nối chưa đúng (còn ${r.left} lần thử). Xem mã của bạn ở web, trang Tài khoản của tôi, hoặc hỏi quản trị viên.`,
       );
     case "denied":
-      return say(`Tài khoản ${r.user.name} chưa được cấp quyền dùng bot Zalo. Nhờ quản trị viên bật ở Cài đặt Zalo > Nhân viên và quyền.`);
+      return say(`Tài khoản ${r.user.name} chưa được cấp quyền dùng bot Zalo. Nhờ quản trị viên bật ở Kết nối > Zalo > Nhân viên và quyền.`);
     case "paired": {
       if (r.already) return say(`Zalo này đã ghép nối với tài khoản ${r.user.name} rồi.`);
       await logActivity({ actor: r.user, action: "ZALO_PAIR", target: contact.displayName, detail: "Tự ghép nối bằng mã cá nhân" });

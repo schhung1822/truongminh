@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * Nhật ký sự cố của trợ lý nhận lệnh (docs/DECISIONS.md D130): mỗi lần trợ lý xử lý hỏng một lệnh, hoặc AI trả lời lệch quy ước.
- * Chỉ quản trị viên xem (trang Cài đặt Zalo đã chặn), vì dòng chi tiết có lỗi gốc của máy chủ và nguyên văn câu AI trả lời.
+ * Chỉ quản trị viên xem (trang Kết nối > Zalo > Hoạt động đã chặn), vì dòng chi tiết có lỗi gốc của máy chủ và nguyên văn câu AI trả lời.
  */
 export function AssistantIssuesCard({ report }: { report: IssueReport | null }) {
   if (!report) {

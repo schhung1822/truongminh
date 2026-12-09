@@ -18,7 +18,7 @@ function report(r: ActionResult) {
 /** Bot để gán cho nhóm. value rỗng = bot trong .env (hoặc bot mặc định khi .env không có token). */
 export type BotOption = { value: string; label: string };
 
-type Group = {
+export type Group = {
   id: string;
   chatId: string;
   name: string;
@@ -28,6 +28,8 @@ type Group = {
   botId: string;
   /** nhóm nhận mẫu Pinterest mới (pin vừa lưu vào board đang theo dõi) */
   pinFeed: boolean;
+  /** nhóm nội bộ của xưởng (D151): không có khách, trợ lý trả lời đầy đủ như ở chat riêng */
+  isInternal: boolean;
 };
 
 function GroupRow({ group, tokenSet, bots }: { group: Group; tokenSet: boolean; bots: BotOption[] }) {
@@ -75,6 +77,18 @@ function GroupRow({ group, tokenSet, bots }: { group: Group; tokenSet: boolean; 
           aria-label={`Nhóm ${group.name} nhận mẫu Pinterest mới`}
         />
       </TableCell>
+      <TableCell>
+        <Switch
+          checked={group.isInternal}
+          disabled={pending}
+          onCheckedChange={(v) => {
+            // bật nhầm cho nhóm có khách thì khách thấy được tên khách khác và giá nội bộ: hỏi lại một lần
+            if (v && !confirm(`Đánh dấu "${group.name}" là nhóm NỘI BỘ?\n\nChỉ bật khi nhóm này KHÔNG có khách. Trong nhóm nội bộ, bot trả lời đầy đủ như chat riêng: liệt kê các khách gần giống tên, báo giá kèm chi tiết nội bộ.`)) return;
+            patch({ isInternal: v });
+          }}
+          aria-label={`Nhóm ${group.name} là nhóm nội bộ của xưởng`}
+        />
+      </TableCell>
       <TableCell className="text-right whitespace-nowrap">
         <Button
           variant="outline"
@@ -115,8 +129,11 @@ export function PinDeliveryRetryButton({ id }: { id: string }) {
 /**
  * Danh sách nhóm. `bots` có từ hai lựa chọn trở lên (đã kết nối nhiều bot) thì mỗi nhóm hiện thêm ô chọn bot: nhóm tự nhận
  * qua webhook đã gắn sẵn đúng bot, nhóm thêm bằng tay thì quản trị viên chọn bot đang ở trong nhóm đó.
+ *
+ * `fixedBotId`: bảng đang hiện nhóm của đúng một bot (trang của bot đó, D150): không có cột chọn bot, nhóm thêm ở đây gắn luôn
+ * với bot này.
  */
-export function GroupsBoard({ groups, tokenSet, bots }: { groups: Group[]; tokenSet: boolean; bots: BotOption[] }) {
+export function GroupsBoard({ groups, tokenSet, bots, fixedBotId }: { groups: Group[]; tokenSet: boolean; bots: BotOption[]; fixedBotId?: string }) {
   const multi = bots.length > 1;
   const [name, setName] = useState("");
   const [chatId, setChatId] = useState("");
@@ -125,7 +142,7 @@ export function GroupsBoard({ groups, tokenSet, bots }: { groups: Group[]; token
 
   function add() {
     startTransition(async () => {
-      const r = await addGroupAction({ name, chatId, botId: multi ? botId : null });
+      const r = await addGroupAction({ name, chatId, botId: fixedBotId ?? (multi ? botId : null) });
       report(r);
       if (r.ok) {
         setName("");
@@ -137,7 +154,9 @@ export function GroupsBoard({ groups, tokenSet, bots }: { groups: Group[]; token
   return (
     <div className="flex flex-col gap-4">
       {groups.length === 0 ? (
-        <p className="py-4 text-center text-sm text-muted-foreground">Chưa có nhóm nào.</p>
+        <p className="py-4 text-center text-sm text-muted-foreground">
+          {fixedBotId ? "Bot này chưa ở nhóm nào. Thêm bot vào nhóm Zalo rồi tag bot một lần, nhóm sẽ tự hiện ở đây." : "Chưa có nhóm nào."}
+        </p>
       ) : (
         <div className="overflow-x-auto">
           <Table>
@@ -147,6 +166,7 @@ export function GroupsBoard({ groups, tokenSet, bots }: { groups: Group[]; token
                 {multi && <TableHead>Bot</TableHead>}
                 <TableHead>Bật</TableHead>
                 <TableHead>Nhận mẫu Pinterest</TableHead>
+                <TableHead title="Nhóm chỉ có nhân viên, không có khách: bot trả lời đầy đủ như ở chat riêng">Nhóm nội bộ</TableHead>
                 <TableHead className="text-right">Thao tác</TableHead>
               </TableRow>
             </TableHeader>

@@ -11,9 +11,10 @@ import { canUseBot } from "../access";
 import { BOT_ROLE_CAPS, roleRefusal } from "../bot-roles";
 import { botRoleOfChat, getChatClient } from "../index";
 import type { ZaloSettings } from "../settings";
+import { fold } from "../text";
 import { logIssue } from "./issues";
 import { runAssistantTurn } from "./loop";
-import { stripTag } from "./parse";
+import { startsWithTag, stripTag, tagNames } from "./parse";
 import { sayToChat } from "./tasks";
 import { loadThread, saveThread } from "./thread";
 import { catalogImagesOf, lastCatalogTask, latestLogoMessage, type ToolCtx } from "./tools";
@@ -35,6 +36,7 @@ const AGENT_HELP = [
   '• "Khách Lascote từng làm gì?", "gửi lại mẫu lần trước", "xong chưa?", "còn bao nhiêu lượt?".',
   '• Hỏi kỹ thuật: "mẫu dày 0.3 mm khắc được không?".',
   '• Kịch bản chăm sóc (nhắn riêng cho em): "lên kịch bản nhóm Gió 2 ngày, chủ đề Giáng sinh", rồi "sửa B2 ngắn hơn", "bỏ B5", "đăng B1 ngay".',
+  "• Ảnh, logo gửi trong nhóm phải kèm tag em thì em mới thấy. Ngại tag thì nhắn riêng cho em, thêm \"xong gửi vào nhóm <tên nhóm>\" là em giao kết quả vào nhóm.",
   "Nhắn riêng cho em /help để xem hướng dẫn đầy đủ kèm câu mẫu.",
 ].join("\n");
 
@@ -61,11 +63,26 @@ export async function handleAgentMessage(input: AgentInput): Promise<boolean> {
   if (!staff) return false;
 
   if (input.kind !== "TEXT" && input.kind !== "IMAGE") return true; // sticker, tin thoại...: bỏ qua
-  const stripped = stripTag(input.text, s.agentTagName);
+  // Tên để nhận ra @tag: tên trên Zalo của chính bot đang nhận tin (chủ bot nhập ở trang của bot, D150), các tên dùng chung
+  // điền ở Cài đặt chung, cộng tên gợi nhớ của bot này (chỉ nhận khi đứng ngay sau dấu @, D149)
+  const botInfo = await botRoleOfChat(chat.chatId, s.envBotRole);
+  const botLabel = botInfo.name;
+  const ownNames = [...tagNames(botInfo.tagName ?? ""), ...tagNames(s.agentTagName)];
+  const stripped = stripTag(input.text, ownNames, botLabel ? [botLabel] : []);
   // trong nhóm chỉ tin có tag bot mới là lệnh; nhắn riêng cho bot thì không cần tag
   const tag = isGroup ? stripped : { mentioned: true, text: stripped.text };
-  if (!tag.mentioned) return true;
+  if (!tag.mentioned) {
+    // Nhân viên có tag ("@...") mà bot không nhận ra tên mình: trước đây bot im lặng và không để lại dấu vết nào
+    if (startsWithTag(input.text) && canUseBot(staff.user)) await noteUnknownTag(input, staff, [...ownNames, ...(botLabel ? [botLabel] : [])]);
+    return true;
+  }
   const say = (t: string, usage?: { promptTokens: number; completionTokens: number }) => sayToChat(chat.chatId, t, usage);
+
+  // "@bot /help" trong nhóm: hướng dẫn ngắn, khỏi hỏi AI (lệnh gõ nhanh chỉ chạy ở chat riêng nên /help không tự tới đó được)
+  if (isGroup && /^\/?(help|tro giup|huong dan)$/.test(fold(tag.text))) {
+    await say(AGENT_HELP);
+    return true;
+  }
 
   // ảnh kèm tag nhưng không có lời dặn: chỉ ghi nhận logo
   if (input.kind === "IMAGE" && !tag.text) {
@@ -80,13 +97,13 @@ export async function handleAgentMessage(input: AgentInput): Promise<boolean> {
   const user = staff.user;
   if (!user) {
     await say(
-      `Tài khoản Zalo của ${staff.displayName} chưa được gắn với tài khoản trên web nên em chưa nhận lệnh được. Anh/chị nhắn riêng cho em /ghepnoi kèm mã ở trang Tài khoản của tôi trên web, hoặc nhờ quản trị viên gắn ở Cài đặt Zalo > Nhân viên và quyền.`,
+      `Tài khoản Zalo của ${staff.displayName} chưa được gắn với tài khoản trên web nên em chưa nhận lệnh được. Anh/chị nhắn riêng cho em /ghepnoi kèm mã ở trang Tài khoản của tôi trên web, hoặc nhờ quản trị viên gắn ở Kết nối > Zalo > Nhân viên và quyền.`,
     );
     return true;
   }
   // tài khoản web đã khóa, hoặc quản trị viên đặt quyền "Không dùng bot" (D133)
   if (!canUseBot(user)) {
-    await say(`Tài khoản ${user.name} đang bị khóa hoặc chưa được cấp quyền dùng bot Zalo nên em chưa nhận lệnh được. Nhờ quản trị viên xem ở Cài đặt Zalo > Nhân viên và quyền.`);
+    await say(`Tài khoản ${user.name} đang bị khóa hoặc chưa được cấp quyền dùng bot Zalo nên em chưa nhận lệnh được. Nhờ quản trị viên xem ở Kết nối > Zalo > Nhân viên và quyền.`);
     return true;
   }
   const sessionUser: SessionUser = { id: user.id, email: user.email, name: user.name, role: user.role, mustChangePassword: false };
@@ -97,9 +114,42 @@ export async function handleAgentMessage(input: AgentInput): Promise<boolean> {
     const detail = e instanceof Error ? e.message : String(e);
     console.error("Zalo agent: lỗi xử lý lệnh:", detail);
     await logIssue({ kind: "CRASH", chatId: chat.chatId, isGroup, staffName: user.name, command: tag.text, detail, model: s.chatModel });
-    await say(`Em gặp lỗi khi xử lý lệnh này, anh/chị thử lại sau ít phút nhé.${agentErrorDetail(detail, { isAdmin: user.role === "ADMIN", isGroup })}`);
+    // chi tiết lỗi chỉ hiện ở nơi không có khách đọc: chat riêng, hoặc nhóm nội bộ của xưởng (D151)
+    const internal = isGroup && !!(await db.zaloGroup.findUnique({ where: { chatId: chat.chatId }, select: { isInternal: true } }).catch(() => null))?.isInternal;
+    await say(`Em gặp lỗi khi xử lý lệnh này, anh/chị thử lại sau ít phút nhé.${agentErrorDetail(detail, { isAdmin: user.role === "ADMIN", isGroup: isGroup && !internal })}`);
   }
   return true;
+}
+
+/** Mỗi nhóm chỉ nhắn riêng báo "không nhận ra tên" một lần trong ngần này thời gian (mỗi tin tính vào hạn mức tháng của bot). */
+const UNKNOWN_TAG_NOTICE_GAP_MS = 12 * 3600_000;
+
+/**
+ * Nhân viên đã ghép nối gửi vào nhóm một tin mở đầu bằng @tag, Zalo đưa tin đó cho bot, nhưng tên trong tin không khớp tên
+ * nào bot biết (D149). Hai khả năng: họ gọi bot mà ô "Tên bot trên Zalo" đang sai (hay gặp sau khi đổi bot), hoặc họ trả lời
+ * tin của bot và tag một người khác. Bot không trả lời vào nhóm (có thể có khách đọc), nhưng ghi sự cố để quản trị viên thấy
+ * ở Kết nối > Zalo > Hoạt động, và nhắn RIÊNG cho nhân viên đó một lần cách sửa.
+ */
+async function noteUnknownTag(input: AgentInput, staff: ZaloContact, names: string[]): Promise<void> {
+  const { chat } = input;
+  const known = [...new Set(names)];
+  const recent = await db.zaloAssistantIssue
+    .findFirst({ where: { kind: "TAG_UNKNOWN", chatId: chat.chatId, createdAt: { gte: new Date(Date.now() - UNKNOWN_TAG_NOTICE_GAP_MS) } }, select: { id: true } })
+    .catch(() => null);
+  await logIssue({
+    kind: "TAG_UNKNOWN",
+    chatId: chat.chatId,
+    isGroup: true,
+    staffName: staff.displayName,
+    command: input.text,
+    detail: `Tên bot đang nhận: ${known.length ? known.map((n) => `"${n}"`).join(", ") : "(chưa có)"}. Tin không nhắc tên nào trong số này nên bot bỏ qua.`,
+  });
+  if (recent) return;
+  const group = await db.zaloGroup.findUnique({ where: { chatId: chat.chatId }, select: { name: true } }).catch(() => null);
+  await sayToChat(
+    staff.chatId,
+    `Em vừa nhận một tin anh/chị gửi trong nhóm ${group?.name ? `"${group.name}"` : "Zalo"} có tag, nhưng tên được tag không khớp tên em đang biết (${known.length ? known.join(", ") : "chưa có tên nào"}) nên em chưa dám coi đó là lệnh.\nNếu anh/chị đang gọi em: chủ bot (hoặc quản lý) mở web, vào Kết nối > Zalo, bấm vào bot này rồi điền đúng tên em hiện trên Zalo vào ô "Tên bot trên Zalo".\nNếu không phải gọi em thì anh/chị bỏ qua tin này ạ.`,
+  );
 }
 
 /**
@@ -139,7 +189,7 @@ export async function runForStaff(
     db.sheet.findMany({ where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], select: { name: true } }),
     lastCatalogTask(chat.chatId),
     latestLogoMessage(chat.id),
-    isGroup ? db.zaloGroup.findUnique({ where: { chatId: chat.chatId }, select: { name: true } }) : null,
+    isGroup ? db.zaloGroup.findUnique({ where: { chatId: chat.chatId }, select: { name: true, isInternal: true } }) : null,
     getSettings(),
     loadThread(chat.chatId, staff.id),
   ]);
@@ -147,7 +197,9 @@ export async function runForStaff(
   // tên nhóm do quản trị viên đặt (nhóm mới nhận ra có tên tạm "Nhóm mới (...)" thì coi như chưa đặt)
   const groupName = group && !/^Nhóm mới/.test(group.name) ? group.name.replace(/\s+/g, " ").trim().slice(0, 150) || null : null;
 
-  const ctx: ToolCtx = { user, access, botRole: bot.role, botName: bot.name, staff, chat, isGroup, settings: s, thread, groupName, logoMsg, lastCatalog, say };
+  // nhóm nội bộ của xưởng (D151): không có khách đọc nên trợ lý trả lời đầy đủ như ở chat riêng
+  const internal = isGroup && !!group?.isInternal;
+  const ctx: ToolCtx = { user, access, botRole: bot.role, botName: bot.name, staff, chat, isGroup, guarded: isGroup && !internal, settings: s, thread, groupName, logoMsg, lastCatalog, say };
   const client = isGroup ? null : await getChatClient(chat.chatId); // "đang soạn tin" chỉ có ở chat riêng
   try {
     await runAssistantTurn({
@@ -160,6 +212,7 @@ export async function runForStaff(
         staffName: user.name,
         staffRole: roleLabel(user.role),
         groupName: isGroup ? (groupName ?? "(chưa đặt tên)") : null,
+        groupInternal: internal,
         hasRecentImage: !!logoMsg,
         lastCatalogImages: catalogImages.length,
         sheetNames: sheets.map((sh) => sh.name),

@@ -166,8 +166,8 @@ export function SetupChecklist({ steps, enabled, tokenSet }: { steps: SetupStep[
   );
 }
 
-/** Công tắc tổng dạng một hàng, nằm trong khung "Bắt đầu". */
-function MasterSwitchInline({ enabled, tokenSet }: { enabled: boolean; tokenSet: boolean }) {
+/** Công tắc tổng của Zalo dạng một hàng: đứng đầu trang Cài đặt chung (D150). */
+export function MasterSwitchInline({ enabled, tokenSet }: { enabled: boolean; tokenSet: boolean }) {
   const [on, setOn] = useState(enabled);
   const [pending, startTransition] = useTransition();
   function change(value: boolean) {
