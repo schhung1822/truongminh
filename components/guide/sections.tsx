@@ -140,7 +140,7 @@ export function Permissions({ n, audience }: { n: number; audience: Audience }) 
           ],
           [
             <RolePill key="r" role="admin" />,
-            "Toàn bộ menu, thêm: cài đặt chung của Zalo (trong Bot Zalo), Thông tin doanh nghiệp, Thiết lập báo giá, Chất liệu, Trang mẫu, Kiểu thiết kế, Prompt, Người dùng, Cấu hình, Kết nối, Thống kê, Nhật ký hoạt động.",
+            "Toàn bộ menu, thêm: cài đặt chung của Zalo (trong Bot Zalo), Thông tin doanh nghiệp, Thiết lập báo giá, Chất liệu, Trang mẫu, Kiểu thiết kế, Gu cách điệu (dạy hệ thống phong cách từ mẫu Pinterest), Prompt, Người dùng, Cấu hình, Kết nối, Thống kê, Nhật ký hoạt động.",
             <>
               <B>Toàn quyền</B>: tạo và khóa tài khoản, kết nối bot, đặt quyền dùng bot, sửa mọi dữ liệu và cấu hình, xem giá vốn.
             </>,

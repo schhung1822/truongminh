@@ -1756,9 +1756,38 @@ model PinterestPin {
   referenceUses    GeneratedImageStyleRefPin[]
   zaloDeliveries   PinterestPinDelivery[]
   carePosts        ZaloPost[]
+  stylizeStyle     StylizeStyle?
 
   @@index([boardId])
   @@map("pinterest_pins")
+}
+
+/// Gu cách điệu học từ một ảnh mẫu trên Pinterest (docs/DECISIONS.md D162). Ảnh nào đã cho AI xem cũng có một dòng, kể cả
+/// ảnh bị bỏ qua, để lần học sau không hỏi AI lại.
+model StylizeStyle {
+  id          String   @id @default(cuid())
+  /// trống khi pin nguồn đã bị gỡ khỏi thư viện; gu đã học vẫn giữ
+  pinId       String?  @unique
+  imageUrl    String   @db.VarChar(500)
+  boardName   String?  @db.VarChar(200)
+  /// false = ảnh không phải mẫu mác / patch nên không học được (lý do ở `description`)
+  usable      Boolean  @default(true)
+  name        String   @db.VarChar(100)
+  description String   @db.Text
+  /// công thức thiết kế tiếng Anh đưa cho AI vẽ ảnh
+  recipe      String   @db.Text
+  /// vẫn làm được trên hàng chỉ cắt (một lớp một màu)
+  forCut      Boolean  @default(true)
+  /// dựa vào nét rất mảnh: tránh dùng cho bề mặt sần hoặc họa tiết rối
+  fine        Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  pin PinterestPin? @relation(fields: [pinId], references: [id], onDelete: SetNull)
+
+  @@index([usable, isActive])
+  @@map("stylize_styles")
 }
 
 enum PinFeedStatus {

@@ -17,7 +17,7 @@ import {
   validateStylizeRequest,
   type StylizeIdea,
 } from "@/lib/design/stylize";
-import { batchDirections, shortlistDirections, surfaceAdvice, surfaceTraits } from "@/lib/design/stylize-directions";
+import { pickDirections, surfaceAdvice, surfaceTraits } from "@/lib/design/stylize-directions";
 import { loadOptions } from "@/lib/materials/options";
 import { optionLabel } from "@/lib/materials/option-types";
 import { finishKindOf } from "@/lib/prompts/finish";
@@ -58,7 +58,7 @@ const ANALYSIS_ATTEMPTS = 2;
 export const STYLIZE_LOCK_MS = ANALYSIS_ATTEMPTS * ANALYSIS_TIMEOUT_MS + 60_000;
 
 type MaterialRow = StylizeMaterialForPrompt & { id: string; code: string; name: string; groupName: string; referencePath: string | null };
-type Analysis = { ideas: StylizeIdea[]; summary: string; source: "ai" | "default" };
+type Analysis = { ideas: StylizeIdea[]; summary: string; source: "ai" | "default"; curated?: boolean };
 type Batch = { seed: string; sizes: number[]; index: number };
 
 /** Dựng dữ liệu MỘT ảnh cách điệu. Chưa có `analysis` thì ảnh chờ AI phân tích ở bước gửi. Dùng cho tạo mới và tạo lại. */
@@ -97,7 +97,7 @@ export function buildStylizeImage(input: {
         rows: layout.rows,
         ...(input.first ? { first: input.first } : {}),
         ...(input.batch ? { batch: input.batch } : {}),
-        ...(input.analysis ? { ideas: input.analysis.ideas, summary: input.analysis.summary, source: input.analysis.source } : {}),
+        ...(input.analysis ? { ideas: input.analysis.ideas, summary: input.analysis.summary, source: input.analysis.source, ...(input.analysis.curated ? { curated: true } : {}) } : {}),
       },
     },
   };
@@ -108,7 +108,7 @@ export function buildStylizeImage(input: {
       variantIndex: input.batch?.index ?? 0,
       layoutSnapshot: snapshot as unknown as Prisma.InputJsonValue,
       promptUsed: input.analysis
-        ? renderStylizePrompt({ material, badge: input.logo.isBadge, cols: layout.cols, rows: layout.rows, ideas: input.analysis.ideas, note: input.note })
+        ? renderStylizePrompt({ material, badge: input.logo.isBadge, cols: layout.cols, rows: layout.rows, ideas: input.analysis.ideas, note: input.note, curated: input.analysis.curated })
         : STYLIZE_PENDING_PROMPT,
       model: settings.imageModel,
       resolution: settings.designResolution,
@@ -221,7 +221,7 @@ export async function rebuildStylizeImage(old: { sessionId: string; materialId: 
   ]);
   if (!session) return { error: "Không còn dữ liệu để tạo lại ảnh này." };
   if (!material) return { error: "Chất liệu của ảnh này đã bị xóa." };
-  const keep = st.source === "ai" && st.ideas?.length ? { ideas: st.ideas, summary: st.summary ?? "", source: "ai" as const } : null;
+  const keep = st.source === "ai" && st.ideas?.length ? { ideas: st.ideas, summary: st.summary ?? "", source: "ai" as const, curated: st.curated } : null;
   const built = buildStylizeImage({ logo: session.logo, material, count: st.count, imageNumber: snap.imageNumber ?? 1, first: st.first, batch: st.batch, note: session.note ?? "", settings, analysis: keep });
   if ("error" in built) return built;
   const next = { ...(built.data.layoutSnapshot as object), ...(snap.labelPos ? { labelPos: snap.labelPos } : {}), ...(snap.labelStyle ? { labelStyle: snap.labelStyle } : {}) };
@@ -261,13 +261,18 @@ export async function ensureStylizeAnalysis(img: {
   const count = Math.min(PANELS_PER_IMAGE, styleCount(st.count));
   const [logoUrl, materialUrl] = await Promise.all([ensureLogoUrl(img.session.logo), ensureMaterialUrl(material)]);
 
-  // các hướng thiết kế hợp bề mặt chất liệu; xáo theo mã ảnh nên mỗi lượt khách thấy tổ hợp khác (D159). Ảnh thuộc bộ
-  // nhiều ảnh thì chỉ được phần hướng của riêng nó (D160)
+  // xưởng đã học gu từ mẫu thật thì làm theo gu (D162), chưa có thì lấy thư viện hướng dựng sẵn hợp bề mặt chất liệu
+  // (D159). Xáo theo mã ảnh nên mỗi lượt khách thấy tổ hợp khác; ảnh thuộc bộ nhiều ảnh chỉ được phần của riêng nó (D160)
   const traits = surfaceTraits(material);
-  const directions = st.batch ? batchDirections(kind, traits, st.batch.seed, st.batch.sizes, st.batch.index) : shortlistDirections(kind, traits, img.id);
+  const learned = await db.stylizeStyle.findMany({
+    where: { usable: true, isActive: true, ...(kind === "CUT" ? { forCut: true } : {}) },
+    select: { id: true, name: true, description: true, recipe: true, fine: true },
+  });
+  const { directions, curated } = pickDirections({ kind, traits, learned, imageId: img.id, count, batch: st.batch });
   const colour = (name: string | null, family: string | null) => [name, optionLabel(options, "COLOR_FAMILY", family)].filter(Boolean).join(" / ");
   const { system, user } = buildStylizeMessages({
     directions,
+    curated,
     advice: surfaceAdvice(traits),
     workshopName: settings.workshopName,
     kind,
@@ -309,10 +314,11 @@ export async function ensureStylizeAnalysis(img: {
     console.error(`Cách điệu logo (ảnh ${img.id}, model ${zalo.chatModel}, sau ${Math.round((Date.now() - startedAt) / 1000)} giây): AI phân tích lỗi, dùng bộ kiểu dựng sẵn:`, e);
   }
   if (!analysis) analysis = { ideas: defaultStyles(directions, count), summary: "", source: "default" };
+  analysis.curated = curated;
 
   const layout = { cols: st.cols, rows: st.rows };
-  const next: LayoutSnapshot = { ...snap, design: { ...snap.design!, stylize: { ...st, count: analysis.ideas.length, ideas: analysis.ideas, summary: analysis.summary, source: analysis.source } } };
-  const promptUsed = renderStylizePrompt({ material, badge: img.session.logo.isBadge, cols: layout.cols, rows: layout.rows, ideas: analysis.ideas, note: img.session.note ?? "" });
+  const next: LayoutSnapshot = { ...snap, design: { ...snap.design!, stylize: { ...st, count: analysis.ideas.length, ideas: analysis.ideas, summary: analysis.summary, source: analysis.source, ...(curated ? { curated } : {}) } } };
+  const promptUsed = renderStylizePrompt({ material, badge: img.session.logo.isBadge, cols: layout.cols, rows: layout.rows, ideas: analysis.ideas, note: img.session.note ?? "", curated });
   await db.generatedImage.updateMany({ where: { id: img.id, status: "PENDING" }, data: { promptUsed, layoutSnapshot: next as unknown as Prisma.InputJsonValue } });
   return { promptUsed, layoutSnapshot: next };
 }

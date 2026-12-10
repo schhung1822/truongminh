@@ -386,7 +386,11 @@ export function shortlistDirections(kind: StylizeKind, traits: SurfaceTraits, se
  * số mẫu của nó (`sizes`), thư viện còn dư thì chia thêm để AI có cái mà chọn theo logo và ngành hàng.
  */
 export function batchDirections(kind: StylizeKind, traits: SurfaceTraits, seed: string, sizes: number[], index: number): Direction[] {
-  const ordered = shortlistDirections(kind, traits, seed, DIRECTIONS.length);
+  return dealDirections(shortlistDirections(kind, traits, seed, DIRECTIONS.length), sizes, index);
+}
+
+/** Phát vòng tròn các hướng cho từng ảnh của một bộ và trả về phần của ảnh `index`. */
+function dealDirections(ordered: Direction[], sizes: number[], index: number): Direction[] {
   const parts: Direction[][] = sizes.map(() => []);
   let next = 0;
   const deal = (cap: (i: number) => number) => {
@@ -403,4 +407,59 @@ export function batchDirections(kind: StylizeKind, traits: SurfaceTraits, seed: 
   deal((i) => sizes[i]);
   deal(() => SHORTLIST_SIZE);
   return parts[index] ?? [];
+}
+
+/* ---------- Gu học từ ảnh mẫu thật (D162) ---------- */
+
+/** Một gu đã học, theo các cột của bảng stylize_styles. */
+export type LearnedRow = { id: string; name: string; description: string; recipe: string; fine: boolean };
+
+/** Gu ít hơn số mẫu cần thì biến tấu thêm từ chính các gu đó, theo lần lượt các cách này. */
+const VARIATIONS = [
+  { vi: "đổi dáng ngoài của miếng (ngang thành đứng, vuông thành bo tròn)", en: "Variation: give the piece a clearly different outer shape or orientation while keeping the same style language." },
+  { vi: "đổi cách xếp viền và chi tiết phụ quanh logo", en: "Variation: keep the style language but arrange the border and the secondary details differently around the logo." },
+  { vi: "làm bản tối giản hơn, bớt chi tiết, thêm khoảng trống", en: "Variation: a quieter take on the same style, with fewer details and more empty space." },
+];
+
+/**
+ * Các hướng đưa cho một ảnh. Xưởng chưa có gu nào hợp thì dùng thư viện dựng sẵn như trước. Đã có gu thì CHỈ dùng gu của
+ * xưởng (`curated`), kể cả khi chỉ có một: trộn hiệu ứng dựng sẵn vào là lại ra mẫu không đúng gu.
+ * `learned` đã được lọc theo công nghệ ở nơi gọi (hàng cắt chỉ nhận gu làm được bằng cắt).
+ */
+export function pickDirections(input: {
+  kind: StylizeKind;
+  traits: SurfaceTraits;
+  learned: LearnedRow[];
+  /** mã ảnh, để mỗi lượt xáo một khác */
+  imageId: string;
+  batch?: { seed: string; sizes: number[]; index: number };
+  /** số ô của ảnh này */
+  count: number;
+}): { directions: Direction[]; curated: boolean } {
+  const { kind, traits, learned, imageId, batch } = input;
+  if (learned.length === 0) {
+    return { directions: batch ? batchDirections(kind, traits, batch.seed, batch.sizes, batch.index) : shortlistDirections(kind, traits, imageId), curated: false };
+  }
+  const seed = batch?.seed ?? imageId;
+  const sizes = batch?.sizes ?? [input.count];
+  // bề mặt sần hoặc rối thì tránh gu nét mảnh, trừ khi xưởng chỉ có toàn gu nét mảnh
+  const sturdy = learned.filter((g) => !(g.fine && (traits.busy || traits.rough)));
+  const base: Direction[] = [...(sturdy.length ? sturdy : learned)]
+    .sort((a, b) => hash(`${seed}:${a.id}`) - hash(`${seed}:${b.id}`))
+    .map((g) => ({ id: `gu-${g.id}`, kind, name: g.name, desc: g.description, how: `${g.description} Công thức: ${g.recipe}`, prompt: g.recipe, fine: g.fine }));
+  const total = sizes.reduce((sum, n) => sum + n, 0);
+  const ordered = [...base];
+  for (let i = 0; ordered.length < total; i++) {
+    const source = base[i % base.length];
+    const round = Math.floor(i / base.length);
+    const variation = VARIATIONS[round % VARIATIONS.length];
+    ordered.push({
+      ...source,
+      id: `${source.id}-v${round + 2}`,
+      name: `${source.name} (biến tấu ${round + 1})`,
+      how: `Biến tấu của "${source.name}": ${variation.vi}. ${source.how}`,
+      prompt: `${source.prompt} ${variation.en}`,
+    });
+  }
+  return { directions: dealDirections(ordered, sizes, batch?.index ?? 0), curated: true };
 }

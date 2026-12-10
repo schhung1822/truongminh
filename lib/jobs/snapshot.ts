@@ -69,6 +69,8 @@ export type LayoutSnapshot = {
       ideas?: { name: string; desc: string; prompt: string }[];
       summary?: string;
       source?: "ai" | "default";
+      /** các kiểu theo gu xưởng học từ mẫu thật (D162) */
+      curated?: boolean;
       /** số in trên ô đầu tiên; các mẫu đánh số liên tục qua mọi ảnh của phiên (D160). Ảnh cũ không có = đánh số từ 1 */
       first?: number;
       /** ảnh là một phần của bộ trên 4 mẫu cùng chất liệu: các ảnh chia nhau thư viện hướng thiết kế để không mẫu nào trùng (D160) */

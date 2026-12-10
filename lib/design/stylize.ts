@@ -184,8 +184,10 @@ export type StylizePromptInput = {
   badge: boolean;
   material: StylizeMaterial;
   count: number;
-  /** các hướng thiết kế hợp chất liệu này để AI chọn (shortlistDirections) */
+  /** các hướng thiết kế hợp chất liệu này để AI chọn (pickDirections) */
   directions: Direction[];
+  /** `directions` là gu xưởng học từ mẫu thật (D162): dặn AI làm tiết chế, đúng gu, thay vì làm cho thật lạ mắt */
+  curated?: boolean;
   /** lời khuyên theo bề mặt chất liệu (surfaceAdvice) */
   advice: string;
   brandName?: string | null;
@@ -200,15 +202,15 @@ const CUT_LIMITS =
 
 const oneLine = (s: string | null | undefined, max: number) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
-/** Lời nhờ AI chat thiết kế. Nơi gọi gửi kèm hai ảnh theo đúng thứ tự: logo, rồi ảnh chất liệu hai nửa. */
-export function buildStylizeMessages(i: StylizePromptInput): { system: string; user: string } {
-  const system = [
-    `${STYLIZE_MARKER} Bạn là giám đốc sáng tạo của ${i.workshopName}, xưởng khắc và cắt laser logo trên tấm chất liệu mỏng, nổi tiếng vì những mẫu khiến khách trầm trồ mà máy vẫn làm được. Bạn được xem hai ảnh: ảnh 1 là logo của khách, ảnh 2 là mẫu chất liệu (nửa TRÁI = mặt trước, nửa PHẢI = mặt sau).`,
-    `Nhiệm vụ: thiết kế đúng ${i.count} KIỂU CÁCH ĐIỆU thật ấn tượng của chính logo này trên chính chất liệu này.`,
+/** Phần "làm gì, thế nào là đạt" khi AI tự sáng tạo theo thư viện hướng dựng sẵn (D159, D160). */
+function creativeBrief(workshopName: string, count: number): string[] {
+  return [
+    `${STYLIZE_MARKER} Bạn là giám đốc sáng tạo của ${workshopName}, xưởng khắc và cắt laser logo trên tấm chất liệu mỏng, nổi tiếng vì những mẫu khiến khách trầm trồ mà máy vẫn làm được. Bạn được xem hai ảnh: ảnh 1 là logo của khách, ảnh 2 là mẫu chất liệu (nửa TRÁI = mặt trước, nửa PHẢI = mặt sau).`,
+    `Nhiệm vụ: thiết kế đúng ${count} KIỂU CÁCH ĐIỆU thật ấn tượng của chính logo này trên chính chất liệu này.`,
     "",
     "CÁCH NGHĨ:",
     "1. Đọc ADN của logo: góc vuông hay đường cong, góc nghiêng, nét dày hay mảnh, khoảng rỗng, hướng chuyển động.",
-    `2. Chọn ${i.count} HƯỚNG KHÁC NHAU trong danh sách bên dưới, hợp ADN logo, ngành hàng và chất liệu nhất.`,
+    `2. Chọn ${count} HƯỚNG KHÁC NHAU trong danh sách bên dưới, hợp ADN logo, ngành hàng và chất liệu nhất.`,
     "3. Với mỗi hướng, thiết kế cụ thể cho logo này: nét trang trí phải MỌC RA từ chính hình khối logo (nét của logo kéo dài thành vệt, góc của logo quyết định góc cắt tấm, khoảng rỗng thành điểm nhấn), không phải dán hoa văn bất kỳ vào.",
     "",
     "NGÀNH HÀNG: MẶC ĐỊNH là THỜI TRANG MAY MẶC, tấm logo sẽ thành mác hay patch gắn lên quần áo, mũ, túi. Chỉ đổi sang ngành khác khi ghi chú của nhân viên nói rõ ngành đó; đừng tự suy ra ngành khác từ tên thương hiệu hay hình logo.",
@@ -216,9 +218,37 @@ export function buildStylizeMessages(i: StylizePromptInput): { system: string; u
     "",
     "THẾ NÀO LÀ ĐẠT:",
     "- Mỗi mẫu có MỘT ý tưởng chủ đạo mạnh, nhìn ảnh nhỏ trên điện thoại đã thấy ngay.",
-    `- ${i.count} mẫu khác hẳn nhau về dáng tấm, bố cục và nhịp nét.`,
+    `- ${count} mẫu khác hẳn nhau về dáng tấm, bố cục và nhịp nét.`,
     "- Có chiều sâu, chuyển động hoặc nhịp điệu, chỗ dày chỗ thoáng; logo vẫn là thứ được nhìn thấy đầu tiên.",
     "- KHÔNG đạt: chỉ thêm viền đơn hay viền kép quanh logo; chỉ đặt logo lên hình chữ nhật, hình tròn hay lục giác trơn; hai mẫu na ná nhau.",
+  ];
+}
+
+/** Phần đó khi xưởng đã có gu học từ mẫu thật (D162): làm đúng gu, tiết chế, may lên đồ được ngay. */
+function curatedBrief(workshopName: string, count: number): string[] {
+  return [
+    `${STYLIZE_MARKER} Bạn là giám đốc thiết kế phụ liệu thời trang của ${workshopName}, xưởng khắc và cắt laser logo thành mác, patch có gu mà máy vẫn làm được. Bạn được xem hai ảnh: ảnh 1 là logo của khách, ảnh 2 là mẫu chất liệu (nửa TRÁI = mặt trước, nửa PHẢI = mặt sau).`,
+    `Nhiệm vụ: thiết kế đúng ${count} KIỂU CÁCH ĐIỆU của chính logo này trên chính chất liệu này, theo các gu thiết kế xưởng đã chọn từ mẫu thật.`,
+    "",
+    "CÁCH NGHĨ:",
+    "1. Đọc dáng logo: ngang hay đứng, nét dày hay mảnh, góc vuông hay đường cong.",
+    `2. Chọn ${count} GU KHÁC NHAU trong danh sách bên dưới, hợp logo và chất liệu nhất.`,
+    "3. Với mỗi gu, làm ĐÚNG công thức của gu đó cho logo này: giữ dáng miếng, kiểu viền, chỗ đặt và số lượng chi tiết phụ; chỉ chỉnh tỉ lệ cho vừa logo. Đừng tự thêm hiệu ứng nào ngoài công thức.",
+    "",
+    "NGÀNH HÀNG: MẶC ĐỊNH là THỜI TRANG MAY MẶC, tấm logo sẽ thành mác hay patch gắn lên quần áo, mũ, túi. Ghi chú của nhân viên nói ngành khác thì chỉ đổi chi tiết phụ cho hợp ngành đó, vẫn giữ gu.",
+    "",
+    "THẾ NÀO LÀ ĐẠT:",
+    "- Nhìn như mác thật của một thương hiệu thời trang đang bán, đem sản xuất và may lên áo, mũ, túi được ngay.",
+    "- Tiết chế: ít chi tiết, khoảng thở rộng, canh đều tay; logo là nhân vật chính.",
+    `- ${count} mẫu phân biệt được ngay qua dáng miếng hoặc cách bố cục.`,
+    "- KHÔNG đạt: vệt tốc độ, bóng đổ, tia tỏa, nhiều đường bao đồng tâm, hoa văn phủ kín, bất cứ thứ gì trông như hiệu ứng đồ họa hơn là một cái mác.",
+  ];
+}
+
+/** Lời nhờ AI chat thiết kế. Nơi gọi gửi kèm hai ảnh theo đúng thứ tự: logo, rồi ảnh chất liệu hai nửa. */
+export function buildStylizeMessages(i: StylizePromptInput): { system: string; user: string } {
+  const system = [
+    ...(i.curated ? curatedBrief : creativeBrief)(i.workshopName, i.count),
     "",
     "GIỮ NGUYÊN HÌNH GỐC CỦA LOGO: biểu tượng, nét chữ, tỉ lệ và khoảng cách không đổi, nhìn là nhận ra. Được thêm ở xung quanh và phía sau: đường nét, hoa văn, hình khối phái sinh từ logo, hoặc hình đơn giản gợi ngành hàng làm trang trí phụ; và được tự do thiết kế dáng tấm. KHÔNG thêm chữ, số, khẩu hiệu, logo của thương hiệu khác hay màu mới.",
     "",
@@ -226,7 +256,7 @@ export function buildStylizeMessages(i: StylizePromptInput): { system: string; u
     "",
     `HỢP CHẤT LIỆU: ${i.advice}`,
     "",
-    "HƯỚNG THIẾT KẾ (mã: tên. cách làm):",
+    i.curated ? "GU THIẾT KẾ XƯỞNG ĐÃ CHỌN (mã: tên. công thức):" : "HƯỚNG THIẾT KẾ (mã: tên. cách làm):",
     ...i.directions.map((d) => `- ${d.id}: ${d.name}. ${d.how}`),
     "",
     "TRẢ LỜI: chỉ MỘT khối JSON, không thêm chữ nào khác, đúng dạng:",
@@ -277,9 +307,17 @@ function unescapeCaptured(double: string | undefined, single: string | undefined
 }
 
 /** Giá trị chuỗi của một khóa trong một đoạn văn bản kiểu JSON lỏng (tên khóa có thể không nháy, chuỗi có thể nháy đơn). */
-function field(block: string, key: string): string | undefined {
+export function looseField(block: string, key: string): string | undefined {
   const m = new RegExp(String.raw`["']?\b${key}["']?\s*:\s*(?:${STR})`).exec(block);
   return m ? unescapeCaptured(m[1], m[2]) : undefined;
+}
+
+/** Bỏ các lớp vỏ model của kie.ai hay bọc quanh câu trả lời: thẻ, JSON.stringify(...), rào ``` (D121). */
+export function unwrapReply(raw: string): string {
+  let t = raw.replace(/<\/?(?:escape|text|response|answer|output|json)\b[^>]*>/gi, "").trim();
+  const wrapped = /JSON\.stringify\(([\s\S]*)\)/.exec(t);
+  if (wrapped) t = wrapped[1].replace(/,\s*null\s*,\s*\d+\s*$/, "").trim();
+  return t.replace(/^```(?:json|text)?\s*/i, "").replace(/```$/, "").trim();
 }
 
 /** Gọt một kiểu AI đưa ra; thiếu tên hoặc thiếu cả mô tả lẫn lời dặn thì bỏ. Chữ đưa vào lời dặn vẽ ảnh bị gò về một dòng. */
@@ -307,10 +345,7 @@ function cleanIdea(raw: { huong?: unknown; name?: unknown; desc?: unknown; promp
  * lấy tối đa `count` kiểu. Không vớt được kiểu nào thì trả null (nơi gọi hỏi lại hoặc dùng bộ dựng sẵn).
  */
 export function readStylize(raw: string, count: number): StylizeAnalysis | null {
-  let t = raw.replace(/<\/?(?:escape|text|response|answer|output|json)\b[^>]*>/gi, "").trim();
-  const wrapped = /JSON\.stringify\(([\s\S]*)\)/.exec(t);
-  if (wrapped) t = wrapped[1].replace(/,\s*null\s*,\s*\d+\s*$/, "").trim();
-  t = t.replace(/^```(?:json|text)?\s*/i, "").replace(/```$/, "").trim();
+  const t = unwrapReply(raw);
 
   let summary = "";
   let list: { huong?: unknown; name?: unknown; desc?: unknown; prompt?: unknown }[] = [];
@@ -327,11 +362,11 @@ export function readStylize(raw: string, count: number): StylizeAnalysis | null 
   if (list.length === 0) {
     // JSON hỏng: mỗi kiểu là một khối { ... } không lồng nhau có khóa name
     for (const m of t.matchAll(/\{[^{}]*\}/g)) {
-      const name = field(m[0], "name");
+      const name = looseField(m[0], "name");
       if (name === undefined) continue;
-      list.push({ huong: field(m[0], "huong"), name, desc: field(m[0], "desc"), prompt: field(m[0], "prompt") });
+      list.push({ huong: looseField(m[0], "huong"), name, desc: looseField(m[0], "desc"), prompt: looseField(m[0], "prompt") });
     }
-    summary = field(t, "summary") ?? "";
+    summary = looseField(t, "summary") ?? "";
   }
 
   const seen = new Set<string>();

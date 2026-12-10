@@ -8,6 +8,7 @@ import { LEARN_MARKER } from "@/lib/zalo/care-learn";
 import { PLAN_MARKER, POST_MARKER } from "@/lib/zalo/care-plan";
 import { IDEAS_MARKER } from "@/lib/design/ideas";
 import { STYLIZE_MARKER } from "@/lib/design/stylize";
+import { LEARN_STYLE_MARKER } from "@/lib/design/stylize-learn";
 
 /**
  * Chat AI qua kie.ai (kiểu OpenAI: POST {KIE_API_BASE}/{model}/v1/chat/completions, "Authorization: Bearer <key>").
@@ -173,6 +174,14 @@ export class MockChat implements ChatProvider {
       const code = /- Mã: ([^\n]+)/.exec(usr)?.[1]?.trim() ?? "";
       const all = ["ví cầm tay", "ốp điện thoại", "móc khóa", "túi tote", "mũ lưỡi trai"].map((x) => `(Mock ${code}) ${x}`);
       return { text: `<text preserveWhitespace>{JSON.stringify({products:${JSON.stringify(all.slice(0, want))}},null,2)}</text>`, promptTokens: 30, completionTokens: 30 };
+    }
+    // Học gu cách điệu từ một ảnh mẫu (D162): trả một gu giả, viết kiểu đối tượng JavaScript bọc thẻ như model thật
+    if (sys.includes(LEARN_STYLE_MARKER)) {
+      return {
+        text: `<text preserveWhitespace>{JSON.stringify({usable: true, name: "(Mock) Mác da viền chỉ", desc: "(Mock) Mác chữ nhật bo góc có đường may chạy quanh, hợp quần jean.", recipe: "A horizontal rectangle with softly rounded corners. One dashed line like stitching runs just inside the edge. The logo sits centred with generous empty space around it.", cut: true, fine: false},null,2)}</text>`,
+        promptTokens: 30,
+        completionTokens: 60,
+      };
     }
     // Cách điệu logo trên chất liệu (D154): vài kiểu giả theo hàng khắc / hàng cắt, viết kiểu đối tượng JavaScript (tên khóa
     // không nháy) bọc thẻ như model thật hay làm, để thử luôn bước vớt của bộ đọc
