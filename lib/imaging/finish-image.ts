@@ -3,7 +3,9 @@ import { WEBP_QUALITY } from "./webp";
 import { badgeRect, computeCells, computeLegend } from "@/lib/grid/layout";
 import { HEADER_RATIO } from "./geometry";
 import { DEFAULT_LABEL_POS, labelCardOrigin, type LabelPos, type LabelStyle } from "./label-pos";
-import { renderText, renderTextFit, renderTextWrap, type TextImage } from "./text";
+import path from "node:path";
+import { ownerParts } from "./owner-text";
+import { fitString, renderSpans, renderText, renderTextFit, renderTextWrap, type TextImage } from "./text";
 
 export type FinishCell = {
   code: string;
@@ -17,33 +19,73 @@ export type FinishCell = {
 export type FinishInput = {
   /** ảnh gốc AI trả về */
   original: Buffer;
+  /** tên thương hiệu ở đầu ảnh */
   brandName: string;
-  /** nhãn đứng sau tên thương hiệu ở đầu ảnh, ví dụ "Ảnh 1" */
-  imageLabel?: string;
+  /** tên khách hàng, đứng trước tên thương hiệu (bỏ trống nếu không cần); số điện thoại lẫn trong tên bị bỏ đi */
+  customerName?: string;
   cols: number;
   rows: number;
   cells: FinishCell[];
-  /** kiểu nhãn: thẻ đầy đủ, thẻ gọn, đánh số + chú giải dưới ảnh, hoặc không nhãn */
+  /** kiểu nhãn: chỉ đánh số, thẻ đầy đủ, thẻ gọn, đánh số + chú giải dưới ảnh, hoặc không nhãn */
   labelMode: LabelStyle;
+  /** số in trên ô đầu tiên khi đánh số (mặc định 1); các mẫu của một phiên đánh số liên tục qua các ảnh (D155) */
+  firstNumber?: number;
   /** vị trí thẻ nhãn trong mỗi ô khi labelMode là "overlay" hoặc "compact" (mặc định góc dưới phải) */
   labelPos?: LabelPos;
-  /** dòng chữ nhỏ ở chân ảnh, ví dụ "Xưởng in Trường Minh" */
+  /** tên xưởng: chỉ in ở chân ảnh khi không đọc được file logo của xưởng */
   workshopName: string;
-  /** dòng chú thích thêm dưới chân ảnh (để trống nếu không cần) */
+  /** dòng chú thích thêm ở chân ảnh, dưới dòng cảnh báo (để trống nếu không cần) */
   footerNote: string;
-  /** dòng ghi chú ngay dưới tên xưởng, ví dụ "Hình minh họa" (để trống nếu không cần) */
+  /** dòng cảnh báo ở chân ảnh, ví dụ "Hình do AI tạo, chỉ mang tính chất minh họa" (để trống nếu không cần) */
   footerDisclaimer?: string;
+  /** file logo của xưởng in ở chân ảnh (chữ sáng, nền trong suốt); bỏ trống = logo Trường Minh trong public/images */
+  logoPath?: string;
   /** định dạng file trả về: jpeg (mặc định, giữ tương thích) hoặc webp (ảnh lưu trên kho, chất lượng 82) */
   format?: "jpeg" | "webp";
+  /**
+   * Ảnh cách điệu (D154): ảnh AI là một lưới ô, mỗi ô một kiểu khắc / cắt của cùng một chất liệu. Có trường này thì hệ thống
+   * đánh số từng ô và in dưới ảnh dòng chất liệu cùng tên từng kiểu, thay cho thẻ nhãn chất liệu đặt trên ảnh (thẻ đó sẽ che
+   * mất một ô). Kiểu nhãn "none" thì vẫn không vẽ gì.
+   */
+  panels?: { cols: number; rows: number; names: string[] };
 };
 
 type Overlay = OverlayOptions;
 
-/** Kích thước đầu/chân trang theo chiều rộng ảnh (px). Dùng chung với test. */
-export function layoutMetrics(W: number, opts: { hasWorkshop: boolean; hasNote: boolean; hasDisclaimer?: boolean }) {
-  // mỗi dòng chữ ở chân trang thêm một phần chiều cao
-  const footerH = Math.round(W * (0.015 + (opts.hasWorkshop ? 0.025 : 0) + (opts.hasDisclaimer ? 0.025 : 0) + (opts.hasNote ? 0.025 : 0)));
-  return { pad: Math.round(W * 0.04), headerH: Math.round(W * HEADER_RATIO), footerH };
+/** Đường kính huy hiệu số trên mỗi ô so với chiều rộng ảnh: nhỏ vừa đủ đọc, ít che mẫu. */
+const BADGE_RATIO = 0.032;
+
+/** Màu của hai dải đầu trang và chân trang (D156): nền đen, chữ trắng. */
+const BAND = "#0a0a0a";
+
+/**
+ * Kích thước đầu/chân trang theo chiều rộng ảnh (px). Dùng chung với test. Cả hai là dải đen mảnh; chân trang luôn có (mang
+ * logo của xưởng), cao thêm một chút khi có cả dòng cảnh báo lẫn dòng chú thích.
+ */
+export function layoutMetrics(W: number, opts: { hasNote: boolean; hasDisclaimer?: boolean }) {
+  const footerH = Math.round(W * (opts.hasNote && opts.hasDisclaimer ? 0.062 : 0.048));
+  return { pad: Math.round(W * 0.03), headerH: Math.round(W * HEADER_RATIO), footerH, logoH: Math.round(W * 0.026) };
+}
+
+const DEFAULT_LOGO = path.join(process.cwd(), "public", "images", "logo_truongminh.png");
+/** Logo đã cắt sát viền, đọc một lần cho mỗi file (null = không đọc được, chân ảnh in tên xưởng thay thế). */
+const logoCache = new Map<string, Promise<Buffer | null>>();
+
+/** Logo của xưởng thu về đúng chiều cao `height` px, giữ tỉ lệ. Không đọc được file thì null. */
+async function footerLogo(file: string, height: number): Promise<TextImage | null> {
+  let source = logoCache.get(file);
+  if (!source) {
+    source = sharp(file)
+      .trim()
+      .png()
+      .toBuffer()
+      .catch(() => null);
+    logoCache.set(file, source);
+  }
+  const trimmed = await source;
+  if (!trimmed) return null;
+  const { data, info } = await sharp(trimmed).resize({ height: Math.max(8, height) }).png().toBuffer({ resolveWithObject: true });
+  return { input: data, width: info.width, height: info.height };
 }
 
 const svg = (w: number, h: number, body: string) =>
@@ -174,8 +216,8 @@ async function buildCompactLabelCard(
 }
 
 /**
- * Hoàn thiện ảnh kết quả: đầu trang "Thương hiệu • Ảnh N", nhãn chất liệu (overlay hoặc legend),
- * chân trang một dòng chữ nhỏ. Xuất JPEG. Mọi kích thước tính theo chiều rộng ảnh.
+ * Hoàn thiện ảnh kết quả (khung D156): đầu trang là dải đen ghi "Tên khách • Thương hiệu", nhãn chất liệu (số, thẻ hoặc
+ * chú giải), chân trang là dải đen có logo của xưởng và dòng cảnh báo hình do AI tạo. Mọi kích thước tính theo chiều rộng ảnh.
  * Phần chữ này do HỆ THỐNG vẽ lên, không phải do AI vẽ.
  */
 export async function finishImage(input: FinishInput): Promise<Buffer> {
@@ -185,52 +227,37 @@ export async function finishImage(input: FinishInput): Promise<Buffer> {
   const H = meta.height ?? 1024;
   const image = await base.flatten({ background: "#ffffff" }).png().toBuffer();
 
-  const hasWorkshop = !!input.workshopName.trim();
   const hasNote = !!input.footerNote.trim();
   const hasDisclaimer = !!input.footerDisclaimer?.trim();
-  const { pad, headerH, footerH } = layoutMetrics(W, { hasWorkshop, hasNote, hasDisclaimer });
+  const { pad, headerH, footerH, logoH } = layoutMetrics(W, { hasNote, hasDisclaimer });
 
   const overlays: Overlay[] = [];
   const cells = computeCells({ width: W, height: H, cols: input.cols, rows: input.rows, count: input.cells.length });
 
-  // ---- Đầu trang: "Thương hiệu • Ảnh N" trên một dòng
-  const labelText = input.imageLabel?.trim();
-  const label = labelText ? await renderText({ text: labelText, size: W * 0.026, weight: "regular", color: "#7a7a7a" }) : null;
-  const dotGap = Math.round(W * 0.012);
-  const dot = label ? await renderText({ text: "•", size: W * 0.026, weight: "regular", color: "#b5b5b5" }) : null;
-  const reserved = label && dot ? label.width + dot.width + dotGap * 2 : 0;
-  const brand = await renderTextFit({
-    text: input.brandName,
-    size: W * 0.036,
-    weight: "bold",
-    color: "#141414",
-    maxWidth: W - pad * 2 - reserved,
+  // ---- Đầu trang: dải đen, "Tên khách • Thương hiệu" chữ trắng nhỏ trên một dòng (số điện thoại lẫn trong tên bị bỏ)
+  const owner = ownerParts({ customer: input.customerName, brand: input.brandName });
+  const headSize = W * 0.02;
+  const room = W - pad * 2;
+  const sep = "  •  ";
+  // tên khách tối đa gần nửa dòng, phần còn lại cho tên thương hiệu; dài hơn thì cắt và thêm "…"
+  const customerText = owner.customer ? await fitString({ text: owner.customer, size: headSize, weight: "semibold", maxWidth: Math.round(room * 0.45) }) : "";
+  const used = customerText ? (await renderText({ text: `${customerText}${sep}`, size: headSize, weight: "semibold" })).width + Math.round(headSize) : 0;
+  const brandText = await fitString({ text: owner.brand, size: headSize, weight: "semibold", maxWidth: room - used });
+  const head = await renderSpans({
+    parts: [...(customerText ? [{ text: customerText, color: "#c8c8c8" }, { text: sep, color: "#7a7a7a" }] : []), { text: brandText, color: "#ffffff" }],
+    size: headSize,
+    weight: "semibold",
   });
-  const lineH = Math.max(brand.height, label?.height ?? 0);
-  const headerTop = Math.round((headerH - lineH) / 2);
-  let hx = pad;
-  overlays.push({ input: brand.input, left: hx, top: headerTop + Math.round((lineH - brand.height) / 2) });
-  hx += brand.width;
-  if (label && dot) {
-    hx += dotGap;
-    overlays.push({ input: dot.input, left: hx, top: headerTop + Math.round((lineH - dot.height) / 2) });
-    hx += dot.width + dotGap;
-    overlays.push({ input: label.input, left: hx, top: headerTop + Math.round((lineH - label.height) / 2) });
-  }
+  overlays.push({ input: head.input, left: pad, top: Math.round((headerH - head.height) / 2) });
 
   // ---- Nhãn trên ảnh
   const imageTop = headerH;
   const labelPos = input.labelPos ?? DEFAULT_LABEL_POS;
-  if (input.labelMode === "overlay" || input.labelMode === "compact") {
-    const build = input.labelMode === "compact" ? buildCompactLabelCard : buildLabelCard;
-    for (const cell of cells) {
-      overlays.push(...(await build(cell, input.cells[cell.index], W, imageTop, labelPos)));
-    }
-  }
-
-  if (input.labelMode === "legend") {
-    const badge = Math.max(18, Math.round(W * 0.04));
-    for (const cell of cells) {
+  const panels = input.panels && input.panels.names.length > 0 && input.labelMode !== "none" ? input.panels : null;
+  if (panels) {
+    // số của từng ô, cùng kiểu huy hiệu tròn với nhãn "chú giải" của catalog
+    const badge = Math.max(16, Math.round(W * BADGE_RATIO));
+    for (const cell of computeCells({ width: W, height: H, cols: panels.cols, rows: panels.rows, count: panels.names.length })) {
       const b = badgeRect(cell, badge, Math.round(badge * 0.3));
       overlays.push({
         input: svg(b.w, b.h, `<circle cx="${b.w / 2}" cy="${b.h / 2}" r="${b.w / 2}" fill="#000" fill-opacity="0.75"/>`),
@@ -238,6 +265,28 @@ export async function finishImage(input: FinishInput): Promise<Buffer> {
         top: imageTop + b.y,
       });
       const num = await renderText({ text: String(cell.index + 1), size: b.w * 0.5, weight: "bold", color: "#ffffff" });
+      overlays.push({ input: num.input, left: b.x + Math.round((b.w - num.width) / 2), top: imageTop + b.y + Math.round((b.h - num.height) / 2) });
+    }
+  } else if (input.labelMode === "overlay" || input.labelMode === "compact") {
+    const build = input.labelMode === "compact" ? buildCompactLabelCard : buildLabelCard;
+    for (const cell of cells) {
+      overlays.push(...(await build(cell, input.cells[cell.index], W, imageTop, labelPos)));
+    }
+  }
+
+  const firstNumber = input.firstNumber && input.firstNumber > 0 ? Math.round(input.firstNumber) : 1;
+  if (!panels && (input.labelMode === "legend" || input.labelMode === "number")) {
+    const badge = Math.max(16, Math.round(W * BADGE_RATIO));
+    for (const cell of cells) {
+      const b = badgeRect(cell, badge, Math.round(badge * 0.3));
+      overlays.push({
+        input: svg(b.w, b.h, `<circle cx="${b.w / 2}" cy="${b.h / 2}" r="${b.w / 2}" fill="#000" fill-opacity="0.75"/>`),
+        left: b.x,
+        top: imageTop + b.y,
+      });
+      // số từ ba chữ số trở lên thì chữ nhỏ lại cho vừa huy hiệu
+      const label = String(firstNumber + cell.index);
+      const num = await renderText({ text: label, size: b.w * (label.length >= 3 ? 0.4 : 0.5), weight: "bold", color: "#ffffff" });
       overlays.push({
         input: num.input,
         left: b.x + Math.round((b.w - num.width) / 2),
@@ -248,7 +297,31 @@ export async function finishImage(input: FinishInput): Promise<Buffer> {
 
   // ---- Bảng chú giải dưới ảnh (legend)
   let legendH = 0;
-  if (input.labelMode === "legend" && input.cells.length > 0) {
+  if (panels) {
+    // dòng chất liệu, rồi tên từng kiểu theo số; hai cột khi lưới có từ hai cột để số nằm gần đúng vị trí ô phía trên
+    const rowHeight = Math.round(W * 0.052);
+    const material = input.cells[0];
+    const head = material
+      ? await renderTextFit({
+          text: `Chất liệu: ${material.code} - ${material.name}${[material.groupName, material.printTech].filter(Boolean).length ? ` (${[material.groupName, material.printTech].filter(Boolean).join(" · ")})` : ""}`,
+          size: W * 0.019,
+          weight: "semibold",
+          color: "#1a1a1a",
+          maxWidth: W - pad * 2,
+        })
+      : null;
+    const headH = head ? rowHeight : 0;
+    const legend = computeLegend({ width: W, count: panels.names.length, columns: panels.cols >= 2 ? 2 : 1, rowHeight, padding: pad });
+    legendH = legend.height + headH;
+    const legendTop = imageTop + H;
+    if (head) overlays.push({ input: head.input, left: pad, top: legendTop + pad + Math.round((rowHeight - head.height) / 2) });
+    for (const e of legend.entries) {
+      const num = await renderText({ text: `${e.index + 1}.`, size: W * 0.02, weight: "bold", color: "#1a1a1a" });
+      const txt = await renderTextWrap({ text: panels.names[e.index], size: W * 0.0172, weight: "regular", color: "#333333", maxWidth: e.w - Math.round(W * 0.06), maxLines: 2 });
+      overlays.push({ input: num.input, left: e.x, top: legendTop + headH + e.y + Math.round((e.h - num.height) / 2) });
+      overlays.push({ input: txt.input, left: e.x + Math.round(W * 0.05), top: legendTop + headH + e.y + Math.round((e.h - txt.height) / 2) });
+    }
+  } else if (input.labelMode === "legend" && input.cells.length > 0) {
     const rowHeight = Math.round(W * 0.052); // đủ chỗ cho tên dài xuống tối đa 2 dòng
     // số cột chú giải: khớp đúng số cột của lưới ảnh khi còn đọc được (tối đa 2, nhiều hơn thì tên chất liệu bị chật),
     // để số thứ tự dưới chú giải nằm đúng vị trí tương ứng với ô phía trên (D107)
@@ -265,7 +338,7 @@ export async function finishImage(input: FinishInput): Promise<Buffer> {
     const size = W * 0.0172;
     for (const e of legend.entries) {
       const f = input.cells[e.index];
-      const num = await renderText({ text: `${e.index + 1}.`, size: W * 0.02, weight: "bold", color: "#1a1a1a" });
+      const num = await renderText({ text: `${firstNumber + e.index}.`, size: W * 0.02, weight: "bold", color: "#1a1a1a" });
       // mã và tên dài thì xuống dòng (tối đa 2 dòng) thay vì cắt mất tên
       const txt = await renderTextWrap({
         text: `${f.code} - ${f.name}${f.groupName ? ` (${f.groupName})` : ""}`,
@@ -280,31 +353,26 @@ export async function finishImage(input: FinishInput): Promise<Buffer> {
     }
   }
 
-  // ---- Chân trang: một dòng nhỏ, kín đáo
+  // ---- Chân trang: dải đen, logo của xưởng bên trái, dòng cảnh báo (và chú thích thêm) chữ nhỏ bên phải
   const totalH = headerH + H + legendH + footerH;
   const footerTop = headerH + H + legendH;
-  const workshop = hasWorkshop
-    ? await renderTextFit({ text: input.workshopName, size: W * 0.0155, weight: "regular", color: "#8a8a8a", maxWidth: W - pad * 2 })
-    : null;
-  const disclaimer = hasDisclaimer
-    ? await renderTextFit({ text: input.footerDisclaimer!, size: W * 0.0135, weight: "regular", color: "#9a9a9a", maxWidth: W - pad * 2 })
-    : null;
-  const note = hasNote
-    ? await renderTextFit({ text: input.footerNote, size: W * 0.0135, weight: "regular", color: "#9a9a9a", maxWidth: W - pad * 2 })
-    : null;
-  // các dòng chân trang từ trên xuống: tên xưởng, ghi chú "Hình minh họa", chú thích thêm
-  const lines = [workshop, disclaimer, note].filter((l): l is TextImage => l !== null);
-  const lineGap = Math.round(W * 0.006);
+  const logo = (await footerLogo(input.logoPath ?? DEFAULT_LOGO, logoH)) ?? (input.workshopName.trim() ? await renderTextFit({ text: input.workshopName, size: W * 0.02, weight: "semibold", color: "#ffffff", maxWidth: Math.round(room * 0.4) }) : null);
+  if (logo) overlays.push({ input: logo.input, left: pad, top: footerTop + Math.round((footerH - logo.height) / 2) });
+  const textRoom = room - (logo ? logo.width + Math.round(W * 0.03) : 0);
+  const disclaimer = hasDisclaimer ? await renderTextFit({ text: input.footerDisclaimer!, size: W * 0.0145, weight: "regular", color: "#e5e5e5", maxWidth: textRoom }) : null;
+  const note = hasNote ? await renderTextFit({ text: input.footerNote, size: W * 0.0125, weight: "regular", color: "#a3a3a3", maxWidth: textRoom }) : null;
+  // các dòng chữ từ trên xuống, canh phải: cảnh báo "hình do AI tạo", rồi chú thích thêm
+  const lines = [disclaimer, note].filter((l): l is TextImage => l !== null);
+  const lineGap = Math.round(W * 0.005);
   const block = lines.reduce((h, l) => h + l.height, 0) + lineGap * Math.max(0, lines.length - 1);
   let fy = footerTop + Math.round((footerH - block) / 2);
   for (const l of lines) {
-    overlays.push({ input: l.input, left: Math.round((W - l.width) / 2), top: fy });
+    overlays.push({ input: l.input, left: W - pad - l.width, top: fy });
     fy += l.height + lineGap;
   }
 
-  // đường kẻ mảnh dưới đầu trang
-  const line = (top: number) => ({ input: svg(W, 2, `<rect width="${W}" height="2" fill="#ececec"/>`), left: 0, top });
+  const band = (top: number, height: number) => ({ input: svg(W, height, `<rect width="${W}" height="${height}" fill="${BAND}"/>`), left: 0, top });
 
-  const canvas = sharp({ create: { width: W, height: totalH, channels: 3, background: "#ffffff" } }).composite([{ input: image, left: 0, top: imageTop }, line(headerH - 2), ...overlays]);
+  const canvas = sharp({ create: { width: W, height: totalH, channels: 3, background: "#ffffff" } }).composite([{ input: image, left: 0, top: imageTop }, band(0, headerH), band(footerTop, footerH), ...overlays]);
   return (input.format === "webp" ? canvas.webp({ quality: WEBP_QUALITY }) : canvas.jpeg({ quality: 92 })).toBuffer();
 }

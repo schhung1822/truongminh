@@ -58,7 +58,7 @@ export const FINISH_LABEL: Record<FinishKind, string> = { ENGRAVE: "ENGRAVED", C
  * Vẻ khắc laser, giữ đúng cách tả của phiên 13:27 ngày 25/11/2026 (bản chủ dự án chốt là ra ảnh khắc đẹp nhất, D114):
  * nét khắc mảnh, sắc, phẳng tuyệt đối; khắc CHÌM vào bề mặt chứ không phải chi tiết nổi dán lên.
  */
-const ENGRAVE_LOOK =
+export const ENGRAVE_LOOK =
   "The surface has the fine, crisp, perfectly flat laser-engraved look of the sample: engraved INTO the surface, with no bevel, no 3D relief, no shiny chrome emboss and no separate emblem glued on top.";
 
 /**
@@ -66,7 +66,7 @@ const ENGRAVE_LOOK =
  * gốc còn giữ lại, vì khắc nhiều thì vật liệu cháy sinh muội đen. Tức là chỉ khắc nét (chữ, biểu tượng, đường khung),
  * không bao giờ khắc bỏ cả một mảng nền.
  */
-const ENGRAVE_AREA =
+export const ENGRAVE_AREA =
   "Engraving is used sparingly: the engraved area (the part showing the BACK material) is always clearly SMALLER than the untouched FRONT surface, never the other way round, because engraving a large area scorches the material. Never engrave away a whole background or any large fill.";
 
 const ENGRAVE_SILHOUETTE = `two-layer laser-engraved piece, die-cut to the logo's own silhouette (symbol and letters, same spacing). The flat front face is the FRONT material (LEFT panel). A thin, even border of the BACK material (RIGHT panel), about 2-3% of the logo width, runs around the outline of every part, like a flat offset sticker border, never a thick wall. ${ENGRAVE_AREA} ${ENGRAVE_LOOK} The two materials must be clearly distinguishable, like the two panels.`;

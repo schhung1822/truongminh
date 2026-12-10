@@ -14,7 +14,7 @@ import type { ZaloSettings } from "../settings";
 import { fold } from "../text";
 import { logIssue } from "./issues";
 import { runAssistantTurn } from "./loop";
-import { startsWithTag, stripTag, tagNames } from "./parse";
+import { isContinuous, sampleRanges, startsWithTag, stripTag, tagNames } from "./parse";
 import { sayToChat } from "./tasks";
 import { loadThread, saveThread } from "./thread";
 import { catalogImagesOf, lastCatalogTask, latestLogoMessage, type ToolCtx } from "./tools";
@@ -30,9 +30,9 @@ const AGENT_HELP = [
   "Em là trợ lý của xưởng, anh/chị tag em rồi nói việc cần làm bằng lời thường, ví dụ:",
   '• "Tạo ảnh cho khách Minh theo mẫu khách từng ưng": em xem lịch sử, đề xuất rồi làm khi anh/chị đồng ý.',
   '• Gửi logo kèm "làm catalog cho logo này, khách Anh Nam, thương hiệu Gió": em để AI chọn chất liệu hợp logo.',
-  '• "Ảnh 2 số 3 và 5 làm móc khóa": thiết kế từ catalog vừa gửi (số theo số in trên ảnh).',
+  '• "Số 3 và 14": cách điệu logo trên các mẫu đó (số in trên catalog vừa gửi, đánh liên tục qua mọi ảnh), mỗi mẫu một ảnh 4 kiểu khắc / cắt. Thêm "làm móc khóa" nếu muốn xem logo trên sản phẩm.',
   '• Gửi ảnh mẫu kèm "làm logo Gió theo mẫu này": em làm logo đúng kiểu của mẫu; rồi gửi ảnh sản phẩm kèm "gắn logo lên sản phẩm này".',
-  '• "Báo giá ảnh 2 số 3, logo rộng 5 cm, 1000 cái", "tính giá mẫu vừa thiết kế, cao 3 cm" hoặc "tính giá logo Gió bằng ZY-12, rộng 4,5 cm"; xong nhắn "lưu báo giá" để lưu.',
+  '• "Báo giá số 14, logo rộng 5 cm, 1000 cái", "tính giá mẫu vừa thiết kế, cao 3 cm" hoặc "tính giá logo Gió bằng ZY-12, rộng 4,5 cm"; xong nhắn "lưu báo giá" để lưu.',
   '• "Khách Lascote từng làm gì?", "gửi lại mẫu lần trước", "xong chưa?", "còn bao nhiêu lượt?".',
   '• Hỏi kỹ thuật: "mẫu dày 0.3 mm khắc được không?".',
   '• Kịch bản chăm sóc (nhắn riêng cho em): "lên kịch bản nhóm Gió 2 ngày, chủ đề Giáng sinh", rồi "sửa B2 ngắn hơn", "bỏ B5", "đăng B1 ngay".',
@@ -215,6 +215,7 @@ export async function runForStaff(
         groupInternal: internal,
         hasRecentImage: !!logoMsg,
         lastCatalogImages: catalogImages.length,
+        lastCatalogSamples: isContinuous(catalogImages) ? { ranges: sampleRanges(catalogImages), count: catalogImages.reduce((n, i) => n + i.cells.length, 0) } : null,
         sheetNames: sheets.map((sh) => sh.name),
         now: new Intl.DateTimeFormat("vi-VN", { timeZone: getEnv().APP_TIMEZONE, weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date()),
       },

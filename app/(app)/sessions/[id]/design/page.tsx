@@ -7,7 +7,8 @@ import { requireUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import { getQuotaInfo } from "@/lib/jobs/limits";
-import type { LayoutSnapshot } from "@/lib/jobs/snapshot";
+import { headerRatioOf } from "@/lib/imaging/geometry";
+import { cellNumber, type LayoutSnapshot } from "@/lib/jobs/snapshot";
 import { getSettings } from "@/lib/settings";
 import { fileUrl } from "@/lib/storage";
 import { MAX_DESIGN_MATERIALS } from "@/lib/design/assign";
@@ -80,10 +81,12 @@ export default async function DesignPage({
         aspectRatio: img.aspectRatio,
         cols: snap.cols,
         rows: snap.rows,
+        headerRatio: headerRatioOf(snap.frame),
+        continuous: !!snap.firstNumber,
         cells: snap.cells.map((c, n) => {
           const m = byId.get(c.materialId);
           return {
-            number: n + 1,
+            number: cellNumber(snap, n),
             materialId: c.materialId,
             code: c.code,
             name: c.name,
@@ -110,9 +113,9 @@ export default async function DesignPage({
             ← Về phiên catalog
           </Link>
         </p>
-        <h1 className="text-2xl font-semibold">Bước 2: Thiết kế theo chất liệu khách chọn</h1>
+        <h1 className="text-2xl font-semibold">Bước 2: Cách điệu logo theo chất liệu khách chọn</h1>
         <p className="text-muted-foreground">
-          {brand.name} · {brand.customer.name}. Bấm vào ảnh catalog và chọn số của chất liệu khách ưng ý (thường 1 đến 5), rồi chọn loại sản phẩm và số phương án.
+          {brand.name} · {brand.customer.name}. Bấm vào ảnh catalog và chọn số của chất liệu khách ưng ý (thường 1 đến 5). Mỗi chất liệu sẽ ra một ảnh gồm vài kiểu cách điệu (khắc / cắt khác nhau) của chính logo này.
         </p>
       </div>
 

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import {
   AlertTriangleIcon,
   CheckCircle2Icon,
+  CheckIcon,
   DownloadIcon,
   FileTextIcon,
   Loader2Icon,
@@ -116,11 +117,16 @@ export function SessionResults({
   const pickedInfo = selected.flatMap((id) => {
     for (const img of images) {
       const cell = img.pick?.cells.find((c) => c.materialId === id);
-      if (cell) return [{ id, cell, label: img.label }];
+      // ảnh đánh số liên tục cả phiên (D155): số mẫu là đủ; ảnh cũ đánh số riêng từng ảnh thì kèm số ảnh
+      if (cell) return [{ id, cell, label: img.label, tag: img.pick!.continuous ? `Mẫu ${cell.number}` : `${img.label.replace("Ảnh ", "")}·${cell.number}` }];
     }
     return [];
   });
   const designUrl = designHref && selected.length > 0 ? `${designHref}?m=${selected.join(",")}` : designHref;
+  // danh sách mẫu của phiên catalog (D155): ảnh chỉ còn số trên từng ô, mã và tên xem ở đây
+  const samples: Sample[] = images.flatMap((img) =>
+    (img.pick?.cells ?? []).map((cell) => ({ ...cell, key: `${img.id}:${cell.number}`, imageLabel: img.label, continuous: img.pick!.continuous, ready: img.status === "SUCCESS" })),
+  );
 
   function toggleCell(cell: SelectableCell) {
     if (selected.includes(cell.materialId)) return setSelected(selected.filter((id) => id !== cell.materialId));
@@ -276,14 +282,14 @@ export function SessionResults({
                   <Link href={designUrl ?? designHref} className={cn(buttonVariants({ size: "default" }), "h-10 px-4")}>
                     <PaletteIcon />{" "}
                     {isDesign
-                      ? "Thiết kế thêm theo chất liệu khác"
+                      ? "Cách điệu thêm theo chất liệu khác"
                       : selected.length > 0
-                        ? `Bước 2: Chọn kiểu thiết kế (${selected.length})`
-                        : "Bước 2: Thiết kế theo chất liệu khách chọn"}
+                        ? `Bước 2: Cách điệu logo (${selected.length} chất liệu)`
+                        : "Bước 2: Cách điệu logo theo chất liệu khách chọn"}
                   </Link>
                   <span className="text-sm text-muted-foreground">
                     {isDesign
-                      ? "Chọn thêm chất liệu hoặc loại sản phẩm khác."
+                      ? "Chọn thêm chất liệu khác, hoặc đặt logo lên sản phẩm."
                       : selected.length > 0
                         ? "Chọn tiếp ở ảnh khác hoặc sang Bước 2 ngay."
                         : "Bấm số dưới mỗi ảnh để chọn chất liệu khách ưng ý."}
@@ -311,20 +317,23 @@ export function SessionResults({
         </CardContent>
       </Card>
 
-      <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {images.map((img, i) => (
-          <li key={img.id}>
-            <ImageCard
-              img={img}
-              percent={percents[i]}
-              elapsedMs={img.ageMs + sinceReceived}
-              onZoom={() => setZoom(img)}
-              onRetried={refresh}
-              picker={canPick && img.pick ? { cells: img.pick.cells, selected, onToggle: toggleCell } : null}
-            />
-          </li>
-        ))}
-      </ul>
+      <div className={cn(samples.length > 0 && "grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_19rem]")}>
+        <ul className={cn("grid grid-cols-1 gap-4 sm:grid-cols-2", samples.length > 0 ? "xl:grid-cols-3" : "lg:grid-cols-3 xl:grid-cols-4")}>
+          {images.map((img, i) => (
+            <li key={img.id}>
+              <ImageCard
+                img={img}
+                percent={percents[i]}
+                elapsedMs={img.ageMs + sinceReceived}
+                onZoom={() => setZoom(img)}
+                onRetried={refresh}
+                picker={canPick && img.pick ? { cells: img.pick.cells, selected, onToggle: toggleCell } : null}
+              />
+            </li>
+          ))}
+        </ul>
+        {samples.length > 0 && <SampleList samples={samples} selected={selected} onToggle={canPick && done > 0 ? toggleCell : undefined} />}
+      </div>
 
       {canPick && done > 0 && selected.length > 0 && designUrl && (
         <div className="sticky bottom-4 z-20 flex flex-wrap items-center gap-3 rounded-xl border border-primary/40 bg-background/95 p-3 shadow-lg backdrop-blur">
@@ -332,14 +341,14 @@ export function SessionResults({
             Đã chọn <b>{selected.length}</b> chất liệu
             <span className="hidden text-muted-foreground sm:inline">
               {" "}
-              ({pickedInfo.map((p) => `${p.label.replace("Ảnh ", "")}·${p.cell.number}`).join(", ")})
+              ({pickedInfo.map((p) => p.tag).join(", ")})
             </span>
           </p>
           <Button type="button" variant="ghost" size="sm" onClick={() => setSelected([])}>
             Bỏ chọn
           </Button>
           <Link href={designUrl} className={cn(buttonVariants({ size: "lg" }), "ml-auto h-11 px-5")}>
-            <PaletteIcon /> Bước 2: Chọn kiểu thiết kế ({selected.length})
+            <PaletteIcon /> Bước 2: Cách điệu logo ({selected.length})
           </Link>
         </div>
       )}
@@ -363,6 +372,7 @@ export function SessionResults({
                 cols={zoom.pick.cols}
                 rows={zoom.pick.rows}
                 cells={zoom.pick.cells}
+                headerRatio={zoom.pick.headerRatio}
                 selected={selected}
                 onToggle={toggleCell}
                 showNumbers={showNumbers}
@@ -386,7 +396,7 @@ export function SessionResults({
                   {pickedInfo.map((p) => (
                     <li key={p.id} className="flex items-center gap-1.5 rounded-full border bg-card py-1 pr-1 pl-2 text-sm">
                       <span className="rounded bg-primary px-1.5 text-xs font-semibold text-primary-foreground">
-                        {p.label.replace("Ảnh ", "")}·{p.cell.number}
+                        {p.tag}
                       </span>
                       <span className="max-w-56 truncate">
                         {p.cell.code} - {p.cell.name}
@@ -413,7 +423,7 @@ export function SessionResults({
                 aria-disabled={selected.length === 0}
                 className={cn(buttonVariants({ className: "h-10" }), selected.length === 0 && "pointer-events-none opacity-50")}
               >
-                <PaletteIcon /> Bước 2: Chọn kiểu thiết kế{selected.length > 0 ? ` (${selected.length})` : ""}
+                <PaletteIcon /> Bước 2: Cách điệu logo{selected.length > 0 ? ` (${selected.length})` : ""}
               </Link>
             )}
             {zoom?.downloadUrl && (
@@ -428,7 +438,72 @@ export function SessionResults({
   );
 }
 
+type Sample = SelectableCell & { key: string; groupName?: string; imageLabel: string; continuous: boolean; ready: boolean };
+
+/**
+ * Danh sách mẫu của phiên catalog, đặt cạnh các ảnh (D155): số in trên ảnh là mẫu nào, mã gì, tên gì. Bấm một dòng để chọn
+ * hoặc bỏ chọn chất liệu đó, giống bấm số dưới ảnh. Ảnh cũ đánh số riêng từng ảnh thì chia nhóm theo ảnh.
+ */
+function SampleList({ samples, selected, onToggle }: { samples: Sample[]; selected: string[]; onToggle?: (cell: SelectableCell) => void }) {
+  const continuous = samples.every((s) => s.continuous);
+  return (
+    <Card className="lg:sticky lg:top-[4.5rem]">
+      <CardContent className="flex flex-col gap-2">
+        <div>
+          <p className="font-medium">Danh sách mẫu ({samples.length})</p>
+          <p className="text-xs text-muted-foreground">
+            {continuous ? "Số trên ảnh ứng với mẫu dưới đây." : "Phiên cũ: số tính riêng trong từng ảnh. Bấm Vẽ lại để đánh số liên tục cả phiên."}
+            {onToggle ? " Bấm một dòng để chọn mẫu khách ưng." : ""}
+          </p>
+        </div>
+        <ol className="flex max-h-[70vh] flex-col gap-0.5 overflow-y-auto pr-1 lg:max-h-[calc(100vh-12rem)]">
+          {samples.map((s, i) => {
+            const on = selected.includes(s.materialId);
+            const newImage = !continuous && (i === 0 || samples[i - 1].imageLabel !== s.imageLabel);
+            const row = (
+              <>
+                <span className={cn("flex h-6 min-w-7 shrink-0 items-center justify-center rounded-full px-1 text-xs font-bold tabular-nums", on ? "bg-primary text-primary-foreground" : "bg-muted")}>
+                  {on ? <CheckIcon className="size-3.5" /> : s.number}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium" title={`${s.code} - ${s.name}`}>
+                    {s.code}
+                  </span>
+                  <span className="block truncate text-xs text-muted-foreground" title={s.name}>
+                    {s.name}
+                    {s.groupName ? ` · ${s.groupName}` : ""}
+                  </span>
+                </span>
+              </>
+            );
+            return (
+              <li key={s.key}>
+                {newImage && <p className="mt-2 mb-1 text-xs font-semibold text-muted-foreground uppercase">{s.imageLabel}</p>}
+                {onToggle && s.ready ? (
+                  <button
+                    type="button"
+                    onClick={() => onToggle(s)}
+                    aria-pressed={on}
+                    aria-label={`Mẫu ${s.number}: ${s.code} - ${s.name}`}
+                    className={cn("flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-muted", on && "bg-primary/5 ring-1 ring-primary/40")}
+                  >
+                    {row}
+                  </button>
+                ) : (
+                  <div className={cn("flex items-center gap-2 px-1.5 py-1", !s.ready && "opacity-60")}>{row}</div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </CardContent>
+    </Card>
+  );
+}
+
 function stageText(img: ImageView): string {
+  // ảnh cách điệu (D154) chưa có các kiểu: AI chat còn đang xem logo và chất liệu
+  if (img.status === "PENDING" && img.stylize && img.stylize.styles.length === 0) return "AI đang phân tích mẫu và nghĩ các kiểu cách điệu...";
   if (img.status === "PENDING") return img.attempt > 1 ? `Đang gửi lại (lần ${img.attempt})...` : "Đang xếp hàng và gửi ảnh tham chiếu...";
   return img.attempt > 1 ? `AI đang tạo ảnh (thử lại lần ${img.attempt})...` : "AI đang tạo ảnh...";
 }
@@ -504,6 +579,27 @@ function ImageCard({
             <p className="text-xs tabular-nums text-muted-foreground">
               Khoảng {Math.round(percent)}% · {formatElapsed(elapsedMs)}
             </p>
+          </div>
+        )}
+
+        {/* ảnh cách điệu (D154): tên và ý của từng kiểu, theo đúng số in trên ảnh */}
+        {img.stylize && img.status === "SUCCESS" && img.stylize.styles.length > 0 && (
+          <div className="rounded-lg border bg-muted/30 px-3 py-2 text-sm">
+            {img.stylize.summary && <p className="mb-1.5 text-xs text-muted-foreground">AI nhận xét: {img.stylize.summary}</p>}
+            {!img.stylize.byAi && (
+              <p className="mb-1.5 text-xs text-amber-700">AI chưa phân tích được mẫu này nên hệ thống dùng các kiểu mặc định. Bấm Tạo lại để AI phân tích lại.</p>
+            )}
+            <ol className="flex flex-col gap-1">
+              {img.stylize.styles.map((s, i) => (
+                <li key={i} className="flex gap-2">
+                  <span className="w-5 shrink-0 text-right font-medium tabular-nums">{i + 1}.</span>
+                  <span className="min-w-0">
+                    <b>{s.name}</b>
+                    {s.desc && s.desc !== s.name ? <span className="text-muted-foreground">: {s.desc}</span> : null}
+                  </span>
+                </li>
+              ))}
+            </ol>
           </div>
         )}
 

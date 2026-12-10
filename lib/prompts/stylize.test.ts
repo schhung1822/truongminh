@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import { defaultStyles } from "@/lib/design/stylize";
+import { renderStylizePrompt } from "./stylize";
+
+const engrave = { printTech: "Khắc laser", technique: "khac-laser", frontColorName: "bạc gương", frontColorFamily: "bac", backColorName: "đen", backColorFamily: "den", surfaceFinish: "guong" };
+const cut = { printTech: "Cắt laser", technique: "cat-laser", frontColorName: "đỏ đô", frontColorFamily: "do" };
+
+describe("renderStylizePrompt", () => {
+  it("4 kiểu trên lưới 2 x 2: mỗi ô một dòng có hàng và cột, giữ nguyên logo và chất liệu", () => {
+    const ideas = defaultStyles("ENGRAVE", 4);
+    const p = renderStylizePrompt({ material: engrave, badge: false, cols: 2, rows: 2, ideas, note: "" });
+    expect(p).toContain("a strict grid of 2 columns and 2 rows");
+    expect(p).toContain(`Panel 1 (row 1, column 1): ${ideas[0].prompt}`);
+    expect(p).toContain(`Panel 4 (row 2, column 2): ${ideas[3].prompt}`);
+    expect(p).not.toContain("leave completely empty");
+    expect(p).toContain("Stylisation never changes the logo itself");
+    expect(p).toContain("Every panel uses this one material");
+    expect(p).toContain("Reference image 1 is the customer's logo");
+    expect(p).toContain("Extra notes from the sales team: none");
+    expect(p).toContain("Do not write any text, numbers or captions in the image.");
+  });
+
+  it("hàng khắc: hai lớp, phần khắc nhỏ hơn phần để nguyên, có màu hai mặt để đối chiếu", () => {
+    const p = renderStylizePrompt({ material: engrave, badge: false, cols: 2, rows: 2, ideas: defaultStyles("ENGRAVE", 4), note: "" });
+    expect(p).toContain("TWO-LAYER LASER-ENGRAVED material (technique: Khắc laser)");
+    expect(p).toContain("always clearly SMALLER than the untouched FRONT surface");
+    expect(p).toContain('untouched face = FRONT panel: mirror silver "bạc gương"');
+    expect(p).toContain('engraved marks = BACK panel: black "đen"');
+    expect(p).toContain("it overrides any conflicting detail in a panel's treatment");
+  });
+
+  it("hàng cắt: một lớp, cấm khắc và màu thứ hai, kể cả khi kiểu của AI đòi khắc", () => {
+    const p = renderStylizePrompt({ material: cut, badge: false, cols: 2, rows: 1, ideas: [{ prompt: "Engrave a fine border." }, { prompt: "Plain die-cut." }], note: "khách thích tối giản" });
+    expect(p).toContain("SINGLE-LAYER CUT-ONLY material (technique: Cắt laser)");
+    expect(p).toContain("There is no engraving, no second colour");
+    expect(p).toContain("render those marks as fine cut-through lines or openings instead");
+    expect(p).not.toContain("TWO-LAYER");
+    expect(p).toContain('material (FRONT panel only): red "đỏ đô"');
+    expect(p).toContain("a strict grid of 2 columns and 1 row,");
+    expect(p).toContain("Extra notes from the sales team: khách thích tối giản");
+  });
+
+  it("3 kiểu trên một hàng 3 ô; lưới thừa ô thì dặn để trống", () => {
+    const three = renderStylizePrompt({ material: cut, badge: false, cols: 3, rows: 1, ideas: defaultStyles("CUT", 3), note: "" });
+    expect(three).toContain("Panel 3 (row 1, column 3)");
+    expect(three).not.toContain("leave completely empty");
+    const spare = renderStylizePrompt({ material: cut, badge: false, cols: 2, rows: 2, ideas: defaultStyles("CUT", 3), note: "" });
+    expect(spare).toContain("Panel 4: leave completely empty (plain white).");
+  });
+
+  it("logo dạng huy hiệu thì dặn giữ hình bảng", () => {
+    const p = renderStylizePrompt({ material: engrave, badge: true, cols: 2, rows: 2, ideas: defaultStyles("ENGRAVE", 4), note: "" });
+    expect(p).toContain("This logo is a badge");
+    expect(renderStylizePrompt({ material: engrave, badge: false, cols: 2, rows: 2, ideas: defaultStyles("ENGRAVE", 4), note: "" })).not.toContain("This logo is a badge");
+  });
+
+  it("vừa giới hạn 20.000 ký tự của model tạo ảnh, kể cả khi mỗi kiểu dài tối đa", () => {
+    const ideas = Array.from({ length: 4 }, () => ({ prompt: "x".repeat(420) }));
+    expect(renderStylizePrompt({ material: engrave, badge: true, cols: 2, rows: 2, ideas, note: "n".repeat(1000) }).length).toBeLessThan(12_000);
+  });
+});

@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { MAX_DESIGN_MATERIALS } from "@/lib/design/assign";
 import { cn } from "@/lib/utils";
 
-/** Một ô (chất liệu) trong ảnh catalog. `number` là số thứ tự ô trong ảnh (1, 2, 3...). */
+/** Một ô (chất liệu) trong ảnh catalog. `number` là số in trên ô: liên tục cả phiên (D155), hoặc 1, 2, 3... riêng từng ảnh với ảnh cũ. */
 export type CatalogCell = {
   number: number;
   materialId: string;
@@ -31,6 +31,10 @@ export type CatalogImage = {
   aspectRatio: string;
   cols: number;
   rows: number;
+  /** chiều cao đầu trang của ảnh này so với chiều rộng (khung cũ cao hơn khung D156) */
+  headerRatio?: number;
+  /** true: số trên ô chạy liên tục qua mọi ảnh của phiên (D155), nói "mẫu 14" là đủ, không cần kèm ảnh nào */
+  continuous?: boolean;
   cells: CatalogCell[];
 };
 
@@ -116,7 +120,7 @@ export function ImagePicker({
               return (
                 <li key={id} className="flex items-center gap-1.5 rounded-full border bg-card py-1 pr-1 pl-2 text-sm">
                   <span className="rounded bg-primary px-1.5 text-xs font-semibold text-primary-foreground">
-                    {w.image.label.replace("Ảnh ", "")}·{w.cell.number}
+                    {w.image.continuous ? w.cell.number : `${w.image.label.replace("Ảnh ", "")}·${w.cell.number}`}
                   </span>
                   <span className="max-w-56 truncate">
                     {w.cell.code} - {w.cell.name}
@@ -153,6 +157,7 @@ export function ImagePicker({
                 cols={open.cols}
                 rows={open.rows}
                 cells={open.cells}
+                headerRatio={open.headerRatio}
                 selected={selected}
                 onToggle={toggle}
               />

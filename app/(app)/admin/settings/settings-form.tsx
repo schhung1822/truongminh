@@ -120,6 +120,7 @@ export function SettingsForm({ settings }: { settings: Settings }) {
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="labelMode">Cách ghi nhãn chất liệu trên ảnh</Label>
           <NativeSelect id="labelMode" name="labelMode" defaultValue={settings.labelMode}>
+            <option value="number">Chỉ đánh số trên ô (ảnh gọn; mã và tên xem ở danh sách mẫu trên web)</option>
             <option value="overlay">Thẻ đầy đủ: ghi &quot;mã - tên&quot; ngay trên từng ô</option>
             <option value="compact">Thẻ gọn: thẻ hẹp, tên xuống dòng (ít che logo)</option>
             <option value="legend">Đánh số trên ô và có bảng chú giải bên dưới</option>
@@ -165,16 +166,17 @@ export function SettingsForm({ settings }: { settings: Settings }) {
           <p className="text-xs text-muted-foreground">Độ phân giải thấp hơn tốn ít token hơn — xem bảng chi phí ở trên.</p>
         </div>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="workshopName">Tên xưởng (một dòng chữ nhỏ ở chân ảnh)</Label>
+          <Label htmlFor="workshopName">Tên xưởng</Label>
           <Input id="workshopName" name="workshopName" defaultValue={settings.workshopName} maxLength={100} className="h-10" />
+          <p className="text-xs text-muted-foreground">Dùng trong lời bot và AI. Chân ảnh in logo của xưởng; tên này chỉ in thay khi không đọc được file logo.</p>
         </div>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="footerDisclaimer">Dòng ghi chú dưới tên xưởng ở chân ảnh (để trống nếu không cần)</Label>
+          <Label htmlFor="footerDisclaimer">Dòng cảnh báo ở chân ảnh, bên phải logo (để trống nếu không cần)</Label>
           <Input id="footerDisclaimer" name="footerDisclaimer" defaultValue={settings.footerDisclaimer} maxLength={100} className="h-10" />
-          <p className="text-xs text-muted-foreground">Mặc định &quot;Hình minh họa&quot;. Ảnh đã tạo trước đó cần bấm &quot;Vẽ lại khung và nhãn&quot; để có dòng này.</p>
+          <p className="text-xs text-muted-foreground">Mặc định &quot;Hình do AI tạo, chỉ mang tính chất minh họa&quot;. Ảnh đã tạo trước đó cần bấm &quot;Vẽ lại&quot; ở trang phiên để có khung và dòng này.</p>
         </div>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="footerNote">Dòng chú thích thêm dưới ảnh (để trống nếu không cần)</Label>
+          <Label htmlFor="footerNote">Dòng chú thích thêm dưới dòng cảnh báo (để trống nếu không cần)</Label>
           <Input id="footerNote" name="footerNote" defaultValue={settings.footerNote} maxLength={200} className="h-10" />
         </div>
       </div>

@@ -248,6 +248,8 @@ async function analyseAndBuild(sessionId: string): Promise<{ error?: string; cre
   const layout = autoSheetLayout(logo.width, logo.height);
 
   const built: BuiltImage[] = [];
+  // số của mẫu chạy liên tục qua mọi ảnh của phiên (D155)
+  let firstNumber = 1;
   for (const [i, materials] of parts.entries()) {
     const r = buildPartImage(
       { sheetId: null, name: AUTO_SHEET_NAME, cols: layout.cols, rows: layout.rows, resolution: settings.defaultResolution, aspectRatio: layout.aspectRatio },
@@ -258,10 +260,11 @@ async function analyseAndBuild(sessionId: string): Promise<{ error?: string; cre
       { index: i + 1, total: parts.length },
       isBadge,
       undefined,
-      { quality: state.quality },
+      { quality: state.quality, firstNumber },
     );
     if ("error" in r) return { error: r.error };
     built.push(r.data);
+    firstNumber += materials.length;
   }
   if (built.length === 0) return { error: `${FAIL} (AI không chọn được chất liệu nào)` };
 

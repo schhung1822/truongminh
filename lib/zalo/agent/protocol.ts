@@ -88,6 +88,8 @@ export type PromptFacts = {
   hasRecentImage: boolean;
   /** số ảnh của phiên catalog gần nhất bot đã làm trong cuộc chat này (0 = chưa có) */
   lastCatalogImages: number;
+  /** catalog đó đánh số mẫu LIÊN TỤC qua mọi ảnh (D155): các khoảng số đang có ("1-8, 9-16") và tổng số mẫu; null = catalog cũ, mỗi ảnh đánh số riêng */
+  lastCatalogSamples?: { ranges: string; count: number } | null;
   /** tên các trang mẫu (bộ chất liệu lập sẵn) đang bật */
   sheetNames: string[];
   /** việc đang chờ người ra lệnh xác nhận, viết thành một câu; null = không có */
@@ -124,10 +126,11 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
       'Làm logo THEO ẢNH MẪU khách gửi ("làm logo này giống mẫu này", "làm theo mẫu tham chiếu"): lệnh tao_logo_theo_mau, không dùng tao_catalog hay tao_theo_lich_su. Sau đó họ gửi ảnh sản phẩm và bảo gắn, ghép logo lên: lệnh gan_logo_len_san_pham. Hai lệnh tự lấy ảnh trong cuộc chat, bạn không cần hỏi ảnh nào.',
     );
   }
-  // lệnh thiết kế có tham số y_tuong (D153): xin ý tưởng thì không hỏi lại sản phẩm gì, cũng không tự đặt tên sản phẩm
+  // lệnh thiết kế (D153, D154): không nêu sản phẩm thì CÁCH ĐIỆU, không hỏi lại sản phẩm gì, cũng không tự đặt tên sản phẩm
   if (tools.some((t) => t.usage.includes("y_tuong"))) {
     extra.push(
-      'Họ xin Ý TƯỞNG hay gợi ý sản phẩm mà không nêu sản phẩm ("cho vài ý tưởng sản phẩm phù hợp", "chất liệu này làm được gì đẹp", "tùy em"): ra lệnh thiết kế với "y_tuong": true và bỏ trống san_pham. Không hỏi lại họ muốn sản phẩm gì, không tự nghĩ tên sản phẩm: chương trình tự đề xuất theo đúng chất liệu rồi tự báo.',
+      'Họ chọn chất liệu để thiết kế ("ảnh 4 số 4", "thiết kế số 2 và 5", "cách điệu", "làm vài mẫu", "cho vài ý tưởng") mà KHÔNG nêu tên một sản phẩm: ra lệnh thiết kế ngay, bỏ trống cả san_pham lẫn y_tuong. Chương trình tự CÁCH ĐIỆU: giữ nguyên logo và chất liệu, vẽ vài kiểu khắc / cắt khác nhau trong một ảnh. Không hỏi lại họ muốn sản phẩm gì, không tự nghĩ tên sản phẩm.',
+      'Chỉ khi họ hỏi gợi ý SẢN PHẨM mà không nói cách điệu ("chất liệu này làm được sản phẩm gì đẹp", "gợi ý vài sản phẩm phù hợp") mới ra lệnh thiết kế với "y_tuong": true và bỏ trống san_pham: chương trình tự đề xuất sản phẩm theo đúng chất liệu rồi tự báo.',
     );
   }
   if (has("len_kich_ban")) {
@@ -177,7 +180,11 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
     `- Ảnh gửi lên trong 24 giờ qua (dùng làm logo mới, ảnh mẫu, ảnh sản phẩm được): ${f.hasRecentImage ? "CÓ" : "KHÔNG có"}.${
       f.groupName && !f.hasRecentImage ? ' Trong nhóm, bot chỉ nhận được ảnh gửi KÈM TAG bot: họ nhắc tới ảnh hay logo "ở trên", "vừa gửi" thì nói rõ em không nhận được ảnh đó và nhờ họ gửi lại ảnh kèm tag em (hoặc nhắn riêng cho em).' : ""
     }`,
-    f.lastCatalogImages > 0 ? `- Catalog gần nhất của cuộc chat này có ${f.lastCatalogImages} ảnh (chọn theo "ảnh N số M").` : "- Cuộc chat này chưa có catalog nào do bot làm.",
+    f.lastCatalogImages > 0
+      ? f.lastCatalogSamples
+        ? `- Catalog gần nhất của cuộc chat này có ${f.lastCatalogSamples.count} mẫu trên ${f.lastCatalogImages} ảnh, đánh số LIÊN TỤC (${f.lastCatalogSamples.ranges}): "số 14", "mẫu 14", "ảnh 14" đều là mẫu số 14, đưa vào chon là {"anh":null,"o":[14]}; không cần hỏi ảnh nào.`
+        : `- Catalog gần nhất của cuộc chat này có ${f.lastCatalogImages} ảnh, mỗi ảnh đánh số riêng (chọn theo "ảnh N số M").`
+      : "- Cuộc chat này chưa có catalog nào do bot làm.",
     `- Trang mẫu đang có: ${f.sheetNames.length ? f.sheetNames.map((n) => `"${n}"`).join(", ") : "(chưa có)"}.`,
     f.pending ? `- ĐANG CHỜ XÁC NHẬN: ${f.pending}` : "- Không có việc nào đang chờ xác nhận.",
     ...(f.lastQuote ? [`- BẢNG GIÁ VỪA TÍNH, chưa lưu: ${f.lastQuote}. Họ bảo lưu thì lệnh luu_bao_gia.`] : []),

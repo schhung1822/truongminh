@@ -418,13 +418,19 @@ export function BotInGroup({ n }: { n: number }) {
           ],
           ["Làm catalog cho khách đã có", <Cmd key="c">@Bot làm catalog cho Cà phê Gió</Cmd>],
           [
-            "Thiết kế theo chất liệu khách chọn",
+            "Cách điệu logo theo chất liệu khách chọn",
             <>
-              <Cmd>@Bot ảnh 2 số 3 và 5 làm móc khóa</Cmd> <span className="text-neutral-500">(số in trên ảnh catalog)</span>
+              <Cmd>@Bot số 3 và 14</Cmd> <span className="text-neutral-500">(số in trên ảnh catalog, đánh liên tục qua mọi ảnh; mỗi mẫu ra một ảnh gồm 4 kiểu khắc / cắt khác nhau của chính logo đó, bot nhắc lại mã và tên mẫu)</span>
+            </>,
+          ],
+          [
+            "Xem logo trên một sản phẩm",
+            <>
+              <Cmd>@Bot số 3 và 14 làm móc khóa</Cmd> <span className="text-neutral-500">(nêu tên sản phẩm thì bot đặt logo lên sản phẩm đó)</span>
             </>,
           ],
           ["Tạo ảnh theo mẫu khách từng ưng", <Cmd key="c">@Bot tạo ảnh cho khách Cà phê Gió theo mẫu khách từng ưng</Cmd>],
-          ["Tính giá", <Cmd key="c">@Bot tính giá hình 1 số 3, logo rộng 5 cm, 1000 cái</Cmd>],
+          ["Tính giá", <Cmd key="c">@Bot tính giá số 3, logo rộng 5 cm, 1000 cái</Cmd>],
           ["Lưu báo giá vừa tính", <Cmd key="c">lưu báo giá</Cmd>],
           ["Gửi lại mẫu cũ (không tốn lượt)", <Cmd key="c">@Bot gửi lại mẫu thiết kế lần trước của Cà phê Gió</Cmd>],
           ["Xem thông tin một chất liệu (kèm ảnh mẫu)", <Cmd key="c">@Bot chất liệu ZY-11198-1 dày bao nhiêu, màu gì?</Cmd>],
@@ -595,7 +601,7 @@ export function WebTasks({ n }: { n: number }) {
         </li>
         <li>Hệ thống chuyển sang trang phiên và bắt đầu tạo ảnh. Để trang mở, trang tự cập nhật khi xong.</li>
         <li>
-          Ở trang kết quả, <B>bấm số dưới ảnh</B> để chọn chất liệu khách ưng, rồi sang <B>Bước 2: Thiết kế</B> để làm ảnh sản phẩm theo chất liệu đó.
+          Ở trang kết quả, các mẫu được <B>đánh số liên tục qua mọi ảnh</B> (ảnh 1 là 1 đến 8, ảnh 2 là 9 đến 16...); mã và tên từng mẫu xem ở <B>Danh sách mẫu</B> bên phải. <B>Bấm số dưới ảnh</B> hoặc bấm một dòng trong danh sách để chọn mẫu khách ưng, rồi sang <B>Bước 2</B>. Mặc định hệ thống <B>cách điệu</B>: AI xem logo và chất liệu, nghĩ 4 kiểu khắc / cắt khác nhau (hình logo và chất liệu giữ nguyên) rồi vẽ chung vào một ảnh có đánh số từng kiểu. Muốn xem logo trên một món đồ thì chọn <B>Đặt lên sản phẩm</B>.
         </li>
         <li>
           Gửi khách: bấm biểu tượng <B>Copy</B> dưới ảnh rồi dán (Ctrl+V) vào Zalo, hoặc lấy cả bộ bằng nút <B>ZIP</B>, <B>PDF</B>, <B>Copy</B> ở góc trên bên phải.

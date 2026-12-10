@@ -6,6 +6,7 @@ import { compareSessionImages } from "@/lib/jobs/order";
 import { readAiState } from "@/lib/jobs/ai-state";
 import { hintForError } from "@/lib/jobs/error-hint";
 import { readSessionMode } from "@/lib/jobs/session-mode";
+import { stylesLine } from "@/lib/design/stylize";
 import { syncSession } from "@/lib/jobs/process";
 import { shared } from "@/lib/jobs/throttle";
 import { getStorage } from "@/lib/storage";
@@ -17,6 +18,8 @@ import { getZaloSettings, groupSendEnabled } from "../settings";
 import { splitMessage, stripMarkdown } from "../text";
 import { toJpeg } from "@/lib/imaging/webp";
 import { logIssue } from "./issues";
+
+const NL = "\n";
 
 /**
  * Giao kết quả của việc nhân viên giao cho bot: theo dõi phiên ảnh đã tạo, khi xong thì gửi ảnh lại đúng cuộc chat đã ra lệnh.
@@ -154,7 +157,7 @@ async function deliver(taskId: string, stillOpen: number): Promise<void> {
   const url = publicSessionUrl(getEnv().APP_URL, task.sessionId);
   // hai kiểu phiên của D146 cũng là việc "DESIGN" nhưng có tên gọi riêng để người ra lệnh biết đang nhận ảnh gì
   const mode = readSessionMode(task.session.aiAnalysis)?.kind ?? null;
-  const what = task.kind === "CATALOG" ? "catalog chất liệu" : mode === "refLogo" ? "ảnh logo theo mẫu" : mode === "onProduct" ? "ảnh gắn logo lên sản phẩm" : "ảnh thiết kế";
+  const what = task.kind === "CATALOG" ? "catalog chất liệu" : mode === "refLogo" ? "ảnh logo theo mẫu" : mode === "onProduct" ? "ảnh gắn logo lên sản phẩm" : mode === "stylize" ? "ảnh cách điệu logo" : "ảnh thiết kế";
   /** việc không ra ảnh, hoặc ảnh không tới được cuộc chat: ghi vào nhật ký sự cố của trợ lý (D130) */
   const failed = (detail: string) =>
     logIssue({ kind: "TASK_FAILED", chatId: task.chatId, isGroup: task.chatType === "GROUP", staffName: task.user.name, detail: `${detail}${url ? ` | Phiên: ${url}` : ""}` });
@@ -183,12 +186,36 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${url ? `:
   });
   const ideaLines = new Set(products.map((x) => x.product)).size > 1 && products.every((x) => x.product && x.n > 0) ? `\n${products.map((x) => `Ảnh ${x.n}: ${x.product}`).join("; ")}.` : "";
 
+  // phiên cách điệu (D154): mỗi ảnh gồm vài kiểu khắc / cắt đánh số ngay trên ảnh, nói rõ số nào là kiểu gì
+  const styleLines =
+    mode === "stylize"
+      ? rows.flatMap((r) => {
+          const snap = r.layoutSnapshot as { imageNumber?: number; cells?: { code?: string; name?: string }[]; design?: { stylize?: { ideas?: { name: string }[] } } } | null;
+          const ideas = snap?.design?.stylize?.ideas ?? [];
+          const m = snap?.cells?.[0];
+          // ảnh không còn ghi "Ảnh N" ở đầu (D156): gọi theo chất liệu, dòng "Chất liệu: ..." in ngay dưới ảnh đó
+          return ideas.length > 0 ? [`${m?.code ? `${m.code}${m.name ? ` - ${m.name}` : ""}` : `Ảnh ${snap?.imageNumber ?? "?"}`}: ${stylesLine(ideas)}`] : [];
+        })
+      : [];
+  const styleNote = styleLines.length > 0 ? ["", ...styleLines, styleLines.length > 1 ? "Anh/chị ưng kiểu nào thì nhắn mã chất liệu kèm số kiểu giúp em." : "Anh/chị ưng kiểu nào thì nhắn số kiểu giúp em."].join(NL) : "";
+
+  // catalog đánh số mẫu liên tục qua mọi ảnh (D155): ảnh chỉ in số, nên dặn luôn cách chọn mẫu
+  let catalogNote = "";
+  if (task.kind === "CATALOG") {
+    const snaps = rows.map((r) => r.layoutSnapshot as { firstNumber?: number; cells?: unknown[] } | null);
+    if (snaps.length > 0 && snaps.every((x) => !!x?.firstNumber)) {
+      const from = Math.min(...snaps.map((x) => x!.firstNumber!));
+      const to = Math.max(...snaps.map((x) => x!.firstNumber! + (x!.cells?.length ?? 1) - 1));
+      catalogNote = `${NL}Các mẫu đánh số từ ${from} đến ${to}. Ưng mẫu nào anh/chị chỉ cần nhắn số, ví dụ "số ${Math.min(to, from + 2)}" để em cách điệu, hoặc "tính giá số ${Math.min(to, from + 2)}, logo rộng 5 cm".`;
+    }
+  }
+
   const notes: string[] = [];
   if (failedRows.length > 0) notes.push(`${failedRows.length} ảnh bị lỗi`);
   if (stillOpen > 0) notes.push(`${stillOpen} ảnh chưa xong`);
   await sayToChat(
     task.chatId,
-    `Xong rồi ạ. ${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} (${brand.customer.name}): ${rows.length} ảnh${notes.length ? `, ${notes.join(", ")} (xem và tạo lại trên web)` : ""}. Em gửi ngay đây.${ideaLines}${url ? `\nXem trên web: ${url}` : ""}`,
+    `Xong rồi ạ. ${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} (${brand.customer.name}): ${rows.length} ảnh${notes.length ? `, ${notes.join(", ")} (xem và tạo lại trên web)` : ""}. Em gửi ngay đây.${ideaLines}${styleNote}${catalogNote}${url ? `\nXem trên web: ${url}` : ""}`,
   );
 
   const settings = await getZaloSettings();

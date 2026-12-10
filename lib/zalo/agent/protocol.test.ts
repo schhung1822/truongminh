@@ -244,14 +244,35 @@ describe("mã tham chiếu", () => {
   });
 });
 
-describe("xin ý tưởng sản phẩm (D153)", () => {
+describe("lệnh thiết kế: cách điệu là mặc định (D154), ý tưởng sản phẩm khi được hỏi (D153)", () => {
   const facts = { workshopName: "Xưởng A", staffName: "Lan", staffRole: "Sale", groupName: null, hasRecentImage: false, lastCatalogImages: 3, sheetNames: [], pending: null, knownRefs: [], now: "thứ Tư 09/12/2026 17:00" };
-  it("có lệnh thiết kế nhận y_tuong thì dặn bật cờ đó, không hỏi lại và không tự đặt tên sản phẩm", () => {
+  it("không nêu sản phẩm thì dặn ra lệnh ngay để chương trình cách điệu, không hỏi lại và không tự đặt tên sản phẩm", () => {
     const p = buildSystemPrompt([{ name: "tao_thiet_ke_tu_catalog", usage: "chon*, san_pham, y_tuong", description: "Thiết kế." }], facts);
-    expect(p).toContain('ra lệnh thiết kế với "y_tuong": true và bỏ trống san_pham');
+    expect(p).toContain("bỏ trống cả san_pham lẫn y_tuong");
+    expect(p).toContain("Chương trình tự CÁCH ĐIỆU");
     expect(p).toContain("Không hỏi lại họ muốn sản phẩm gì");
+  });
+  it("y_tuong chỉ bật khi họ hỏi gợi ý sản phẩm mà không nói cách điệu", () => {
+    const p = buildSystemPrompt([{ name: "tao_thiet_ke_tu_catalog", usage: "chon*, san_pham, y_tuong", description: "Thiết kế." }], facts);
+    expect(p).toContain('mới ra lệnh thiết kế với "y_tuong": true và bỏ trống san_pham');
   });
   it("bot không có lệnh thiết kế (ví dụ bot chỉ tra cứu) thì không tốn dòng dặn này", () => {
     expect(buildSystemPrompt([{ name: "tim_khach", usage: "ten*", description: "Tìm khách." }], facts)).not.toContain("y_tuong");
+  });
+});
+
+describe("catalog đánh số mẫu liên tục (D155)", () => {
+  const facts = { workshopName: "Xưởng A", staffName: "Lan", staffRole: "Sale", groupName: null, hasRecentImage: false, lastCatalogImages: 2, sheetNames: [], pending: null, knownRefs: [], now: "thứ Năm 10/12/2026 09:00" };
+  const tools = [{ name: "tao_thiet_ke_tu_catalog", usage: "chon*, san_pham, y_tuong", description: "Thiết kế." }];
+  it('dặn "số 14", "mẫu 14", "ảnh 14" đều là mẫu 14 và nêu các khoảng số đang có', () => {
+    const p = buildSystemPrompt(tools, { ...facts, lastCatalogSamples: { ranges: "1-8, 9-16", count: 16 } });
+    expect(p).toContain("có 16 mẫu trên 2 ảnh, đánh số LIÊN TỤC (1-8, 9-16)");
+    expect(p).toContain('"số 14", "mẫu 14", "ảnh 14" đều là mẫu số 14');
+    expect(p).toContain('{"anh":null,"o":[14]}');
+  });
+  it("catalog cũ thì vẫn dặn chọn theo ảnh N số M", () => {
+    const p = buildSystemPrompt(tools, { ...facts, lastCatalogSamples: null });
+    expect(p).toContain('mỗi ảnh đánh số riêng (chọn theo "ảnh N số M")');
+    expect(p).not.toContain("LIÊN TỤC");
   });
 });

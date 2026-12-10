@@ -19,7 +19,7 @@ const DEFAULT_SETTINGS: Record<string, unknown> = {
   dailyLimitPerSale: 60,
   workshopName: "Xưởng in Trường Minh",
   footerNote: "",
-  labelMode: "overlay",
+  labelMode: "number",
 };
 
 async function main() {

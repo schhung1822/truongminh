@@ -91,7 +91,8 @@ export function buildPartImage(
   logoIsBadge: boolean,
   label?: { pos?: LabelPos; style?: LabelStyle },
   /** quality = chế độ chất lượng cao (D120): AI vẽ từng mảnh 2 x 2 rồi ghép thành ảnh 2 cột; bỏ qua cols/rows/tỉ lệ của trang mẫu */
-  opts: { quality?: boolean } = {},
+  /** firstNumber = số của ô đầu tiên, đánh liên tục qua các ảnh của phiên (D155); bỏ trống = ảnh cũ đánh số riêng từ 1 */
+  opts: { quality?: boolean; firstNumber?: number } = {},
 ): { error: string } | { data: BuiltImage } {
   const quality = opts.quality === true && materials.length > 0;
   const grid = quality ? stitchedGrid(materials.length) : { cols: sheet.cols, rows: sheet.rows };
@@ -100,6 +101,7 @@ export function buildPartImage(
     rows: grid.rows,
     title: partTitle(sheet.name, part.index, part.total),
     imageNumber,
+    ...(opts.firstNumber && opts.firstNumber > 0 ? { firstNumber: opts.firstNumber } : {}),
     ...(quality ? { quality: true } : {}),
     ...(part.total > 1 ? { part } : {}),
     ...(label?.pos ? { labelPos: label.pos } : {}),
@@ -207,12 +209,15 @@ export async function createCatalogSession(
   }
 
   const built: BuiltImage[] = [];
+  // số của mẫu chạy liên tục qua mọi ảnh của phiên (D155): ảnh 1 là 1-8, ảnh 2 là 9-16...
+  let firstNumber = 1;
   for (const { sheet, parts } of loaded) {
     for (const [i, materials] of parts.entries()) {
       // số thứ tự ảnh trong phiên chạy liên tục qua các trang mẫu: Ảnh 1, Ảnh 2...
-      const r = buildPartImage(sheetLayout(sheet), materials, template, settings.imageModel, built.length + 1, { index: i + 1, total: parts.length }, logo.isBadge, undefined, { quality });
+      const r = buildPartImage(sheetLayout(sheet), materials, template, settings.imageModel, built.length + 1, { index: i + 1, total: parts.length }, logo.isBadge, undefined, { quality, firstNumber });
       if ("error" in r) return { error: r.error };
       built.push(r.data);
+      firstNumber += materials.length;
     }
   }
   // hạn mức tính theo số tác vụ AI: ảnh chất lượng cao tốn mỗi mảnh một lượt
@@ -265,6 +270,7 @@ export async function createAllMaterialsSession(
 
   const layout = autoSheetLayout(logo.width, logo.height);
   const built: BuiltImage[] = [];
+  let firstNumber = 1;
   for (const [i, part] of parts.entries()) {
     const r = buildPartImage(
       { sheetId: null, name: ALL_MATERIALS_SHEET_NAME, cols: layout.cols, rows: layout.rows, resolution: settings.defaultResolution, aspectRatio: layout.aspectRatio },
@@ -275,10 +281,11 @@ export async function createAllMaterialsSession(
       { index: i + 1, total: parts.length },
       logo.isBadge,
       undefined,
-      { quality },
+      { quality, firstNumber },
     );
     if ("error" in r) return { error: r.error };
     built.push(r.data);
+    firstNumber += part.length;
   }
   // hạn mức tính theo số tác vụ AI: ảnh chất lượng cao tốn mỗi mảnh một lượt
   const quotaError = await assertQuota(user, totalTasks(built));
@@ -336,7 +343,7 @@ export async function retryImage(user: SessionUser, imageId: string): Promise<{ 
       oldSnap.part ?? { index: 1, total: 1 },
       session?.logo.isBadge ?? false,
       { pos: oldSnap.labelPos, style: oldSnap.labelStyle },
-      { quality },
+      { quality, firstNumber: oldSnap.firstNumber },
     );
     if ("error" in r) return { error: r.error };
     built = r.data;
@@ -367,7 +374,7 @@ export async function retryImage(user: SessionUser, imageId: string): Promise<{ 
       oldSnap.part ?? { index: 1, total: 1 },
       session?.logo.isBadge ?? false,
       { pos: oldSnap.labelPos, style: oldSnap.labelStyle },
-      { quality },
+      { quality, firstNumber: oldSnap.firstNumber },
     );
     if ("error" in r) return { error: r.error };
     built = r.data;

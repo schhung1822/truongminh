@@ -7,6 +7,7 @@ import { ASSISTANT_MARKER, STEP_SUFFIX, TOOL_RESULT_PREFIX } from "@/lib/zalo/ag
 import { LEARN_MARKER } from "@/lib/zalo/care-learn";
 import { PLAN_MARKER, POST_MARKER } from "@/lib/zalo/care-plan";
 import { IDEAS_MARKER } from "@/lib/design/ideas";
+import { STYLIZE_MARKER } from "@/lib/design/stylize";
 
 /**
  * Chat AI qua kie.ai (kiểu OpenAI: POST {KIE_API_BASE}/{model}/v1/chat/completions, "Authorization: Bearer <key>").
@@ -173,6 +174,28 @@ export class MockChat implements ChatProvider {
       const all = ["ví cầm tay", "ốp điện thoại", "móc khóa", "túi tote", "mũ lưỡi trai"].map((x) => `(Mock ${code}) ${x}`);
       return { text: `<text preserveWhitespace>{JSON.stringify({products:${JSON.stringify(all.slice(0, want))}},null,2)}</text>`, promptTokens: 30, completionTokens: 30 };
     }
+    // Cách điệu logo trên chất liệu (D154): vài kiểu giả theo hàng khắc / hàng cắt, viết kiểu đối tượng JavaScript (tên khóa
+    // không nháy) bọc thẻ như model thật hay làm, để thử luôn bước vớt của bộ đọc
+    if (sys.includes(STYLIZE_MARKER)) {
+      const usr = input.messages.find((m) => m.role === "user")?.content.map((p) => (p.type === "text" ? p.text : "")).join(" ") ?? "";
+      const want = Number(/đề xuất đúng (\d+) kiểu cách điệu/.exec(usr)?.[1] ?? 4);
+      const cut = usr.includes("(hàng cắt)");
+      const all = cut
+        ? [
+            ["Cắt ôm sát", "Cắt rời đúng theo hình logo.", "A single flat layer of the FRONT material cut out exactly along the logo's own silhouette."],
+            ["Nền cắt thủng", "Logo cắt thủng trên tấm nền bo góc.", "One rounded base sheet of the FRONT material with the logo cut out of it as openings, stencil style."],
+            ["Chữ rỗng", "Chỉ giữ đường bao của logo.", "Only an even contour band of each logo shape remains; the interiors are cut away."],
+            ["Khe sọc", "Thêm các khe sọc mảnh chạy ngang.", "The logo silhouette with a few thin parallel horizontal slits cut through it."],
+          ]
+        : [
+            ["Viền mảnh", "Cắt ôm sát logo, viền mảnh lớp dưới.", "Piece die-cut to the logo's silhouette with a thin even border of the BACK material around every part."],
+            ["Nền khắc nét", "Logo khắc nét trên tấm nền bo góc.", "One rounded base sheet of the untouched FRONT material with the logo engraved into it as fine line art showing the BACK material."],
+            ["Đường bao kép", "Chỉ khắc hai nét bao song song.", "The logo drawn only by two fine parallel engraved contour lines showing the BACK material; interiors untouched."],
+            ["Vân sọc", "Biểu tượng có vân sọc khắc thưa.", "Sparse fine diagonal hatch lines engraved inside the symbol only; lettering stays solid FRONT material."],
+          ];
+      const styles = all.slice(0, want).map(([name, desc, prompt]) => `{name: ${JSON.stringify(`(Mock) ${name}`)}, desc: ${JSON.stringify(desc)}, prompt: ${JSON.stringify(prompt)}}`);
+      return { text: `<text preserveWhitespace>{JSON.stringify({summary: "(Mock) Logo nét đậm, hợp khắc nét mảnh.", styles: [${styles.join(", ")}]},null,2)}</text>`, promptTokens: 40, completionTokens: 80 };
+    }
     // Rút bài học của nhóm (D152): trả vài gạch đầu dòng giả, bọc thẻ như model thật hay làm để thử cả bộ đọc
     if (sys.includes(LEARN_MARKER)) {
       const usr = input.messages.find((m) => m.role === "user")?.content.map((p) => (p.type === "text" ? p.text : "")).join(" ") ?? "";
@@ -221,7 +244,8 @@ export class MockChat implements ChatProvider {
       // vừa nhận kết quả một công cụ: nói lại cho người ra lệnh
       if (said.startsWith(TOOL_RESULT_PREFIX)) return reply({ say: `(Mock) ${said.slice(0, 300)}` });
       const t = said.toLowerCase();
-      const nums = [...t.matchAll(/số\s*(\d+(?:\s*(?:,|và|va)\s*\d+)*)/g)].flatMap((m) => m[1].match(/\d+/g) ?? []).map(Number);
+      // "số 3 và 14" hoặc "mẫu 14": số in trên ảnh catalog (D155: đánh liên tục qua mọi ảnh)
+      const nums = [...t.matchAll(/(?:số|mẫu)\s*(\d+(?:\s*(?:,|và|va)\s*\d+)*)/g)].flatMap((m) => m[1].match(/\d+/g) ?? []).map(Number);
       const image = /ảnh\s*(\d+)/.exec(t)?.[1];
       const customer = /khách\s+([^,.?!]+)/.exec(said)?.[1]?.trim();
       if (/xong chưa|tiến độ/.test(t)) return reply({ tool: "tien_do", args: {} });
@@ -266,7 +290,11 @@ export class MockChat implements ChatProvider {
           args: { ...(logoName ? { logo: logoName } : {}), ...(customer ? { khach: customer } : {}), ...(brandName ? { thuong_hieu: brandName } : {}), ...(code ? { chat_lieu: [code] } : {}), ...(/màu logo/.test(t) ? { mau_sac: "theo_logo" } : {}) },
         });
       }
-      if (nums.length) return reply({ tool: "tao_thiet_ke_tu_catalog", args: { chon: [{ anh: image ? Number(image) : null, o: nums }], san_pham: /móc khóa/.test(t) ? "móc khóa" : "tem nhãn" } });
+      // nêu sản phẩm thì đặt lên sản phẩm; không nêu thì để trống cho chương trình cách điệu (D154). "ảnh 14" không kèm số ô cũng là chọn mẫu.
+      if (nums.length || image) {
+        const product = /móc khóa/.test(t) ? "móc khóa" : /tem nhãn/.test(t) ? "tem nhãn" : null;
+        return reply({ tool: "tao_thiet_ke_tu_catalog", args: { chon: [{ anh: image ? Number(image) : null, o: nums }], ...(product ? { san_pham: product } : {}) } });
+      }
       if (/catalog|mẫu chất liệu|logo/.test(t)) return reply({ tool: "tao_catalog", args: { kieu: "bo_mac_dinh" } });
       if (customer) return reply({ tool: "tim_khach", args: { ten: customer } });
       if (/\?|không/.test(t)) return reply({ tool: "hoi_kien_thuc", args: { cau_hoi: said } });

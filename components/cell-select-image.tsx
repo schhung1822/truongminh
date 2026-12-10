@@ -27,6 +27,7 @@ export function CellSelectImage<T extends SelectableCell>({
   cols,
   rows,
   cells,
+  headerRatio,
   selected,
   onToggle,
   showNumbers = true,
@@ -37,6 +38,8 @@ export function CellSelectImage<T extends SelectableCell>({
   cols: number;
   rows: number;
   cells: T[];
+  /** chiều cao đầu trang của ảnh này so với chiều rộng (ảnh vẽ bằng khung cũ có đầu trang cao hơn); bỏ trống = khung hiện tại */
+  headerRatio?: number;
   /** id các chất liệu đang được chọn */
   selected: string[];
   onToggle: (cell: T) => void;
@@ -45,7 +48,7 @@ export function CellSelectImage<T extends SelectableCell>({
 }) {
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const regions = size
-    ? cellRegions({ finalWidth: size.w, finalHeight: size.h, aspectRatio, cols, rows, count: cells.length })
+    ? cellRegions({ finalWidth: size.w, finalHeight: size.h, aspectRatio, cols, rows, count: cells.length, headerRatio })
     : [];
 
   return (

@@ -11,7 +11,8 @@ import { PinThumb } from "@/components/pinterest/pin-thumb";
 import { requireUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { readAiState, readPinIds, standaloneDesignLabel } from "@/lib/jobs/ai-state";
-import { ON_PRODUCT_LABEL, readSessionMode, REF_LOGO_LABEL } from "@/lib/jobs/session-mode";
+import { ON_PRODUCT_LABEL, readSessionMode, REF_LOGO_LABEL, sessionModeLabel } from "@/lib/jobs/session-mode";
+import { STYLIZE_LABEL } from "@/lib/design/stylize";
 import { loadSessionViews } from "@/lib/jobs/views";
 import { canEditOwned } from "@/lib/permissions";
 import { listQuotes } from "@/lib/quoting/store";
@@ -77,7 +78,8 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
   /** thiết kế theo mẫu Pinterest: phiên thiết kế đi thẳng từ logo, không qua phiên ảnh chất liệu */
   const pinDesign = isDesign && !session.parentId;
   /** nhãn cạnh tên thương hiệu */
-  const typeLabel = !isDesign ? null : refLogo ? REF_LOGO_LABEL : onProduct ? ON_PRODUCT_LABEL : pinDesign ? standaloneDesignLabel(session.aiAnalysis) : "Bước 2: thiết kế";
+  const stylize = mode?.kind === "stylize" ? mode : null;
+  const typeLabel = !isDesign ? null : refLogo ? REF_LOGO_LABEL : onProduct ? ON_PRODUCT_LABEL : stylize ? STYLIZE_LABEL : pinDesign ? standaloneDesignLabel(session.aiAnalysis) : "Bước 2: thiết kế";
   /** các lượt con: thiết kế bước 2 của phiên catalog, hoặc các lượt gắn lên sản phẩm của phiên logo theo mẫu */
   const showChildren = (!isDesign || !!refLogo) && session.children.length > 0;
   // phiên do AI chọn chất liệu (D115): đang phân tích, phân tích hỏng, hoặc đã có nhận xét logo và lý do chọn từng chất liệu
@@ -127,6 +129,11 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
             <p className="mt-1 text-sm">
               Sản phẩm: <b>{session.productType}</b> · {session.variantsPerMaterial} phương án mỗi chất liệu
               {session.note ? ` · Ghi chú: ${session.note}` : ""}
+            </p>
+          )}
+          {stylize && (
+            <p className="mt-1 text-sm">
+              Mỗi chất liệu một ảnh gồm <b>{stylize.count || "vài"} kiểu khắc / cắt</b> khác nhau của chính logo này. AI xem logo và chất liệu, đề xuất các kiểu rồi mới vẽ.
             </p>
           )}
           {mode && (session.productType || session.note) && (
@@ -192,7 +199,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
           sessionId={session.id}
           initialImages={images}
           canRefinish={canEditOwned(user, session.createdById)}
-          designHref={catalogId && !mode ? `/sessions/${catalogId}/design` : undefined}
+          designHref={catalogId && (!mode || mode.kind === "stylize") ? `/sessions/${catalogId}/design` : undefined}
           productHref={refLogo ? `/sessions/${session.id}/product` : onProduct && session.parentId ? `/sessions/${session.parentId}/product` : undefined}
           isDesign={isDesign}
           labelMode={settings.labelMode}
@@ -261,7 +268,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
         <Card>
           <CardHeader>
             <CardTitle>{refLogo ? "Các lượt gắn lên sản phẩm" : "Các lượt thiết kế (bước 2)"}</CardTitle>
-            <CardDescription>{refLogo ? "Mỗi lượt là một lần gắn các ảnh logo đã tạo lên sản phẩm." : "Mỗi lượt là một lần thiết kế theo chất liệu khách chọn."}</CardDescription>
+            <CardDescription>{refLogo ? "Mỗi lượt là một lần gắn các ảnh logo đã tạo lên sản phẩm." : "Mỗi lượt là một lần cách điệu (hoặc thiết kế lên sản phẩm) theo chất liệu khách chọn."}</CardDescription>
           </CardHeader>
           <CardContent>
             <TileGrid>
@@ -273,7 +280,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
                   <FolderTile
                     key={c.id}
                     href={`/sessions/${c.id}`}
-                    name={c.productType ?? (refLogo ? "Gắn lên sản phẩm" : "Thiết kế")}
+                    name={c.productType ?? (refLogo ? "Gắn lên sản phẩm" : (sessionModeLabel(c.aiAnalysis) ?? "Thiết kế"))}
                     subtitle={`${fmt.format(c.createdAt)} · ${c.createdBy.name}`}
                     footer={
                       running > 0

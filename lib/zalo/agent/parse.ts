@@ -109,36 +109,72 @@ export function extractJson(raw: string): unknown | null {
 /** "ảnh 2 chọn số 3, 5" -> { image: 2, cells: [3, 5] }; không nói ảnh nào thì image = null */
 export type CatalogPick = { image?: number | null; cells: number[] };
 
-export type CatalogImageCells = { imageNumber: number; cells: { materialId: string; code: string; name: string }[] };
+/**
+ * Một ảnh catalog và các ô của nó. `firstNumber` = số in trên ô đầu tiên khi catalog đánh số mẫu LIÊN TỤC qua mọi ảnh (D155);
+ * không có = catalog cũ, mỗi ảnh đánh số riêng từ 1.
+ */
+export type CatalogImageCells = { imageNumber: number; firstNumber?: number; cells: { materialId: string; code: string; name: string }[] };
+
+/** Một mẫu đã chọn; `number` là số in trên ảnh (chỉ có khi chọn theo số, không có khi chọn theo mã). */
+export type PickedMaterial = { materialId: string; code: string; name: string; number?: number };
 
 export const MAX_DESIGN_MATERIALS = 10;
 
+/** Catalog đánh số mẫu liên tục cả phiên (D155): mọi ảnh đều có firstNumber. */
+export function isContinuous(images: CatalogImageCells[]): boolean {
+  return images.length > 0 && images.every((i) => !!i.firstNumber && i.firstNumber > 0);
+}
+
+/** Các khoảng số mẫu đang có trên catalog, để nói lại khi người ra lệnh đọc một số không tồn tại: "1-8, 9-16". */
+export function sampleRanges(images: CatalogImageCells[]): string {
+  return images
+    .filter((i) => i.cells.length > 0)
+    .map((i) => (i.cells.length === 1 ? `${i.firstNumber}` : `${i.firstNumber}-${i.firstNumber! + i.cells.length - 1}`))
+    .join(", ");
+}
+
 /**
- * Đổi các lựa chọn "ảnh N số M" (số ô tính từ 1 theo chiều đọc, trùng số in trên ảnh) và mã chất liệu thành danh sách chất liệu.
- * Trả về lỗi tiếng Việt dễ hiểu để bot hỏi lại nhân viên.
+ * Đổi các lựa chọn theo số in trên ảnh, và mã chất liệu, thành danh sách chất liệu. Trả về lỗi tiếng Việt dễ hiểu để bot hỏi
+ * lại nhân viên.
+ * - Catalog đánh số LIÊN TỤC (D155): chỉ cần số mẫu, "số 14", "mẫu 14", "ảnh 14" đều là mẫu 14. Số ảnh đi kèm (nếu AI vẫn
+ *   điền) bị bỏ qua; lựa chọn chỉ có số ảnh mà không có số ô thì chính số đó là số mẫu.
+ * - Catalog cũ (mỗi ảnh đánh số riêng từ 1): "ảnh N số M" như trước; không nói ảnh nào thì chỉ nhận khi catalog có một ảnh.
  */
 export function resolvePicks(
   images: CatalogImageCells[],
   picks: CatalogPick[],
   codes: string[],
-): { ok: true; materials: { materialId: string; code: string; name: string }[] } | { ok: false; error: string } {
-  const chosen = new Map<string, { materialId: string; code: string; name: string }>();
+): { ok: true; materials: PickedMaterial[] } | { ok: false; error: string } {
+  const chosen = new Map<string, PickedMaterial>();
 
-  for (const p of picks) {
-    let img: CatalogImageCells | undefined;
-    if (p.image == null) {
-      if (images.length !== 1) {
-        return { ok: false, error: `Số ${p.cells.join(", ")} nằm ở ảnh nào ạ? Phiên catalog có ${images.length} ảnh, anh/chị nói rõ "ảnh 2 số 3" giúp em.` };
+  if (isContinuous(images)) {
+    const byNumber = new Map<number, PickedMaterial>();
+    for (const img of images) img.cells.forEach((c, k) => byNumber.set(img.firstNumber! + k, { ...c, number: img.firstNumber! + k }));
+    for (const p of picks) {
+      const numbers = p.cells.length > 0 ? p.cells : p.image != null ? [p.image] : [];
+      for (const n of numbers) {
+        const hit = byNumber.get(n);
+        if (!hit) return { ok: false, error: `Catalog gần nhất không có mẫu số ${n} ạ (đang có các mẫu ${sampleRanges(images)}). Anh/chị xem lại số in trên ảnh giúp em.` };
+        if (!chosen.has(hit.materialId)) chosen.set(hit.materialId, hit);
       }
-      img = images[0];
-    } else {
-      img = images.find((i) => i.imageNumber === p.image);
-      if (!img) return { ok: false, error: `Em không thấy ảnh ${p.image} trong phiên catalog gần nhất (có ảnh ${images.map((i) => i.imageNumber).join(", ")}).` };
     }
-    for (const n of p.cells) {
-      const cell = img.cells[n - 1];
-      if (n < 1 || !cell) return { ok: false, error: `Ảnh ${img.imageNumber} không có ô số ${n} (chỉ có ${img.cells.length} ô).` };
-      chosen.set(cell.materialId, cell);
+  } else {
+    for (const p of picks) {
+      let img: CatalogImageCells | undefined;
+      if (p.image == null) {
+        if (images.length !== 1) {
+          return { ok: false, error: `Số ${p.cells.join(", ")} nằm ở ảnh nào ạ? Phiên catalog có ${images.length} ảnh, anh/chị nói rõ "ảnh 2 số 3" giúp em.` };
+        }
+        img = images[0];
+      } else {
+        img = images.find((i) => i.imageNumber === p.image);
+        if (!img) return { ok: false, error: `Em không thấy ảnh ${p.image} trong phiên catalog gần nhất (có ảnh ${images.map((i) => i.imageNumber).join(", ")}).` };
+      }
+      for (const n of p.cells) {
+        const cell = img.cells[n - 1];
+        if (n < 1 || !cell) return { ok: false, error: `Ảnh ${img.imageNumber} không có ô số ${n} (chỉ có ${img.cells.length} ô).` };
+        if (!chosen.has(cell.materialId)) chosen.set(cell.materialId, { ...cell, number: n });
+      }
     }
   }
 
@@ -146,10 +182,12 @@ export function resolvePicks(
   for (const code of codes) {
     const hit = all.find((c) => fold(c.code) === fold(code));
     if (!hit) return { ok: false, error: `Em không thấy chất liệu mã ${code} trong phiên catalog gần nhất.` };
-    chosen.set(hit.materialId, hit);
+    if (!chosen.has(hit.materialId)) chosen.set(hit.materialId, hit);
   }
 
-  if (chosen.size === 0) return { ok: false, error: 'Anh/chị muốn thiết kế chất liệu nào ạ? Nói theo số trên ảnh, ví dụ "ảnh 1 số 3 và 5".' };
+  if (chosen.size === 0) {
+    return { ok: false, error: isContinuous(images) ? 'Anh/chị muốn làm mẫu nào ạ? Nói theo số in trên ảnh, ví dụ "số 3 và 14".' : 'Anh/chị muốn thiết kế chất liệu nào ạ? Nói theo số trên ảnh, ví dụ "ảnh 1 số 3 và 5".' };
+  }
   if (chosen.size > MAX_DESIGN_MATERIALS) return { ok: false, error: `Mỗi lần thiết kế tối đa ${MAX_DESIGN_MATERIALS} chất liệu, anh/chị chọn ít lại giúp em.` };
   return { ok: true, materials: [...chosen.values()] };
 }

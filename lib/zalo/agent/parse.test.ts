@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractJson, resolvePicks, startsWithTag, stripTag, tagNames, type CatalogImageCells } from "./parse";
+import { extractJson, isContinuous, resolvePicks, sampleRanges, startsWithTag, stripTag, tagNames, type CatalogImageCells } from "./parse";
 
 describe("stripTag", () => {
   it("chưa đặt tên bot thì mọi tin là lệnh", () => {
@@ -109,5 +109,52 @@ describe("resolvePicks", () => {
     expect(resolvePicks(IMAGES, [], []).ok).toBe(false);
     const big: CatalogImageCells[] = [{ imageNumber: 1, cells: cells(12, "c") }];
     expect(resolvePicks(big, [{ image: 1, cells: Array.from({ length: 11 }, (_, i) => i + 1) }], []).ok).toBe(false);
+  });
+});
+
+describe("resolvePicks với catalog đánh số liên tục (D155)", () => {
+  // ảnh 1 mang mẫu 1-4, ảnh 2 mang mẫu 5-7
+  const CONT: CatalogImageCells[] = [
+    { imageNumber: 1, firstNumber: 1, cells: cells(4, "a") },
+    { imageNumber: 2, firstNumber: 5, cells: cells(3, "b") },
+  ];
+  it("chỉ cần số mẫu: số 6 nằm ở ảnh 2, không phải nói ảnh nào", () => {
+    const r = resolvePicks(CONT, [{ image: null, cells: [6, 2] }], []);
+    expect(r.ok && r.materials.map((m) => [m.materialId, m.number])).toEqual([
+      ["b2", 6],
+      ["a2", 2],
+    ]);
+  });
+  it('"ảnh 6" (AI điền số vào ô ảnh, không có số ô) cũng là mẫu 6', () => {
+    const r = resolvePicks(CONT, [{ image: 6, cells: [] }], []);
+    expect(r.ok && r.materials.map((m) => m.materialId)).toEqual(["b2"]);
+  });
+  it("AI vẫn điền số ảnh kèm số mẫu thì bỏ qua số ảnh", () => {
+    const r = resolvePicks(CONT, [{ image: 1, cells: [7] }], []);
+    expect(r.ok && r.materials.map((m) => m.materialId)).toEqual(["b3"]);
+  });
+  it("số không có trên catalog thì báo các khoảng số đang có", () => {
+    const r = resolvePicks(CONT, [{ image: null, cells: [9] }], []);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain("không có mẫu số 9");
+    if (!r.ok) expect(r.error).toContain("1-4, 5-7");
+  });
+  it("ảnh 1 hỏng (chỉ còn ảnh 2): số của ảnh 2 vẫn giữ nguyên, số của ảnh 1 báo không có", () => {
+    const only2 = [CONT[1]];
+    expect(resolvePicks(only2, [{ image: null, cells: [5] }], []).ok).toBe(true);
+    expect(resolvePicks(only2, [{ image: null, cells: [1] }], []).ok).toBe(false);
+  });
+  it("trộn số mẫu với mã chất liệu, bỏ trùng; chưa chọn gì thì hỏi theo cách nói mới", () => {
+    const r = resolvePicks(CONT, [{ image: null, cells: [5] }], ["b-1", "A-3"]);
+    expect(r.ok && r.materials.map((m) => m.materialId)).toEqual(["b1", "a3"]);
+    const none = resolvePicks(CONT, [], []);
+    expect(!none.ok && none.error).toContain('"số 3 và 14"');
+  });
+  it("catalog cũ (không có firstNumber) vẫn chọn theo ảnh và số ô như trước", () => {
+    expect(isContinuous(IMAGES)).toBe(false);
+    expect(isContinuous(CONT)).toBe(true);
+    expect(isContinuous([])).toBe(false);
+    expect(sampleRanges(CONT)).toBe("1-4, 5-7");
+    expect(sampleRanges([{ imageNumber: 1, firstNumber: 9, cells: cells(1, "z") }])).toBe("9");
   });
 });

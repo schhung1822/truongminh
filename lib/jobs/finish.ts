@@ -22,7 +22,8 @@ export async function fallbackImageNumber(sessionId: string, imageId: string): P
  */
 export async function renderFinal(
   img: { id: string; sessionId: string; layoutSnapshot: unknown },
-  brandName: string,
+  /** tên thương hiệu và tên khách hàng in ở đầu ảnh (số điện thoại lẫn trong tên được bỏ lúc vẽ) */
+  owner: { brand: string; customer?: string | null },
   original: Buffer,
 ): Promise<Buffer> {
   const snapshot = img.layoutSnapshot as LayoutSnapshot;
@@ -39,14 +40,20 @@ export async function renderFinal(
     cells = cells.map((c) => ({ ...c, groupName: c.groupName ?? byId.get(c.materialId)?.groupName, printTech: c.printTech ?? byId.get(c.materialId)?.printTech }));
   }
 
-  const number = snapshot.imageNumber ?? (await fallbackImageNumber(img.sessionId, img.id));
+  // ảnh cách điệu (D154): đánh số từng ô và in tên từng kiểu dưới ảnh
+  const stylize = snapshot.design?.stylize;
+  // Đầu ảnh không còn ghi "Ảnh N" (D156). Ảnh thiết kế (một ảnh một mẫu) lấy luôn số thứ tự của ảnh trong phiên làm số in
+  // trên ảnh, để "ảnh 2" trong lời bot và lệnh gắn logo vẫn chỉ đúng một ảnh; ảnh catalog thì theo số mẫu liên tục (D155).
+  const firstNumber = snapshot.design ? (snapshot.imageNumber ?? (await fallbackImageNumber(img.sessionId, img.id))) : snapshot.firstNumber;
   return finishImage({
+    ...(stylize?.ideas?.length ? { panels: { cols: stylize.cols, rows: stylize.rows, names: stylize.ideas.map((i) => i.name) } } : {}),
     original,
-    brandName,
-    imageLabel: number ? `Ảnh ${number}` : undefined,
+    brandName: owner.brand,
+    customerName: owner.customer ?? undefined,
     cols: snapshot.cols,
     rows: snapshot.rows,
     cells,
+    firstNumber,
     labelMode: snapshot.labelStyle ?? settings.labelMode,
     labelPos: snapshot.labelPos ?? settings.labelPos,
     workshopName: settings.workshopName,

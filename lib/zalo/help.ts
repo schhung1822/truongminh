@@ -146,7 +146,7 @@ function overview(c: HelpCtx): string {
   const tries: string[] = [];
   if (roleHas(c.role, "LOOKUP")) tries.push("• khách Cà phê Gió từng làm gì?");
   if (roleHas(c.role, "IMAGES") && canWrite(c)) tries.push("• làm catalog cho Cà phê Gió");
-  if (roleHas(c.role, "QUOTE")) tries.push("• tính giá hình 1 số 3, logo rộng 5 cm");
+  if (roleHas(c.role, "QUOTE")) tries.push("• tính giá số 3, logo rộng 5 cm");
   if (roleHas(c.role, "CARE") && c.care) tries.push(canWrite(c) ? "• lên kịch bản nhóm Cà phê Gió 2 ngày" : "• xem kịch bản nhóm Cà phê Gió");
   if (roleHas(c.role, "LOOKUP")) tries.push("• chất liệu ZY-12 dày bao nhiêu?");
 
@@ -186,10 +186,14 @@ const TOPIC_TEXT: Record<HelpTopic, (c: HelpCtx) => string> = {
       "   (AI tự chọn chất liệu hợp logo; muốn bộ chất liệu mặc định thì nói thêm “bộ mặc định”)",
       "2) Catalog cho khách đã có:",
       "   làm catalog cho Cà phê Gió",
-      "3) Thiết kế từ catalog vừa gửi (số in trên ảnh):",
-      "   ảnh 2 số 3 và 5 làm móc khóa",
-      "   Chưa biết làm sản phẩm gì: ảnh 4 số 4, gợi ý vài sản phẩm phù hợp (bot tự đề xuất theo chất liệu, mỗi sản phẩm một ảnh)",
-      "4) Thiết kế bằng mã chất liệu:",
+      "3) Cách điệu logo từ catalog vừa gửi (các mẫu đánh số liên tục qua mọi ảnh, chỉ cần đọc số):",
+      "   số 3 và 14",
+      "   Bot nhắc lại số đó là mã gì, tên gì rồi mới làm.",
+      "   Bot xem logo và chất liệu, nghĩ 4 kiểu khắc / cắt khác nhau rồi vẽ chung vào một ảnh cho mỗi chất liệu (hình logo và chất liệu giữ nguyên).",
+      "   Muốn xem logo trên một món đồ: số 3 và 14 làm móc khóa",
+      "   Chưa biết làm món gì: số 14, gợi ý vài sản phẩm phù hợp",
+      "4) Bằng mã chất liệu (không cần catalog):",
+      "   cách điệu logo Cà phê Gió bằng ZY-12 và SU-BAC",
       "   làm bảng tên cho Cà phê Gió bằng ZY-12 và SU-BAC",
       "5) Theo mẫu khách từng ưng:",
       "   tạo ảnh cho Cà phê Gió theo mẫu khách từng ưng",
@@ -235,9 +239,9 @@ const TOPIC_TEXT: Record<HelpTopic, (c: HelpCtx) => string> = {
       "Không tốn lượt tạo ảnh. Chỉ cần bề ngang HOẶC chiều cao logo, bot tự tính chiều kia.",
       "",
       "• Theo số trên catalog:",
-      "   tính giá hình 1 số 3, logo rộng 5 cm",
+      "   tính giá số 3, logo rộng 5 cm",
       "• Nhiều chất liệu, nhiều số lượng:",
-      "   tính giá ảnh 2 số 3 và 5, cao 3 cm, 500 1000 2000 cái",
+      "   tính giá số 3 và 14, cao 3 cm, 500 1000 2000 cái",
       "• Mẫu vừa thiết kế:",
       "   tính giá mẫu vừa thiết kế, logo rộng 5 cm",
       "• Theo mã chất liệu:",
@@ -308,7 +312,7 @@ const TOPIC_TEXT: Record<HelpTopic, (c: HelpCtx) => string> = {
       "👥 DÙNG BOT TRONG NHÓM KHÁCH",
       `• Luôn tag bot trước: gõ @ rồi chọn bot, sau đó nói việc. Không tag thì bot không làm gì.`,
       `   ${tag(c)} làm catalog cho logo này, thương hiệu Gió`,
-      `   ${tag(c)} tính giá hình 1 số 3, logo rộng 5 cm`,
+      `   ${tag(c)} tính giá số 3, logo rộng 5 cm`,
       `• Logo mới: gửi ảnh logo vào nhóm, phần chữ kèm ảnh ghi “${tag(c)} làm catalog cho logo này”. Ảnh gửi không tag thì bot không thấy (Zalo chỉ đưa bot tin có tag).`,
       "• Bot gửi ảnh và giá vào đúng nhóm đó, khách trong nhóm đọc được.",
       "• Khách nhắn hay tag bot thì bot không trả lời; tin của khách hiện ở Hộp thư Zalo trên web để bạn trả lời.",

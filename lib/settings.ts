@@ -16,9 +16,9 @@ export const settingsSchema = z.object({
   qualityDefault: z.boolean(),
   workshopName: z.string().trim().max(100),
   footerNote: z.string().trim().max(200),
-  /** dòng ghi chú ngay dưới tên xưởng ở chân ảnh */
+  /** dòng cảnh báo ở chân ảnh, cạnh logo của xưởng (D156) */
   footerDisclaimer: z.string().trim().max(100),
-  labelMode: z.enum(LABEL_STYLES.filter((x) => x !== "none") as ["overlay", "compact", "legend"]),
+  labelMode: z.enum(LABEL_STYLES.filter((x) => x !== "none") as ["number", "overlay", "compact", "legend"]),
   /** vị trí thẻ nhãn mặc định của ảnh mới (mỗi ảnh có thể chọn lại sau khi tạo) */
   labelPos: z.enum(LABEL_POSITIONS),
   /** ảnh thiết kế (bước 2) là ảnh đơn nên có tỉ lệ và độ phân giải riêng */
@@ -36,8 +36,8 @@ export const SETTING_DEFAULTS: Settings = {
   qualityDefault: false,
   workshopName: "Xưởng in Trường Minh",
   footerNote: "",
-  footerDisclaimer: "Hình minh họa",
-  labelMode: "overlay",
+  footerDisclaimer: "Hình do AI tạo, chỉ mang tính chất minh họa",
+  labelMode: "number",
   labelPos: "br",
   designAspectRatio: "1:1",
   designResolution: "2K",

@@ -19,6 +19,14 @@ describe("readSessionMode", () => {
     expect(readSessionMode(product)).toEqual({ kind: "onProduct", productPaths: ["mockups/b1/refs/aaaaaaaaaaaaaaaa.jpg"], pinIds: ["p1"] });
   });
 
+  it("đọc phiên cách điệu logo (D154), kể cả khi đi thẳng từ logo", () => {
+    expect(readSessionMode({ stylize: { count: 4 } })).toEqual({ kind: "stylize", count: 4 });
+    expect(readSessionMode({ stylize: { count: 3 }, direct: true })).toEqual({ kind: "stylize", count: 3 });
+    expect(readSessionMode({ stylize: {} })).toEqual({ kind: "stylize", count: 0 });
+    expect(sessionModeLabel({ stylize: { count: 4 } })).toBe("Cách điệu logo");
+    expect(standaloneDesignLabel({ stylize: { count: 4 }, direct: true })).toBe("Cách điệu logo");
+  });
+
   it("các kiểu phiên khác và dữ liệu lạ thì null", () => {
     for (const raw of [null, undefined, "x", [], {}, { direct: true, pinIds: [] }, { status: "ANALYZING" }, { picks: [] }, { refLogo: {} }, { refLogo: "x" }]) {
       expect(readSessionMode(raw)).toBeNull();

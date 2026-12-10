@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
-import { Loader2Icon, SparklesIcon } from "lucide-react";
+import { Loader2Icon, PackageIcon, ScissorsIcon, SparklesIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { DEFAULT_VARIANTS, MAX_VARIANTS, MIN_VARIANTS, validateDesignRequest } from "@/lib/design/assign";
 import { PRODUCT_TYPE_SUGGESTIONS } from "@/lib/design/product-types";
+import { DEFAULT_STYLES, MAX_STYLES, MIN_STYLES, validateStylizeRequest } from "@/lib/design/stylize";
 import { estimateCost, formatCostLabel } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 import type { QuotaInfo } from "../../new/sheets-steps";
@@ -53,6 +54,9 @@ export function DesignForm({
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<string[]>(initialSelected);
+  // mặc định là CÁCH ĐIỆU (D154): mỗi chất liệu một ảnh gồm vài kiểu khắc / cắt; "product" là cách cũ, đặt logo lên sản phẩm
+  const [mode, setMode] = useState<"stylize" | "product">("stylize");
+  const [styles, setStyles] = useState(DEFAULT_STYLES);
   const [productType, setProductType] = useState("");
   const [variants, setVariants] = useState(DEFAULT_VARIANTS);
   const [note, setNote] = useState("");
@@ -60,7 +64,9 @@ export function DesignForm({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const total = selected.length * variants;
+  const stylize = mode === "stylize";
+  // cách điệu: mỗi chất liệu đúng một ảnh (một lượt), các kiểu nằm chung trong ảnh đó
+  const total = stylize ? selected.length : selected.length * variants;
   const preferredTechniques = useMemo(() => {
     const set = new Set<string>();
     for (const img of images) {
@@ -71,14 +77,19 @@ export function DesignForm({
     return [...set];
   }, [images, selected]);
   const problem = useMemo(
-    () => (selected.length === 0 ? null : validateDesignRequest({ materialCount: selected.length, variants, productType: "x" })),
-    [selected.length, variants],
+    () =>
+      selected.length === 0
+        ? null
+        : stylize
+          ? validateStylizeRequest({ materialCount: selected.length, count: styles })
+          : validateDesignRequest({ materialCount: selected.length, variants, productType: "x" }),
+    [selected.length, variants, stylize, styles],
   );
   const cost = estimateCost(imageModel, Array(total).fill(resolution));
   const overQuota = quota !== null && total > quota.left;
-  const noStyles = styleNames.length === 0;
-  const canStart =
-    selected.length > 0 && productType.trim().length > 0 && !problem && !overQuota && !noStyles && !pending;
+  // "kiểu thiết kế" do quản trị viên quản lý chỉ dùng cho cách đặt lên sản phẩm
+  const noStyles = !stylize && styleNames.length === 0;
+  const canStart = selected.length > 0 && (stylize || productType.trim().length > 0) && !problem && !overQuota && !noStyles && !pending;
 
   function start() {
     setError(null);
@@ -87,13 +98,15 @@ export function DesignForm({
         const r = await createDesignSessionAction({
           parentSessionId,
           materialIds: selected,
+          mode,
+          styles,
           productType,
           variants,
           note,
-          styleRefPinIds: styleRefPins.map((p) => p.id),
+          styleRefPinIds: stylize ? [] : styleRefPins.map((p) => p.id),
         });
         if (r.error || !r.sessionId) return setError(r.error ?? "Không tạo được lượt thiết kế.");
-        toast.success("Đã bắt đầu thiết kế. Đang chuyển sang màn hình theo dõi tiến độ...");
+        toast.success(stylize ? "Đã bắt đầu. AI đang phân tích mẫu rồi sẽ vẽ các kiểu cách điệu..." : "Đã bắt đầu thiết kế. Đang chuyển sang màn hình theo dõi tiến độ...");
         router.push(`/sessions/${r.sessionId}`);
       } catch (e) {
         console.error("Bắt đầu thiết kế thất bại:", e);
@@ -115,7 +128,7 @@ export function DesignForm({
           <CardTitle>1. Chất liệu khách ưng ý</CardTitle>
           <CardDescription>
             Bấm vào một ảnh catalog, rồi bấm vào số của chất liệu khách chọn (một hoặc nhiều số, ở nhiều ảnh cũng được). Mỗi
-            chất liệu được chọn sẽ ra nhiều phương án thiết kế khác nhau.
+            chất liệu được chọn sẽ ra một ảnh gồm vài kiểu cách điệu khác nhau.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -125,54 +138,100 @@ export function DesignForm({
 
       <Card>
         <CardHeader>
-          <CardTitle>2. Sản phẩm cần thiết kế</CardTitle>
-          <CardDescription>Gõ loại sản phẩm hoặc bấm một gợi ý.</CardDescription>
+          <CardTitle>2. Cách làm</CardTitle>
+          <CardDescription>
+            Mặc định là cách điệu: giữ nguyên hình logo và chất liệu khách chọn, chỉ đổi kiểu khắc / cắt. Muốn xem logo trên một món đồ thì chọn <b>Đặt lên sản phẩm</b>.
+          </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1.5 sm:max-w-md">
-            <Label htmlFor="product-type">Loại sản phẩm</Label>
-            <Input
-              id="product-type"
-              value={productType}
-              onChange={(e) => setProductType(e.target.value)}
-              maxLength={200}
-              list="product-type-options"
-              placeholder="Ví dụ: móc khóa"
-              className="h-10"
-            />
-            <datalist id="product-type-options">
-              {PRODUCT_TYPE_SUGGESTIONS.map((p) => (
-                <option key={p} value={p} />
-              ))}
-            </datalist>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {PRODUCT_TYPE_SUGGESTIONS.map((p) => (
+          <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Cách làm">
+            {(
+              [
+                { value: "stylize", icon: ScissorsIcon, title: "Cách điệu logo", hint: "AI xem logo và chất liệu, nghĩ vài kiểu khắc / cắt khác nhau, vẽ chung vào một ảnh cho mỗi chất liệu." },
+                { value: "product", icon: PackageIcon, title: "Đặt lên sản phẩm", hint: "Cách cũ: tấm logo gắn lên một loại sản phẩm (móc khóa, ví, túi...), mỗi phương án một ảnh." },
+              ] as const
+            ).map((o) => (
               <button
-                key={p}
+                key={o.value}
                 type="button"
-                onClick={() => setProductType(p)}
+                role="radio"
+                aria-checked={mode === o.value}
+                onClick={() => setMode(o.value)}
                 className={cn(
-                  "rounded-full border px-3 py-1 text-sm transition-colors hover:bg-muted",
-                  productType === p && "border-primary bg-primary text-primary-foreground hover:bg-primary",
+                  "flex items-start gap-3 rounded-lg border p-3 text-left transition-colors hover:bg-muted",
+                  mode === o.value && "border-primary bg-primary/5 ring-1 ring-primary hover:bg-primary/5",
                 )}
               >
-                {p}
+                <o.icon className={cn("mt-0.5 size-5 shrink-0", mode === o.value ? "text-primary" : "text-muted-foreground")} />
+                <span className="min-w-0">
+                  <span className="block font-medium">{o.title}</span>
+                  <span className="block text-sm text-muted-foreground">{o.hint}</span>
+                </span>
               </button>
             ))}
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-[200px_1fr]">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="variants">Số phương án mỗi chất liệu</Label>
-              <NativeSelect id="variants" value={variants} onChange={(e) => setVariants(Number(e.target.value))}>
-                {Array.from({ length: MAX_VARIANTS - MIN_VARIANTS + 1 }, (_, i) => MIN_VARIANTS + i).map((n) => (
-                  <option key={n} value={n}>
-                    {n} phương án
-                  </option>
+          {!stylize && (
+            <>
+              <div className="flex flex-col gap-1.5 sm:max-w-md">
+                <Label htmlFor="product-type">Loại sản phẩm</Label>
+                <Input
+                  id="product-type"
+                  value={productType}
+                  onChange={(e) => setProductType(e.target.value)}
+                  maxLength={200}
+                  list="product-type-options"
+                  placeholder="Ví dụ: móc khóa"
+                  className="h-10"
+                />
+                <datalist id="product-type-options">
+                  {PRODUCT_TYPE_SUGGESTIONS.map((p) => (
+                    <option key={p} value={p} />
+                  ))}
+                </datalist>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {PRODUCT_TYPE_SUGGESTIONS.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setProductType(p)}
+                    className={cn(
+                      "rounded-full border px-3 py-1 text-sm transition-colors hover:bg-muted",
+                      productType === p && "border-primary bg-primary text-primary-foreground hover:bg-primary",
+                    )}
+                  >
+                    {p}
+                  </button>
                 ))}
-              </NativeSelect>
-            </div>
+              </div>
+            </>
+          )}
+
+          <div className="grid gap-4 sm:grid-cols-[200px_1fr]">
+            {stylize ? (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="styles">Số kiểu trong một ảnh</Label>
+                <NativeSelect id="styles" value={styles} onChange={(e) => setStyles(Number(e.target.value))}>
+                  {Array.from({ length: MAX_STYLES - MIN_STYLES + 1 }, (_, i) => MIN_STYLES + i).map((n) => (
+                    <option key={n} value={n}>
+                      {n} kiểu
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="variants">Số phương án mỗi chất liệu</Label>
+                <NativeSelect id="variants" value={variants} onChange={(e) => setVariants(Number(e.target.value))}>
+                  {Array.from({ length: MAX_VARIANTS - MIN_VARIANTS + 1 }, (_, i) => MIN_VARIANTS + i).map((n) => (
+                    <option key={n} value={n}>
+                      {n} phương án
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+            )}
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="design-note">Ghi chú thêm (không bắt buộc)</Label>
               <Textarea
@@ -181,18 +240,20 @@ export function DesignForm({
                 onChange={(e) => setNote(e.target.value)}
                 rows={2}
                 maxLength={1000}
-                placeholder="Ví dụ: khách thích tông màu trầm, logo đặt chính giữa, cần ảnh chụp trên nền gỗ"
+                placeholder={stylize ? "Ví dụ: khách thích kiểu tối giản, muốn có một kiểu nằm trong khung tròn" : "Ví dụ: khách thích tông màu trầm, logo đặt chính giữa, cần ảnh chụp trên nền gỗ"}
               />
             </div>
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <Label>Ảnh phong cách tham khảo (không bắt buộc)</Label>
-            <p className="text-xs text-muted-foreground">
-              Chọn một hoặc vài ảnh đã lưu trên Pinterest để AI tham khảo màu sắc, không khí, bối cảnh — logo và chất liệu vẫn vẽ đúng như đã chọn ở trên.
-            </p>
-            <PinterestStylePicker selected={styleRefPins} onSelect={setStyleRefPins} logoId={logoId} preferredTechniques={preferredTechniques} />
-          </div>
+          {!stylize && (
+            <div className="flex flex-col gap-1.5">
+              <Label>Ảnh phong cách tham khảo (không bắt buộc)</Label>
+              <p className="text-xs text-muted-foreground">
+                Chọn một hoặc vài ảnh đã lưu trên Pinterest để AI tham khảo màu sắc, không khí, bối cảnh — logo và chất liệu vẫn vẽ đúng như đã chọn ở trên.
+              </p>
+              <PinterestStylePicker selected={styleRefPins} onSelect={setStyleRefPins} logoId={logoId} preferredTechniques={preferredTechniques} />
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -214,6 +275,11 @@ export function DesignForm({
                 )}
               </AlertDescription>
             </Alert>
+          ) : stylize ? (
+            <p className="text-sm text-muted-foreground">
+              Với mỗi chất liệu, AI xem logo và ảnh chất liệu, đề xuất <b>{styles} kiểu khắc / cắt</b> hợp với công nghệ của chất liệu đó, rồi vẽ chung vào một ảnh
+              có đánh số từng kiểu. Hình logo và chất liệu được giữ nguyên. Ảnh {resolution}, khung tự chọn theo hình dáng logo.
+            </p>
           ) : (
             <p className="text-sm text-muted-foreground">
               Có {styleNames.length} kiểu thiết kế đang bật: <b>{styleNames.join(", ")}</b>. Các phương án của cùng một chất
@@ -222,7 +288,15 @@ export function DesignForm({
           )}
 
           <p className="text-base">
-            <b>{selected.length}</b> chất liệu × <b>{variants}</b> phương án = <b>{total}</b> ảnh
+            {stylize ? (
+              <>
+                <b>{selected.length}</b> chất liệu × 1 ảnh ({styles} kiểu) = <b>{total}</b> ảnh
+              </>
+            ) : (
+              <>
+                <b>{selected.length}</b> chất liệu × <b>{variants}</b> phương án = <b>{total}</b> ảnh
+              </>
+            )}
             {showCost && total > 0 && (
               <span className="text-amber-700">
                 {" "}
@@ -230,7 +304,7 @@ export function DesignForm({
               </span>
             )}
             {quota && <span className="text-muted-foreground"> · còn {quota.left} lượt hôm nay</span>}
-            {styleRefPins.length > 0 && <span className="text-muted-foreground"> · {styleRefPins.length} ảnh phong cách tham khảo</span>}
+            {!stylize && styleRefPins.length > 0 && <span className="text-muted-foreground"> · {styleRefPins.length} ảnh phong cách tham khảo</span>}
           </p>
 
           {problem && (
@@ -247,11 +321,11 @@ export function DesignForm({
           <div className="flex flex-wrap items-center gap-3">
             <Button type="button" className="h-12 px-6 text-base" onClick={start} disabled={!canStart}>
               {pending ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />}
-              {pending ? "Đang bắt đầu..." : "Bắt đầu thiết kế"}
+              {pending ? "Đang bắt đầu..." : stylize ? "Bắt đầu cách điệu" : "Bắt đầu thiết kế"}
             </Button>
             {!canStart && !pending && (
               <span className="text-sm text-muted-foreground">
-                {selected.length === 0 ? "Hãy chọn ít nhất một chất liệu." : !productType.trim() ? "Hãy nhập loại sản phẩm." : ""}
+                {selected.length === 0 ? "Hãy chọn ít nhất một chất liệu." : !stylize && !productType.trim() ? "Hãy nhập loại sản phẩm." : ""}
               </span>
             )}
           </div>

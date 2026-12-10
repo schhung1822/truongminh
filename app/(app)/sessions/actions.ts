@@ -5,7 +5,9 @@ import { after } from "next/server";
 import { requireUser } from "@/lib/auth/dal";
 import { retryAutoCatalogSession, runAutoCatalogAnalysis, startAutoCatalogSession } from "@/lib/jobs/auto";
 import { createAllMaterialsSession, createCatalogSession, retryImage } from "@/lib/jobs/create";
+import { DEFAULT_STYLES } from "@/lib/design/stylize";
 import { createDesignSession } from "@/lib/jobs/design";
+import { createStylizeSession } from "@/lib/jobs/stylize";
 import { createOnProductSession } from "@/lib/jobs/on-product";
 import { retryPinDesignSession, runPinDesignAnalysis, startPinDesignSession } from "@/lib/jobs/pin-design";
 import { createRefLogoSessions } from "@/lib/jobs/ref-logo";
@@ -112,10 +114,17 @@ export async function createPinDesignSessionAction(input: {
   return r;
 }
 
-/** Bước 2: tạo các ảnh thiết kế cho những chất liệu khách đã chọn. */
+/**
+ * Bước 2: tạo ảnh cho những chất liệu khách đã chọn. Mặc định (`mode` = "stylize", D154) là CÁCH ĐIỆU: mỗi chất liệu một ảnh
+ * gồm `styles` kiểu khắc / cắt khác nhau của chính logo đó; AI phân tích mẫu rồi mới vẽ, đều chạy nền. `mode` = "product" là
+ * cách cũ: đặt tấm logo lên một loại sản phẩm, mỗi chất liệu `variants` phương án.
+ */
 export async function createDesignSessionAction(input: {
   parentSessionId: string;
   materialIds: string[];
+  mode?: "stylize" | "product";
+  /** số kiểu cách điệu trong một ảnh (chế độ cách điệu) */
+  styles?: number;
   productType: string;
   variants: number;
   note: string;
@@ -123,7 +132,15 @@ export async function createDesignSessionAction(input: {
   styleRefPinIds?: string[];
 }): Promise<{ error?: string; sessionId?: string }> {
   const user = await requireUser();
-  const r = await createDesignSession(user, input);
+  const r =
+    input?.mode === "product"
+      ? await createDesignSession(user, input)
+      : await createStylizeSession(user, {
+          parentSessionId: String(input?.parentSessionId ?? ""),
+          materialIds: Array.isArray(input?.materialIds) ? input.materialIds.filter((x): x is string => typeof x === "string").slice(0, 50) : [],
+          count: Number(input?.styles ?? DEFAULT_STYLES),
+          note: String(input?.note ?? ""),
+        });
   if (r.sessionId) {
     const id = r.sessionId;
     after(() => kickSession(id));

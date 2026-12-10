@@ -45,6 +45,12 @@ function StyleDiagram({ style }: { style: LabelStyle }) {
         </span>
       </Frame>
     );
+  if (style === "number")
+    return (
+      <Frame>
+        <span className="absolute top-1 left-1 flex size-3.5 items-center justify-center rounded-full bg-black/75 text-[8px] leading-none text-white">1</span>
+      </Frame>
+    );
   if (style === "legend")
     return (
       <span className="block">

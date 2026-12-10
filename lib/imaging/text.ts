@@ -130,3 +130,46 @@ export async function renderTextFit(opts: {
   }
   return best ?? (await renderText({ ...opts, text: "…" }));
 }
+
+/** Chuỗi `text` cắt bớt (thêm "…") cho vừa `maxWidth` khi vẽ bằng cỡ và kiểu chữ đã cho; vừa sẵn thì trả nguyên. */
+export async function fitString(opts: { text: string; size: number; weight?: FontWeight; maxWidth: number }): Promise<string> {
+  const clean = opts.text.replace(/\s+/g, " ").trim();
+  if (!clean || (await renderText({ ...opts, text: clean })).width <= opts.maxWidth) return clean;
+  const chars = [...clean];
+  let lo = 1;
+  let hi = chars.length - 1;
+  let best = "…";
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const candidate = chars.slice(0, mid).join("").trimEnd() + "…";
+    if ((await renderText({ ...opts, text: candidate })).width <= opts.maxWidth) {
+      best = candidate;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return best;
+}
+
+/**
+ * Vẽ MỘT dòng chữ gồm nhiều đoạn khác màu (cùng cỡ, cùng kiểu chữ). Vẽ chung một lần để các đoạn nằm trên cùng một chân
+ * chữ: vẽ riêng từng đoạn rồi ghép thì đoạn có dấu cao hoặc nét xuống thấp bị lệch so với đoạn bên cạnh.
+ */
+export async function renderSpans(opts: { parts: { text: string; color: string }[]; size: number; weight?: FontWeight }): Promise<TextImage> {
+  const font = FONTS[opts.weight ?? "regular"];
+  const parts = opts.parts.filter((p) => p.text.length > 0);
+  if (parts.length === 0) return renderText({ text: "", size: opts.size });
+  const { data, info } = await sharp({
+    text: {
+      text: parts.map((p) => `<span foreground="${p.color}">${escapeMarkup(p.text)}</span>`).join(""),
+      font: `${font.family} ${Math.max(6, Math.round(opts.size))}`,
+      fontfile: path.join(FONT_DIR, font.file),
+      rgba: true,
+      dpi: 72,
+    },
+  })
+    .png()
+    .toBuffer({ resolveWithObject: true });
+  return { input: data, width: info.width, height: info.height };
+}

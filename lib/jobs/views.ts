@@ -3,10 +3,11 @@ import type { SessionUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { canEditOwned } from "@/lib/permissions";
 import { fileUrl } from "@/lib/storage";
+import { headerRatioOf } from "@/lib/imaging/geometry";
 import { hintForError } from "./error-hint";
 import { compareSessionImages } from "./order";
 import { expectedDurationMs } from "./progress";
-import type { LayoutSnapshot } from "./snapshot";
+import { cellNumber, type LayoutSnapshot } from "./snapshot";
 import type { ImageView } from "./view";
 
 /** Danh sách ảnh của một phiên để hiển thị: mỗi "chỗ" chỉ lấy bản mới nhất (bỏ các bản đã được tạo lại). */
@@ -46,10 +47,20 @@ export async function loadSessionViews(sessionId: string, user: SessionUser): Pr
               cols: snapshot.cols,
               rows: snapshot.rows,
               aspectRatio: img.aspectRatio,
-              cells: snapshot.cells.map((c, i) => ({ number: i + 1, materialId: c.materialId, code: c.code, name: c.name })),
+              headerRatio: headerRatioOf(snapshot.frame),
+              continuous: !!snapshot.firstNumber,
+              cells: snapshot.cells.map((c, i) => ({ number: cellNumber(snapshot, i), materialId: c.materialId, code: c.code, name: c.name, groupName: c.groupName })),
             }
           : null,
       quality: snapshot.quality === true,
+      stylize:
+        img.kind === "DESIGN" && snapshot.design?.stylize
+          ? {
+              styles: (snapshot.design.stylize.ideas ?? []).map((i) => ({ name: i.name, desc: i.desc })),
+              summary: snapshot.design.stylize.summary ?? "",
+              byAi: snapshot.design.stylize.source !== "default",
+            }
+          : null,
     };
   });
 }

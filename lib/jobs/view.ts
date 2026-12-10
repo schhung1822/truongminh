@@ -4,12 +4,18 @@ import type { ErrorHint } from "./error-hint";
 /** Dạng dữ liệu ảnh gửi xuống trình duyệt (không có thông tin nhạy cảm). Dùng chung cho server và client. */
 export type ImageStatusValue = "PENDING" | "PROCESSING" | "SUCCESS" | "FAILED";
 
-/** Các ô của một ảnh catalog, để chọn chất liệu bằng cách bấm vào số trên ảnh. */
+/**
+ * Các ô của một ảnh catalog, để chọn chất liệu bằng cách bấm vào số trên ảnh. `number` là số in trên ô: liên tục qua mọi
+ * ảnh của phiên khi `continuous` (D155), còn ảnh tạo trước đó đánh số riêng từng ảnh từ 1.
+ */
 export type PickInfo = {
   cols: number;
   rows: number;
   aspectRatio: string;
-  cells: { number: number; materialId: string; code: string; name: string }[];
+  /** chiều cao đầu trang của ảnh đang lưu so với chiều rộng ảnh (khung cũ và khung D156 khác nhau), để đặt vùng bấm lên ô */
+  headerRatio: number;
+  continuous: boolean;
+  cells: { number: number; materialId: string; code: string; name: string; groupName?: string }[];
 };
 
 export type ImageView = {
@@ -40,6 +46,11 @@ export type ImageView = {
   pick: PickInfo | null;
   /** ảnh tạo ở chế độ chất lượng cao (D120): AI vẽ từng mảnh 4 chất liệu rồi ghép */
   quality: boolean;
+  /**
+   * Ảnh cách điệu (D154): các kiểu khắc / cắt theo đúng số in trên ảnh. `styles` rỗng = AI chưa phân tích xong;
+   * `byAi` = false khi AI không đề xuất được nên hệ thống dùng bộ kiểu dựng sẵn. Ảnh khác thì null.
+   */
+  stylize: { styles: { name: string; desc: string }[]; summary: string; byAi: boolean } | null;
 };
 
 export const FINAL_STATUSES: ImageStatusValue[] = ["SUCCESS", "FAILED"];

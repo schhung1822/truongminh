@@ -8,6 +8,17 @@ export type LayoutSnapshot = {
   title: string;
   /** số thứ tự ảnh trong phiên (1, 2, 3...), in ở đầu ảnh dạng "Ảnh 1"; giữ nguyên khi tạo lại */
   imageNumber?: number;
+  /**
+   * Số của Ô ĐẦU TIÊN trong ảnh catalog này (D155): các mẫu của một phiên được đánh số LIÊN TỤC qua mọi ảnh (ảnh 1 là 1-8,
+   * ảnh 2 là 9-16...), để người xem chỉ cần nhớ "mẫu 14". Ô thứ i (tính từ 0) mang số firstNumber + i. Không có trường
+   * này = ảnh tạo trước D155, đánh số riêng từng ảnh từ 1 (dùng hàm cellNumber để đọc).
+   */
+  firstNumber?: number;
+  /**
+   * Phiên bản khung (đầu trang, chân trang) của ảnh hoàn thiện ĐANG LƯU, ghi mỗi lần vẽ (D156). Không có = khung cũ, đầu
+   * trang trắng cao hơn. Giao diện dùng headerRatioOf (lib/imaging/geometry.ts) để đặt vùng bấm lên từng ô.
+   */
+  frame?: number;
   /** trang mẫu dài được chia thành nhiều ảnh: đây là ảnh thứ index trong total ảnh của trang (title đã có "(2/10)") */
   part?: { index: number; total: number };
   /** vị trí thẻ nhãn chất liệu do người dùng chọn cho ảnh này; chưa chọn thì dùng mặc định trong Cấu hình */
@@ -44,8 +55,20 @@ export type LayoutSnapshot = {
      * sản phẩm; KHÔNG gửi lại logo gốc hay chất liệu. Xem lib/jobs/on-product.ts.
      */
     onProduct?: { sourceImageId: string; productPath?: string; pinId?: string };
+    /**
+     * Ảnh "cách điệu logo trên chất liệu" (D154): một ảnh gồm `count` ô (lưới `cols` x `rows` BÊN TRONG ảnh AI, khác với
+     * cols / rows của bản chụp vốn luôn là 1 x 1 vì ảnh chỉ có một chất liệu), mỗi ô một kiểu khắc / cắt. `ideas` trống
+     * nghĩa là AI chat CHƯA phân tích: việc đó chạy ngay trước khi gửi ảnh đi vẽ (lib/jobs/stylize.ts) rồi ghi kết quả
+     * vào đây. `source`: "ai" = AI đề xuất, "default" = AI không đề xuất được nên dùng bộ kiểu dựng sẵn.
+     */
+    stylize?: { count: number; cols: number; rows: number; ideas?: { name: string; desc: string; prompt: string }[]; summary?: string; source?: "ai" | "default" };
   };
 };
+
+/** Số in trên ô thứ `index` (tính từ 0) của một ảnh catalog: liên tục cả phiên nếu ảnh có firstNumber (D155), không thì từ 1. */
+export function cellNumber(snap: Pick<LayoutSnapshot, "firstNumber">, index: number): number {
+  return (snap.firstNumber && snap.firstNumber > 0 ? snap.firstNumber : 1) + index;
+}
 
 /** Mọi PinterestPin.id một ảnh đã dùng (ảnh phong cách, hoặc mẫu sản phẩm để gắn logo), để ghi thống kê pin được dùng. */
 export function getUsedPinIds(snap: Pick<LayoutSnapshot, "design">): string[] {

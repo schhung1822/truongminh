@@ -14,6 +14,7 @@ import type { BuiltImage } from "./built";
 import { assertQuota, todayKey } from "./limits";
 import { rebuildOnProductImage } from "./on-product";
 import { rebuildRefLogoImage } from "./ref-logo";
+import { rebuildStylizeImage } from "./stylize";
 import { getStyleRefPinIds, type LayoutSnapshot } from "./snapshot";
 import { getActiveTemplate, type Template } from "./template";
 
@@ -307,10 +308,11 @@ export async function rebuildDesignImage(old: {
   aspectRatio: string;
   resolution: string;
 }): Promise<{ error: string } | { data: BuiltImage }> {
-  // hai loại ảnh của D146 không có kiểu thiết kế, dựng lại theo cách riêng
+  // hai loại ảnh của D146 và ảnh cách điệu (D154) không có kiểu thiết kế, dựng lại theo cách riêng
   const special = (old.layoutSnapshot as LayoutSnapshot).design;
   if (special?.onProduct) return rebuildOnProductImage(old);
   if (special?.refLogo) return rebuildRefLogoImage(old);
+  if (special?.stylize) return rebuildStylizeImage(old);
   if (!old.materialId || !old.designStyleId) return { error: "Ảnh thiết kế này thiếu thông tin để tạo lại." };
   const [session, material, style, settings] = await Promise.all([
     db.consultSession.findUnique({ where: { id: old.sessionId }, select: { productType: true, note: true, logo: { select: { isBadge: true } } } }),

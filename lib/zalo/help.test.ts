@@ -69,7 +69,7 @@ describe("/help tổng quan", () => {
 describe("/help <mục>", () => {
   it("mục chi tiết có câu mẫu và con số giới hạn thật", () => {
     const anh = helpText(ctx(), "anh");
-    expect(anh).toContain("ảnh 2 số 3 và 5 làm móc khóa");
+    expect(anh).toContain("số 3 và 14 làm móc khóa");
     expect(anh).toMatch(/tối đa \d+ chất liệu/);
     expect(helpText(ctx(), "giá")).toContain("lưu báo giá");
     expect(helpText(ctx(), "nhom")).toContain("@TM Bot tính giá");

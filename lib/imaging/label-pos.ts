@@ -7,13 +7,15 @@
  * Kiểu nhãn:
  * - overlay: thẻ đầy đủ "[mã] tên / loại · công nghệ in" trong mỗi ô
  * - compact: thẻ gọn, hẹp (tối đa 40% bề rộng ô), tên xuống dòng; hợp với nhãn dài che logo
+ * - number: chỉ đánh số nhỏ trên ô, ảnh gọn nhất; mã và tên xem ở danh sách mẫu trên web, bot Zalo tự báo khi chọn (D155)
  * - legend: chỉ đánh số nhỏ trên ô, tên đầy đủ ở bảng chú giải dưới ảnh (không che ảnh)
  * - none: không ghi nhãn
  */
-export const LABEL_STYLES = ["overlay", "compact", "legend", "none"] as const;
+export const LABEL_STYLES = ["number", "overlay", "compact", "legend", "none"] as const;
 export type LabelStyle = (typeof LABEL_STYLES)[number];
 
 export const LABEL_STYLE_TEXT: Record<LabelStyle, string> = {
+  number: "Chỉ đánh số",
   overlay: "Thẻ đầy đủ",
   compact: "Thẻ gọn",
   legend: "Đánh số + chú giải",
@@ -21,6 +23,7 @@ export const LABEL_STYLE_TEXT: Record<LabelStyle, string> = {
 };
 
 export const LABEL_STYLE_HINT: Record<LabelStyle, string> = {
+  number: "Số nhỏ trên ô, không ghi mã và tên trong ảnh",
   overlay: "Mã và tên trên một dòng, rộng bằng nội dung",
   compact: "Thẻ hẹp, tên xuống dòng, ít che logo",
   legend: "Số nhỏ trên ô, tên ghi ở bảng dưới ảnh",

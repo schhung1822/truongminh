@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import { getProvider } from "@/lib/providers";
 import { ProviderFatalError, ProviderRateLimitError } from "@/lib/providers/types";
+import { FRAME_VERSION } from "@/lib/imaging/geometry";
 import { stitchTiles } from "@/lib/imaging/stitch";
 import { toWebp } from "@/lib/imaging/webp";
 import { getStorage } from "@/lib/storage";
@@ -15,6 +16,7 @@ import { ensurePinterestPinUrl, PinterestReferenceError } from "./pinterest-refe
 import { finishKindOf } from "@/lib/prompts/finish";
 import { ensureLogoUrl, ensureMaterialUrl, ensureTaggedMaterialUrl, MissingReferenceFileError, missingReferenceMessage, NoReferenceError } from "./references";
 import { getStyleRefPinIds, MAX_ATTEMPTS, type LayoutSnapshot } from "./snapshot";
+import { ensureStylizeAnalysis } from "./stylize";
 import { readTiles, TILE_ASPECT, type ImageTile } from "./tiles";
 import { MAX_REFERENCE_IMAGES } from "@/lib/image-options";
 import {
@@ -177,12 +179,15 @@ export async function submitImage(imageId: string): Promise<void> {
   }
 
   try {
-    const snapshot = img.layoutSnapshot as unknown as LayoutSnapshot;
+    // Ảnh cách điệu (D154) chưa có các kiểu: AI chat xem logo và chất liệu, đề xuất kiểu khắc / cắt, rồi mới có lời dặn vẽ
+    const stylized = img.kind === "DESIGN" ? await ensureStylizeAnalysis(img) : null;
+    const snapshot = stylized?.layoutSnapshot ?? (img.layoutSnapshot as unknown as LayoutSnapshot);
+    const promptUsed = stylized?.promptUsed ?? img.promptUsed;
     /** Gửi một tác vụ thường (không chia mảnh) với đúng các ảnh tham chiếu đã chuẩn bị, rồi chuyển ảnh sang PROCESSING. */
     const send = async (inputUrls: string[]) => {
       const { taskId } = await getProvider().createTask({
         model: img.model,
-        prompt: img.promptUsed,
+        prompt: promptUsed,
         inputUrls,
         aspectRatio: img.aspectRatio,
         resolution: img.resolution,
@@ -413,7 +418,7 @@ type FinalizeRow = NonNullable<Awaited<ReturnType<typeof loadForFinalize>>>;
 function loadForFinalize(imageId: string) {
   return db.generatedImage.findUnique({
     where: { id: imageId },
-    include: { session: { include: { logo: { include: { brand: true } } } } },
+    include: { session: { include: { logo: { include: { brand: { include: { customer: { select: { name: true } } } } } } } } },
   });
 }
 
@@ -433,7 +438,8 @@ async function finalizeWith(imageId: string, getOriginal: (img: FinalizeRow) => 
     const originalKey = mockupKey(brandId);
     await storage.put(originalKey, await toWebp(buffer), { contentType: "image/webp" }); // giữ ảnh gốc ngay: link của nhà cung cấp sẽ hết hạn
 
-    const final = await renderFinal(img, img.session.logo.brand.name, buffer); // vẽ từ ảnh gốc chưa nén, đã ra WebP
+    const { brand } = img.session.logo;
+    const final = await renderFinal(img, { brand: brand.name, customer: brand.customer.name }, buffer); // vẽ từ ảnh gốc chưa nén, đã ra WebP
     const finalKey = mockupKey(brandId);
     await storage.put(finalKey, final, { contentType: "image/webp" });
 
@@ -443,6 +449,8 @@ async function finalizeWith(imageId: string, getOriginal: (img: FinalizeRow) => 
         status: "SUCCESS",
         originalPath: originalKey,
         finalPath: finalKey,
+        // phiên bản khung vừa vẽ (đầu trang cao bao nhiêu), để web đặt vùng bấm lên từng ô cho đúng
+        layoutSnapshot: { ...(img.layoutSnapshot as object), frame: FRAME_VERSION } as Prisma.InputJsonValue,
         errorMessage: null,
         lastPolledAt: null,
         ...(credits !== undefined ? { costCredits: credits } : {}),

@@ -62,8 +62,12 @@ export type PlanExec =
    * đề xuất cho chất liệu đó, mỗi sản phẩm một ảnh (thay cho các phương án của cùng một sản phẩm). Chốt sẵn ở đây để lúc người
    * ra lệnh đồng ý, bot làm đúng các sản phẩm đã nêu trong câu hỏi xác nhận.
    */
-  | { kind: "design_catalog"; parentSessionId: string; materialIds: string[]; productType: string; variants: number; note: string; productIdeas?: Record<string, string[]> }
-  | { kind: "design_direct"; logoId: string; materialIds: string[]; pinIds: string[]; productType: string; variants: number; note: string; productIdeas?: Record<string, string[]> }
+  /**
+   * `stylize` (D154): CÁCH ĐIỆU thay vì đặt lên sản phẩm; giá trị là số kiểu khắc / cắt trong một ảnh, mỗi chất liệu một ảnh.
+   * Khi có trường này thì productType, variants, pinIds và productIdeas không dùng.
+   */
+  | { kind: "design_catalog"; parentSessionId: string; materialIds: string[]; productType: string; variants: number; note: string; productIdeas?: Record<string, string[]>; stylize?: number; /** các mẫu đã chọn viết sẵn ("Mẫu 14: mã - tên"), để lời nhận việc nhắc lại (D155) */ labels?: string[] }
+  | { kind: "design_direct"; logoId: string; materialIds: string[]; pinIds: string[]; productType: string; variants: number; note: string; productIdeas?: Record<string, string[]>; stylize?: number; labels?: string[] }
   | { kind: "design_pins"; logoId: string; pinIds: string[]; materialCount: number; productType: string; variants: number; note: string }
   /**
    * làm logo theo ẢNH MẪU tham chiếu gửi trong cuộc chat (D147). `logoId` = logo đã có trong hệ thống; null = logo MỚI, lấy từ

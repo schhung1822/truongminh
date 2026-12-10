@@ -41,7 +41,7 @@ describe("ảnh hoàn thiện của logo không dùng chất liệu của xưở
   it("vẽ được ảnh không có ô chất liệu nào (không nhãn) ở mọi kiểu nhãn", async () => {
     const original = await image(600, 600);
     for (const labelMode of ["overlay", "compact", "legend", "none"] as const) {
-      const out = await finishImage({ original, brandName: "Cà phê Ánh Dương", imageLabel: "Ảnh 1", cols: 1, rows: 1, cells: [], labelMode, workshopName: "Xưởng in Trường Minh", footerNote: "" });
+      const out = await finishImage({ original, brandName: "Cà phê Ánh Dương", cols: 1, rows: 1, cells: [], labelMode, workshopName: "Xưởng in Trường Minh", footerNote: "" });
       const meta = await sharp(out).metadata();
       expect(meta.width).toBe(600);
       expect(meta.height).toBeGreaterThan(600); // có thêm đầu trang và chân trang
