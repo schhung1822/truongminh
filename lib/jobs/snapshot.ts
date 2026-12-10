@@ -61,7 +61,19 @@ export type LayoutSnapshot = {
      * nghĩa là AI chat CHƯA phân tích: việc đó chạy ngay trước khi gửi ảnh đi vẽ (lib/jobs/stylize.ts) rồi ghi kết quả
      * vào đây. `source`: "ai" = AI đề xuất, "default" = AI không đề xuất được nên dùng bộ kiểu dựng sẵn.
      */
-    stylize?: { count: number; cols: number; rows: number; ideas?: { name: string; desc: string; prompt: string }[]; summary?: string; source?: "ai" | "default" };
+    stylize?: {
+      /** số ô trong ảnh này */
+      count: number;
+      cols: number;
+      rows: number;
+      ideas?: { name: string; desc: string; prompt: string }[];
+      summary?: string;
+      source?: "ai" | "default";
+      /** số in trên ô đầu tiên; các mẫu đánh số liên tục qua mọi ảnh của phiên (D160). Ảnh cũ không có = đánh số từ 1 */
+      first?: number;
+      /** ảnh là một phần của bộ trên 4 mẫu cùng chất liệu: các ảnh chia nhau thư viện hướng thiết kế để không mẫu nào trùng (D160) */
+      batch?: { seed: string; sizes: number[]; index: number };
+    };
   };
 };
 

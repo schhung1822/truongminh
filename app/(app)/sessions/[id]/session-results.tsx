@@ -1,5 +1,6 @@
 "use client";
 
+import { Popover } from "@base-ui/react/popover";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
@@ -7,6 +8,7 @@ import {
   AlertTriangleIcon,
   CheckCircle2Icon,
   CheckIcon,
+  CircleHelpIcon,
   DownloadIcon,
   FileTextIcon,
   Loader2Icon,
@@ -582,25 +584,8 @@ function ImageCard({
           </div>
         )}
 
-        {/* ảnh cách điệu (D154): tên và ý của từng kiểu, theo đúng số in trên ảnh */}
-        {img.stylize && img.status === "SUCCESS" && img.stylize.styles.length > 0 && (
-          <div className="rounded-lg border bg-muted/30 px-3 py-2 text-sm">
-            {img.stylize.summary && <p className="mb-1.5 text-xs text-muted-foreground">AI nhận xét: {img.stylize.summary}</p>}
-            {!img.stylize.byAi && (
-              <p className="mb-1.5 text-xs text-amber-700">AI chưa phân tích được mẫu này nên hệ thống dùng các kiểu mặc định. Bấm Tạo lại để AI phân tích lại.</p>
-            )}
-            <ol className="flex flex-col gap-1">
-              {img.stylize.styles.map((s, i) => (
-                <li key={i} className="flex gap-2">
-                  <span className="w-5 shrink-0 text-right font-medium tabular-nums">{i + 1}.</span>
-                  <span className="min-w-0">
-                    <b>{s.name}</b>
-                    {s.desc && s.desc !== s.name ? <span className="text-muted-foreground">: {s.desc}</span> : null}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </div>
+        {img.stylize && img.status === "SUCCESS" && img.stylize.styles.length > 0 && !img.stylize.byAi && (
+          <p className="text-xs text-amber-700">AI chưa phân tích được mẫu này nên hệ thống dùng các kiểu mặc định. Bấm Tạo lại để AI phân tích lại.</p>
         )}
 
         {img.status === "FAILED" && (
@@ -613,8 +598,9 @@ function ImageCard({
           </Alert>
         )}
 
-        {/* một hàng: các số để chọn chất liệu (bên trái), các biểu tượng thao tác (bên phải) */}
+        {/* một hàng: dấu hỏi xem nhận xét của AI hoặc các số để chọn chất liệu (bên trái), các biểu tượng thao tác (bên phải) */}
         <div className="flex flex-wrap items-center gap-1.5">
+          {img.stylize && img.status === "SUCCESS" && img.stylize.styles.length > 0 && <StylizeNotes stylize={img.stylize} label={img.label} />}
           {img.status === "SUCCESS" && picker && (
             <div className="flex flex-wrap gap-1" role="group" aria-label={`Chọn chất liệu khách ưng ý trong ${img.label}`}>
               {picker.cells.map((cell) => {
@@ -669,6 +655,44 @@ function ImageCard({
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * Nhận xét của AI và ý của từng kiểu cách điệu (D154), theo đúng số in trên ảnh. Chữ dài nên giấu sau biểu tượng dấu hỏi:
+ * di chuột vào thì hiện, trên điện thoại thì chạm.
+ */
+function StylizeNotes({ stylize, label }: { stylize: NonNullable<ImageView["stylize"]>; label: string }) {
+  return (
+    <Popover.Root>
+      <Popover.Trigger
+        openOnHover
+        delay={80}
+        closeDelay={150}
+        className={cn(buttonVariants({ variant: "outline", size: "icon" }), "size-8 data-[popup-open]:bg-muted")}
+        aria-label={`Xem nhận xét của AI về ${label}`}
+      >
+        <CircleHelpIcon />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner side="top" align="start" sideOffset={8} collisionPadding={12} className="z-50">
+          <Popover.Popup className="max-h-[min(26rem,var(--available-height))] w-80 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-lg border bg-popover p-3 text-sm text-popover-foreground shadow-lg outline-none">
+            {stylize.summary && <p className="mb-2 text-xs text-muted-foreground">AI nhận xét: {stylize.summary}</p>}
+            <ol className="flex flex-col gap-1">
+              {stylize.styles.map((s, i) => (
+                <li key={i} className="flex gap-2">
+                  <span className="w-5 shrink-0 text-right font-medium tabular-nums">{stylize.first + i}.</span>
+                  <span className="min-w-0">
+                    <b>{s.name}</b>
+                    {s.desc && s.desc !== s.name ? <span className="text-muted-foreground">: {s.desc}</span> : null}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 

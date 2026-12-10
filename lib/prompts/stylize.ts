@@ -1,7 +1,7 @@
 import type { StylizeIdea } from "@/lib/design/stylize";
 import { FLAT_LOOK, LOGO_REF } from "./defaults";
 import { faceClause, type FaceInfo } from "./face-words";
-import { ENGRAVE_AREA, ENGRAVE_LOOK, finishKindOf } from "./finish";
+import { ENGRAVE_LOOK, finishKindOf } from "./finish";
 
 /**
  * Lời dặn cho AI vẽ ảnh "cách điệu logo trên chất liệu" (docs/DECISIONS.md D154). Phép tính thuần, không đọc CSDL.
@@ -22,7 +22,11 @@ export type StylizeMaterialForPrompt = { printTech: string; technique?: string |
 const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
 
 const STYLISATION =
-  "Stylisation never changes the logo itself: in every panel the symbol, letterforms, proportions and spacing are exactly those of reference image 1 and the logo is recognisable at a glance. A treatment only changes how the laser works the sheet: what is cut free, what is cut out as an opening, what is engraved, what is left untouched, how the outline or border runs, and whether the logo stands alone or sits on a simple base shape or inside a thin frame cut from the same sheet. Never add new symbols, icons, words, slogans or colours.";
+  "The logo itself is never altered: in every panel its symbol, letterforms, proportions and spacing are exactly those of reference image 1, it is the first thing the eye sees and it is recognisable at a glance. The rule above about not adding anything is about the logo's own shapes only. Around and behind it, each panel builds its own design from the same sheet: a custom outer shape, and line work, rhythm, texture, depth illusions or simple motifs of the brand's line of business, tied into the logo's own geometry. Draw that decorative work completely, precisely and with confidence, exactly as the panel describes it: it is what makes the proposal exciting, so never simplify it to a plain border or a plain plate. Never add words, letters, numbers, other brands' symbols or new colours.";
+
+/** Cách chụp: ảnh trình bày mẫu cho khách chứ không phải ảnh catalog đối chiếu chất liệu (D159). */
+const PRESENTATION =
+  "Presentation: high-end studio product photography, the way a design studio shows a concept to a client. The soft light comes slightly from the upper left so that the engraved or cut edges, the material's own sheen and its texture read clearly. Each piece fills most of its panel, on a seamless solid matte backdrop that makes it stand out: deep charcoal behind a light material, soft warm light grey behind a dark one, the same backdrop in every panel. The whole image is fully opaque.";
 
 const MATERIAL_REF =
   "Reference image 2 is a two-panel material photo from our workshop: LEFT panel = FRONT material, RIGHT panel = BACK material. Take only texture, colour, pattern and gloss from the panels and reproduce them faithfully (a mirror material stays mirror-bright, glitter stays glittery, fabric keeps its weave). Never copy the shape, holes, labels, rulers, tables or backgrounds visible in the sample photo. Every panel uses this one material; it never changes from panel to panel.";
@@ -35,7 +39,7 @@ function materialLimits(m: StylizeMaterialForPrompt): string {
   if (kind === "CUT") {
     return `SINGLE-LAYER CUT-ONLY material (technique: ${clean(m.printTech) || "laser cutting"}). Every piece is ONE thin flat layer of the FRONT material (LEFT panel only), shaped purely by cutting: outer contour cuts, and cut-out openings through which the panel background shows. There is no engraving, no second colour or second material, no recessed area and no printed mark anywhere; the RIGHT (back) panel is not used. If a treatment below mentions engraving or a second colour, render those marks as fine cut-through lines or openings instead. Whatever remains after cutting holds together as pieces that could really be handled.${colours}`;
   }
-  return `TWO-LAYER LASER-ENGRAVED material (technique: ${clean(m.printTech) || "laser engraving"}). Every piece is cut from one thin two-layer sheet. Wherever the surface is untouched it shows the FRONT material (LEFT panel); wherever the laser engraves, a hair below the surface, it shows the BACK material (RIGHT panel). These are the only two looks in the whole image: no third colour, no printing. ${ENGRAVE_AREA} If a treatment below would engrave a large fill, engrave only its outline or a sparse line pattern instead. ${ENGRAVE_LOOK}${colours}`;
+  return `TWO-LAYER LASER-ENGRAVED material (technique: ${clean(m.printTech) || "laser engraving"}). Every piece is cut from one thin two-layer sheet. Wherever the surface is untouched it shows the FRONT material (LEFT panel); wherever the laser engraves, a hair below the surface, it shows the BACK material (RIGHT panel). These are the only two looks on the piece: no third colour, no printing. Engraved line work may be rich and detailed, but in total the engraved area is always clearly SMALLER than the untouched FRONT surface, because engraving a large area scorches the material: never engrave away a whole background or any large solid fill. If a treatment below would do that, use lines or dots there instead. ${ENGRAVE_LOOK} The two materials must be clearly distinguishable so every engraved line reads.${colours}`;
 }
 
 /** Danh sách ô theo thứ tự đọc, có hàng / cột làm điểm neo (cùng cách với catalog, D105). */
@@ -62,8 +66,8 @@ export function renderStylizePrompt(input: {
   const n = ideas.length;
   const board =
     n === 1
-      ? "Create one design-proposal photo of a customer's logo made as ONE thin flat piece of our workshop material, photographed top-down, centred with a generous margin on a clean light-grey background."
-      : `Create one design-proposal board for a customer's logo: a strict grid of ${cols} column${cols > 1 ? "s" : ""} and ${rows} row${rows > 1 ? "s" : ""}, equal panels, thin white gutters, plain white background. Every panel shows the SAME logo made as ONE thin flat piece from the SAME workshop material, photographed top-down. Only the laser treatment differs from panel to panel, as listed below.`;
+      ? "Create one premium design-proposal photo of a customer's logo, made as ONE thin flat piece of our workshop material with a striking custom design, photographed top-down."
+      : `Create one premium design-proposal board for a customer's logo: a strict grid of ${cols} column${cols > 1 ? "s" : ""} and ${rows} row${rows > 1 ? "s" : ""}, equal panels separated by thin white gutters. Every panel is a different, striking design for the SAME logo, made as ONE thin flat piece from the SAME workshop material and photographed top-down. The designs differ in outer shape and composition, not just in their border, as listed below.`;
   return [
     `${board} Never show the piece on a product, tag, card or keychain; never add holes, rings or hands.`,
     LOGO_REF,
@@ -75,11 +79,14 @@ export function renderStylizePrompt(input: {
     `What this material allows (fixed by our workshop from its production technique; it overrides any conflicting detail in a panel's treatment): ${materialLimits(input.material)}`,
     [n === 1 ? "Treatment:" : "Treatments, panel by panel in reading order (left to right, top to bottom):", ...panelLines(ideas, cols, rows)].join("\n"),
     FLAT_LOOK,
+    PRESENTATION,
     [
       "Rules:",
-      n > 1 ? "- Same logo size, same camera and lighting in every panel; each piece is centred with a generous margin on a clean light-grey panel background." : "",
-      n > 1 ? "- The treatments must look clearly different from each other at a glance, while the logo stays the same." : "",
+      n > 1 ? "- Same camera, lighting and backdrop in every panel; each piece is centred in its panel with a little margin around it." : "",
+      n > 1 ? "- The designs must look completely different from each other at a glance, while the logo stays the same." : "",
       "- Keep the material's pattern scale realistic and consistent with the sample.",
+      "- The work is machine-precise: straight lines are ruler-straight, curves are smooth, spacing is even, every dot is a clean separate circle and every edge is crisp.",
+      "- Surfaces are clean: apart from the material's own pattern and gloss shown in reference image 2, there are no blotches, mottling, smudges, stains, stray scratches or moiré. Every area, large or small, is filled evenly from edge to edge with its material exactly as the sample shows it. Any fade comes only from the size or spacing of crisp shapes, never from soft shading or half-faded marks.",
       "- Do not write any text, numbers or captions in the image. The logo's own letters are the only text.",
     ]
       .filter(Boolean)

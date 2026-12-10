@@ -14,7 +14,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { DEFAULT_VARIANTS, MAX_VARIANTS, MIN_VARIANTS, validateDesignRequest } from "@/lib/design/assign";
 import { PRODUCT_TYPE_SUGGESTIONS } from "@/lib/design/product-types";
-import { DEFAULT_STYLES, MAX_STYLES, MIN_STYLES, validateStylizeRequest } from "@/lib/design/stylize";
+import { DEFAULT_STYLES, MAX_STYLES, MIN_STYLES, PANELS_PER_IMAGE, splitStyles, validateStylizeRequest } from "@/lib/design/stylize";
 import { estimateCost, formatCostLabel } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 import type { QuotaInfo } from "../../new/sheets-steps";
@@ -65,8 +65,9 @@ export function DesignForm({
   const [pending, startTransition] = useTransition();
 
   const stylize = mode === "stylize";
-  // cách điệu: mỗi chất liệu đúng một ảnh (một lượt), các kiểu nằm chung trong ảnh đó
-  const total = stylize ? selected.length : selected.length * variants;
+  // cách điệu: mỗi ảnh (một lượt) chứa tối đa 4 mẫu, nên 12 mẫu của một chất liệu là 3 ảnh
+  const imagesPerMaterial = splitStyles(styles).length;
+  const total = selected.length * (stylize ? imagesPerMaterial : variants);
   const preferredTechniques = useMemo(() => {
     const set = new Set<string>();
     for (const img of images) {
@@ -128,7 +129,7 @@ export function DesignForm({
           <CardTitle>1. Chất liệu khách ưng ý</CardTitle>
           <CardDescription>
             Bấm vào một ảnh catalog, rồi bấm vào số của chất liệu khách chọn (một hoặc nhiều số, ở nhiều ảnh cũng được). Mỗi
-            chất liệu được chọn sẽ ra một ảnh gồm vài kiểu cách điệu khác nhau.
+            chất liệu được chọn sẽ ra vài mẫu cách điệu khác nhau.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -147,7 +148,7 @@ export function DesignForm({
           <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Cách làm">
             {(
               [
-                { value: "stylize", icon: ScissorsIcon, title: "Cách điệu logo", hint: "AI xem logo và chất liệu, nghĩ vài kiểu khắc / cắt khác nhau, vẽ chung vào một ảnh cho mỗi chất liệu." },
+                { value: "stylize", icon: ScissorsIcon, title: "Cách điệu logo", hint: "AI xem logo, ngành hàng và chất liệu, nghĩ nhiều kiểu khắc / cắt khác nhau, vẽ tối đa 4 mẫu trên một ảnh." },
                 { value: "product", icon: PackageIcon, title: "Đặt lên sản phẩm", hint: "Cách cũ: tấm logo gắn lên một loại sản phẩm (móc khóa, ví, túi...), mỗi phương án một ảnh." },
               ] as const
             ).map((o) => (
@@ -211,11 +212,11 @@ export function DesignForm({
           <div className="grid gap-4 sm:grid-cols-[200px_1fr]">
             {stylize ? (
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="styles">Số kiểu trong một ảnh</Label>
+                <Label htmlFor="styles">Số mẫu mỗi chất liệu</Label>
                 <NativeSelect id="styles" value={styles} onChange={(e) => setStyles(Number(e.target.value))}>
                   {Array.from({ length: MAX_STYLES - MIN_STYLES + 1 }, (_, i) => MIN_STYLES + i).map((n) => (
                     <option key={n} value={n}>
-                      {n} kiểu
+                      {n} mẫu
                     </option>
                   ))}
                 </NativeSelect>
@@ -240,7 +241,7 @@ export function DesignForm({
                 onChange={(e) => setNote(e.target.value)}
                 rows={2}
                 maxLength={1000}
-                placeholder={stylize ? "Ví dụ: khách thích kiểu tối giản, muốn có một kiểu nằm trong khung tròn" : "Ví dụ: khách thích tông màu trầm, logo đặt chính giữa, cần ảnh chụp trên nền gỗ"}
+                placeholder={stylize ? "Mặc định thiết kế cho ngành thời trang may mặc. Ngành khác thì ghi ở đây, ví dụ: thương hiệu cà phê, khách thích tối giản" : "Ví dụ: khách thích tông màu trầm, logo đặt chính giữa, cần ảnh chụp trên nền gỗ"}
               />
             </div>
           </div>
@@ -277,8 +278,8 @@ export function DesignForm({
             </Alert>
           ) : stylize ? (
             <p className="text-sm text-muted-foreground">
-              Với mỗi chất liệu, AI xem logo và ảnh chất liệu, đề xuất <b>{styles} kiểu khắc / cắt</b> hợp với công nghệ của chất liệu đó, rồi vẽ chung vào một ảnh
-              có đánh số từng kiểu. Hình logo và chất liệu được giữ nguyên. Ảnh {resolution}, khung tự chọn theo hình dáng logo.
+              Với mỗi chất liệu, AI xem logo và ảnh chất liệu, đề xuất <b>{styles} mẫu khắc / cắt</b> hợp với ngành hàng và chất liệu, vẽ tối đa {PANELS_PER_IMAGE} mẫu
+              trên một ảnh, đánh số liên tục. Hình logo và chất liệu được giữ nguyên. Ảnh {resolution}, khung tự chọn theo hình dáng logo.
             </p>
           ) : (
             <p className="text-sm text-muted-foreground">
@@ -290,7 +291,7 @@ export function DesignForm({
           <p className="text-base">
             {stylize ? (
               <>
-                <b>{selected.length}</b> chất liệu × 1 ảnh ({styles} kiểu) = <b>{total}</b> ảnh
+                <b>{selected.length}</b> chất liệu × <b>{styles}</b> mẫu = <b>{selected.length * styles}</b> mẫu trong <b>{total}</b> ảnh
               </>
             ) : (
               <>

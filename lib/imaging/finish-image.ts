@@ -47,7 +47,7 @@ export type FinishInput = {
    * đánh số từng ô và in dưới ảnh dòng chất liệu cùng tên từng kiểu, thay cho thẻ nhãn chất liệu đặt trên ảnh (thẻ đó sẽ che
    * mất một ô). Kiểu nhãn "none" thì vẫn không vẽ gì.
    */
-  panels?: { cols: number; rows: number; names: string[] };
+  panels?: { cols: number; rows: number; names: string[]; first?: number };
 };
 
 type Overlay = OverlayOptions;
@@ -264,7 +264,7 @@ export async function finishImage(input: FinishInput): Promise<Buffer> {
         left: b.x,
         top: imageTop + b.y,
       });
-      const num = await renderText({ text: String(cell.index + 1), size: b.w * 0.5, weight: "bold", color: "#ffffff" });
+      const num = await renderText({ text: String((panels.first ?? 1) + cell.index), size: b.w * 0.5, weight: "bold", color: "#ffffff" });
       overlays.push({ input: num.input, left: b.x + Math.round((b.w - num.width) / 2), top: imageTop + b.y + Math.round((b.h - num.height) / 2) });
     }
   } else if (input.labelMode === "overlay" || input.labelMode === "compact") {
@@ -316,7 +316,7 @@ export async function finishImage(input: FinishInput): Promise<Buffer> {
     const legendTop = imageTop + H;
     if (head) overlays.push({ input: head.input, left: pad, top: legendTop + pad + Math.round((rowHeight - head.height) / 2) });
     for (const e of legend.entries) {
-      const num = await renderText({ text: `${e.index + 1}.`, size: W * 0.02, weight: "bold", color: "#1a1a1a" });
+      const num = await renderText({ text: `${(panels.first ?? 1) + e.index}.`, size: W * 0.02, weight: "bold", color: "#1a1a1a" });
       const txt = await renderTextWrap({ text: panels.names[e.index], size: W * 0.0172, weight: "regular", color: "#333333", maxWidth: e.w - Math.round(W * 0.06), maxLines: 2 });
       overlays.push({ input: num.input, left: e.x, top: legendTop + headH + e.y + Math.round((e.h - num.height) / 2) });
       overlays.push({ input: txt.input, left: e.x + Math.round(W * 0.05), top: legendTop + headH + e.y + Math.round((e.h - txt.height) / 2) });

@@ -155,6 +155,8 @@ async function deliver(taskId: string, stillOpen: number): Promise<void> {
 
   const brand = task.session.logo.brand;
   const url = publicSessionUrl(getEnv().APP_URL, task.sessionId);
+  /** link chỉ đưa vào chat riêng: nhóm Zalo không hiện link web (D158) */
+  const urlFor = (inGroup: boolean) => (inGroup ? undefined : url);
   // hai kiểu phiên của D146 cũng là việc "DESIGN" nhưng có tên gọi riêng để người ra lệnh biết đang nhận ảnh gì
   const mode = readSessionMode(task.session.aiAnalysis)?.kind ?? null;
   const what = task.kind === "CATALOG" ? "catalog chất liệu" : mode === "refLogo" ? "ảnh logo theo mẫu" : mode === "onProduct" ? "ảnh gắn logo lên sản phẩm" : mode === "stylize" ? "ảnh cách điệu logo" : "ảnh thiết kế";
@@ -172,8 +174,10 @@ async function deliver(taskId: string, stillOpen: number): Promise<void> {
     // `why` là lý do gốc (ghi vào việc và nhật ký sự cố cho quản trị viên); `reason` là câu lịch sự gửi vào cuộc chat
     const why = raw ?? (ai.kind === "failed" ? ai.error : stillOpen > 0 ? "ảnh tạo quá lâu" : "không rõ lý do");
     const reason = raw ? hintForError(raw, "zalo").message : ai.kind === "failed" ? ai.error : aiNotice(stillOpen > 0 ? "busy" : "system", "zalo");
+    // backChat là chat riêng khi lệnh ra từ chat riêng; còn lại là chính cuộc chat nhận ảnh, có thể là nhóm
+    const link = urlFor(!task.notifyChatId && task.chatType === "GROUP");
     await sayToChat(backChat, `Dạ rất tiếc, ${what} của ${brand.name} chưa tạo được ạ${toGroup ? ` nên em chưa gửi gì vào nhóm "${toGroup}"` : ""}. ${reason}
-${task.user.name} có thể mở web để xem và bấm "Tạo lại"${url ? `: ${url}` : "."}`);
+${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `: ${link}` : "."}`);
     await finish("FAILED", null, why.slice(0, 500));
     await failed(`${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} không ra ảnh nào: ${why}`);
     return;
@@ -190,14 +194,17 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${url ? `:
   const styleLines =
     mode === "stylize"
       ? rows.flatMap((r) => {
-          const snap = r.layoutSnapshot as { imageNumber?: number; cells?: { code?: string; name?: string }[]; design?: { stylize?: { ideas?: { name: string }[] } } } | null;
+          const snap = r.layoutSnapshot as { imageNumber?: number; cells?: { code?: string; name?: string }[]; design?: { stylize?: { ideas?: { name: string }[]; first?: number } } } | null;
           const ideas = snap?.design?.stylize?.ideas ?? [];
           const m = snap?.cells?.[0];
           // ảnh không còn ghi "Ảnh N" ở đầu (D156): gọi theo chất liệu, dòng "Chất liệu: ..." in ngay dưới ảnh đó
-          return ideas.length > 0 ? [`${m?.code ? `${m.code}${m.name ? ` - ${m.name}` : ""}` : `Ảnh ${snap?.imageNumber ?? "?"}`}: ${stylesLine(ideas)}`] : [];
+          return ideas.length > 0 ? [`${m?.code ? `${m.code}${m.name ? ` - ${m.name}` : ""}` : `Ảnh ${snap?.imageNumber ?? "?"}`}: ${stylesLine(ideas, snap?.design?.stylize?.first)}`] : [];
         })
       : [];
-  const styleNote = styleLines.length > 0 ? ["", ...styleLines, styleLines.length > 1 ? "Anh/chị ưng kiểu nào thì nhắn mã chất liệu kèm số kiểu giúp em." : "Anh/chị ưng kiểu nào thì nhắn số kiểu giúp em."].join(NL) : "";
+  // mẫu đánh số liên tục cả phiên (D160) nên chỉ cần đọc số; phiên cũ mỗi ảnh đánh số lại từ 1 thì phải kèm mã chất liệu
+  const numbered = rows.every((r) => !!(r.layoutSnapshot as { design?: { stylize?: { first?: number } } } | null)?.design?.stylize?.first);
+  const askPick = numbered || styleLines.length <= 1 ? "Anh/chị ưng mẫu nào thì nhắn số mẫu giúp em." : "Anh/chị ưng mẫu nào thì nhắn mã chất liệu kèm số mẫu giúp em.";
+  const styleNote = styleLines.length > 0 ? ["", ...styleLines, askPick].join(NL) : "";
 
   // catalog đánh số mẫu liên tục qua mọi ảnh (D155): ảnh chỉ in số, nên dặn luôn cách chọn mẫu
   let catalogNote = "";
@@ -210,12 +217,13 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${url ? `:
     }
   }
 
+  const doneLink = urlFor(task.chatType === "GROUP");
   const notes: string[] = [];
   if (failedRows.length > 0) notes.push(`${failedRows.length} ảnh bị lỗi`);
   if (stillOpen > 0) notes.push(`${stillOpen} ảnh chưa xong`);
   await sayToChat(
     task.chatId,
-    `Xong rồi ạ. ${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} (${brand.customer.name}): ${rows.length} ảnh${notes.length ? `, ${notes.join(", ")} (xem và tạo lại trên web)` : ""}. Em gửi ngay đây.${ideaLines}${styleNote}${catalogNote}${url ? `\nXem trên web: ${url}` : ""}`,
+    `Xong rồi ạ. ${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} (${brand.customer.name}): ${rows.length} ảnh${notes.length ? `, ${notes.join(", ")} (xem và tạo lại trên web)` : ""}. Em gửi ngay đây.${ideaLines}${styleNote}${catalogNote}${doneLink ? `\nXem trên web: ${doneLink}` : ""}`,
   );
 
   const settings = await getZaloSettings();

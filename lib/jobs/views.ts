@@ -58,6 +58,7 @@ export async function loadSessionViews(sessionId: string, user: SessionUser): Pr
           ? {
               styles: (snapshot.design.stylize.ideas ?? []).map((i) => ({ name: i.name, desc: i.desc })),
               summary: snapshot.design.stylize.summary ?? "",
+              first: snapshot.design.stylize.first ?? 1,
               byAi: snapshot.design.stylize.source !== "default",
             }
           : null,

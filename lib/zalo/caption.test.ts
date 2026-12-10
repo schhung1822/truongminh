@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { buildCaption, DEFAULT_CAPTION_TEMPLATE, publicSessionUrl } from "./caption";
 
-const input = { brandName: "Đồng Xanh", customerName: "Anh Minh", label: "Ảnh 1 · Trang mẫu", saleName: "Lan", sessionUrl: "https://a.vn/sessions/x" };
+const input = { brandName: "Đồng Xanh", customerName: "Anh Minh", label: "Ảnh 1 · Trang mẫu", saleName: "Lan" };
 
 describe("buildCaption", () => {
-  it("mẫu mặc định cho ra đúng nội dung như trước đây", () => {
-    expect(buildCaption(input)).toBe("Đồng Xanh · Anh Minh\nẢnh 1 · Trang mẫu\nSale: Lan\nhttps://a.vn/sessions/x");
-    expect(DEFAULT_CAPTION_TEMPLATE).toContain("{link}");
+  it("mẫu mặc định: thương hiệu, khách, nhãn ảnh, sale; không có link web", () => {
+    expect(buildCaption(input)).toBe("Đồng Xanh · Anh Minh\nẢnh 1 · Trang mẫu\nSale: Lan");
+    expect(DEFAULT_CAPTION_TEMPLATE).not.toContain("{link}");
   });
 
-  it("bỏ dòng {link} khi chưa có địa chỉ công khai", () => {
-    expect(buildCaption({ ...input, sessionUrl: undefined })).toBe("Đồng Xanh · Anh Minh\nẢnh 1 · Trang mẫu\nSale: Lan");
+  it("mẫu cũ đã lưu còn {link} thì dòng đó tự biến mất (nhóm Zalo không hiện link web, D158)", () => {
+    expect(buildCaption(input, "{thuong_hieu} · {khach}\n{nhan}\nSale: {sale}\n{link}")).toBe("Đồng Xanh · Anh Minh\nẢnh 1 · Trang mẫu\nSale: Lan");
   });
 
   it("dùng mẫu tùy chỉnh, một chỗ trống có thể xuất hiện nhiều lần", () => {
@@ -22,8 +22,7 @@ describe("buildCaption", () => {
   });
 
   it("dòng có chỗ trống mà không có thông tin để điền thì bỏ cả dòng, kể cả chữ đứng trước", () => {
-    expect(buildCaption({ ...input, sessionUrl: undefined }, "Xem: {link}\n{sale}")).toBe("Lan");
-    expect(buildCaption(input, "Xem: {link}\n{sale}")).toBe("Xem: https://a.vn/sessions/x\nLan");
+    expect(buildCaption(input, "Xem: {link}\n{sale}")).toBe("Lan");
   });
 
   it("cắt ở 2000 ký tự", () => {

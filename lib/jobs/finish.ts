@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { finishImage } from "@/lib/imaging/finish-image";
+import { opaqueAiImage } from "@/lib/imaging/opaque";
 import { getSettings } from "@/lib/settings";
 import { compareSessionImages } from "./order";
 import type { LayoutSnapshot } from "./snapshot";
@@ -46,8 +47,9 @@ export async function renderFinal(
   // trên ảnh, để "ảnh 2" trong lời bot và lệnh gắn logo vẫn chỉ đúng một ảnh; ảnh catalog thì theo số mẫu liên tục (D155).
   const firstNumber = snapshot.design ? (snapshot.imageNumber ?? (await fallbackImageNumber(img.sessionId, img.id))) : snapshot.firstNumber;
   return finishImage({
-    ...(stylize?.ideas?.length ? { panels: { cols: stylize.cols, rows: stylize.rows, names: stylize.ideas.map((i) => i.name) } } : {}),
-    original,
+    ...(stylize?.ideas?.length ? { panels: { cols: stylize.cols, rows: stylize.rows, names: stylize.ideas.map((i) => i.name), first: stylize.first } } : {}),
+    // ảnh gốc lưu trước D157 còn kênh trong suốt: "Vẽ lại" là hết loang, không phải gọi AI (ảnh đã đục thì giữ nguyên)
+    original: await opaqueAiImage(original),
     brandName: owner.brand,
     customerName: owner.customer ?? undefined,
     cols: snapshot.cols,

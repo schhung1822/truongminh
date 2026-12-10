@@ -1,11 +1,10 @@
 import "server-only";
 import { db } from "@/lib/db";
-import { getEnv } from "@/lib/env";
 import { compareSessionImages } from "@/lib/jobs/order";
 import type { LayoutSnapshot } from "@/lib/jobs/snapshot";
 import { shared } from "@/lib/jobs/throttle";
 import { getStorage } from "@/lib/storage";
-import { buildCaption, publicSessionUrl } from "./caption";
+import { buildCaption } from "./caption";
 import { ZaloError } from "./client";
 import { getBotClient, NO_BOT_MESSAGE } from "./index";
 import { getZaloSettings, groupSendEnabled } from "./settings";
@@ -71,7 +70,6 @@ export async function deliverImage(imageId: string, group: GroupRef, opts?: { fo
             customerName: img.session.logo.brand.customer.name,
             label,
             saleName: img.createdBy.name,
-            sessionUrl: publicSessionUrl(getEnv().APP_URL, img.sessionId),
           },
           settings.captionTemplate,
         );

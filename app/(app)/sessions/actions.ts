@@ -115,15 +115,15 @@ export async function createPinDesignSessionAction(input: {
 }
 
 /**
- * Bước 2: tạo ảnh cho những chất liệu khách đã chọn. Mặc định (`mode` = "stylize", D154) là CÁCH ĐIỆU: mỗi chất liệu một ảnh
- * gồm `styles` kiểu khắc / cắt khác nhau của chính logo đó; AI phân tích mẫu rồi mới vẽ, đều chạy nền. `mode` = "product" là
+ * Bước 2: tạo ảnh cho những chất liệu khách đã chọn. Mặc định (`mode` = "stylize", D154) là CÁCH ĐIỆU: mỗi chất liệu
+ * `styles` mẫu khắc / cắt khác nhau của chính logo đó, tối đa 4 mẫu một ảnh; AI phân tích mẫu rồi mới vẽ, đều chạy nền. `mode` = "product" là
  * cách cũ: đặt tấm logo lên một loại sản phẩm, mỗi chất liệu `variants` phương án.
  */
 export async function createDesignSessionAction(input: {
   parentSessionId: string;
   materialIds: string[];
   mode?: "stylize" | "product";
-  /** số kiểu cách điệu trong một ảnh (chế độ cách điệu) */
+  /** số mẫu cách điệu cho mỗi chất liệu (chế độ cách điệu) */
   styles?: number;
   productType: string;
   variants: number;

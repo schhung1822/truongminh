@@ -33,10 +33,11 @@ export type HelpCtx = {
   tagName: string;
 };
 
-export const HELP_TOPICS = ["anh", "mau", "gia", "tracuu", "chamsoc", "nhom", "lenh"] as const;
+export const HELP_TOPICS = ["tat", "anh", "mau", "gia", "tracuu", "chamsoc", "nhom", "lenh"] as const;
 export type HelpTopic = (typeof HELP_TOPICS)[number];
 
 const TOPIC_TITLE: Record<HelpTopic, string> = {
+  tat: "gõ tắt và tin mẫu để chép",
   anh: "tạo catalog, ảnh thiết kế",
   mau: "logo theo ảnh mẫu, gắn logo lên sản phẩm",
   gia: "tính giá, lưu báo giá",
@@ -47,10 +48,17 @@ const TOPIC_TITLE: Record<HelpTopic, string> = {
 };
 
 /** Nhóm việc của bot mà mỗi mục cần. */
-const TOPIC_CAP: Partial<Record<HelpTopic, Capability>> = { anh: "IMAGES", mau: "IMAGES", gia: "QUOTE", tracuu: "LOOKUP", chamsoc: "CARE" };
+const TOPIC_CAP: Partial<Record<HelpTopic, Capability>> = { tat: "IMAGES", anh: "IMAGES", mau: "IMAGES", gia: "QUOTE", tracuu: "LOOKUP", chamsoc: "CARE" };
 
 /** Cách gõ tên mục (đã bỏ dấu, bỏ khoảng trắng): "/help tạo ảnh", "/help bao gia", "/help kịch bản"... */
 const TOPIC_ALIASES: Record<string, HelpTopic> = {
+  tat: "tat",
+  gotat: "tat",
+  lenhtat: "tat",
+  rutgon: "tat",
+  lenhrutgon: "tat",
+  maulenh: "tat",
+  tinmau: "tat",
   anh: "anh",
   taoanh: "anh",
   catalog: "anh",
@@ -106,7 +114,7 @@ function topicBlocked(t: HelpTopic, c: HelpCtx): string | null {
     return `${bot} (vai trò ${BOT_ROLE_LABEL[c.role]}) không nhận việc trong nhóm khách.`;
   if (cap && !roleHas(c.role, cap)) return `${bot} (vai trò ${BOT_ROLE_LABEL[c.role]}) không nhận việc ${TOPIC_TITLE[t]}. Nhắn cho bot khác của xưởng nếu cần.`;
   if (t === "chamsoc" && !c.care) return "Kịch bản chăm sóc nhóm đang tắt. Nhờ quản trị viên bật ở Kết nối > Zalo > Cài đặt chung > Chăm sóc nhóm nếu cần.";
-  if ((t === "anh" || t === "mau") && !canWrite(c)) return `Quyền dùng bot của bạn là “${BOT_ACCESS_LABELS[c.access]}”: không tạo được ảnh mới. Bạn vẫn gửi lại được ảnh cũ (gõ /help tracuu).`;
+  if ((t === "tat" || t === "anh" || t === "mau") && !canWrite(c)) return `Quyền dùng bot của bạn là “${BOT_ACCESS_LABELS[c.access]}”: không tạo được ảnh mới. Bạn vẫn gửi lại được ảnh cũ (gõ /help tracuu).`;
   return null;
 }
 
@@ -159,6 +167,7 @@ function overview(c: HelpCtx): string {
     "Thử ngay (thay tên khách của bạn):",
     ...tries,
     "",
+    ...(roleHas(c.role, "IMAGES") && canWrite(c) ? ["Gõ tắt: gửi ảnh logo kèm “toàn bộ chất liệu, anh Hùng, adidas”. Chưa biết gõ sao thì nhắn “mẫu lệnh”, bot gửi sẵn tin để chép.", ""] : []),
     topicMenu(c),
   ];
   if (c.access === "LOOKUP") lines.push("", `Quyền của bạn: ${BOT_ACCESS_LABELS.LOOKUP}. Không tạo ảnh mới, không sửa hay đăng kịch bản.`);
@@ -176,6 +185,33 @@ function commandList(c: HelpCtx): string {
 }
 
 const TOPIC_TEXT: Record<HelpTopic, (c: HelpCtx) => string> = {
+  tat: (c) =>
+    [
+      "⚡ GÕ TẮT VÀ TIN MẪU ĐỂ CHÉP",
+      "Gửi ảnh logo, ô chú thích ghi: kiểu, khách, thương hiệu (cách nhau bằng dấu phẩy):",
+      "   toàn bộ chất liệu, anh Hùng, adidas",
+      "   catalog, anh Hùng, adidas → AI chọn vài chất liệu hợp logo",
+      "   bộ mặc định, anh Hùng, adidas",
+      "Thương hiệu đã có trong hệ thống thì không cần ảnh:",
+      "   catalog, adidas",
+      "",
+      "Theo ảnh mẫu: gửi ảnh logo, rồi gửi ảnh mẫu kèm:",
+      "   theo mẫu, anh Hùng, adidas",
+      "Logo đã có thì chỉ gửi ảnh mẫu kèm:",
+      "   theo mẫu, adidas",
+      "",
+      "Chưa nhớ cách gõ, nhắn một trong các câu này:",
+      "   mẫu lệnh",
+      "   mẫu lệnh theo mẫu",
+      "   mẫu lệnh gắn sản phẩm",
+      "   mẫu lệnh cách điệu",
+      "   mẫu lệnh giá",
+      "Bot gửi sẵn một tin: nhấn giữ để chép, thay chỗ trong [ ] rồi gửi.",
+      "",
+      `Trong nhóm khách: gõ @ rồi chọn bot (${tag(c)}) trước khi dán; gửi kèm ảnh thì gõ ở ô chú thích của ảnh.`,
+      "Nhắn riêng cho bot muốn trả kết quả vào nhóm thì thêm vào cuối: , gửi nhóm Gió",
+    ].join("\n"),
+
   anh: (c) =>
     [
       "🖼 TẠO CATALOG VÀ ẢNH THIẾT KẾ",
@@ -190,6 +226,7 @@ const TOPIC_TEXT: Record<HelpTopic, (c: HelpCtx) => string> = {
       "   số 3 và 14",
       "   Bot nhắc lại số đó là mã gì, tên gì rồi mới làm.",
       "   Bot xem logo và chất liệu, nghĩ 4 kiểu khắc / cắt khác nhau rồi vẽ chung vào một ảnh cho mỗi chất liệu (hình logo và chất liệu giữ nguyên).",
+      "   Mẫu mặc định theo ngành thời trang may mặc. Muốn nhiều mẫu hơn, hoặc ngành khác, cứ nói thêm: số 14 làm 12 mẫu, thương hiệu cà phê",
       "   Muốn xem logo trên một món đồ: số 3 và 14 làm móc khóa",
       "   Chưa biết làm món gì: số 14, gợi ý vài sản phẩm phù hợp",
       "4) Bằng mã chất liệu (không cần catalog):",
@@ -311,6 +348,7 @@ const TOPIC_TEXT: Record<HelpTopic, (c: HelpCtx) => string> = {
     [
       "👥 DÙNG BOT TRONG NHÓM KHÁCH",
       `• Luôn tag bot trước: gõ @ rồi chọn bot, sau đó nói việc. Không tag thì bot không làm gì.`,
+      "• Chưa biết gõ sao: tag bot rồi nhắn “mẫu lệnh”, bot gửi sẵn tin để chép.",
       `   ${tag(c)} làm catalog cho logo này, thương hiệu Gió`,
       `   ${tag(c)} tính giá số 3, logo rộng 5 cm`,
       `• Logo mới: gửi ảnh logo vào nhóm, phần chữ kèm ảnh ghi “${tag(c)} làm catalog cho logo này”. Ảnh gửi không tag thì bot không thấy (Zalo chỉ đưa bot tin có tag).`,

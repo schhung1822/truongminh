@@ -239,6 +239,12 @@ describe("finishImage", () => {
     expect(await diffCount(none, number, { left: 250, top: header + 480, width: 150, height: 110 })).toBe(0);
   });
 
+  it("ảnh cách điệu: số trên ô chạy tiếp từ panels.first (D160)", async () => {
+    const src = await sharp({ create: { width: 800, height: 800, channels: 3, background: "#cccccc" } }).png().toBuffer();
+    const draw = (first?: number) => finishImage({ ...common, cols: 1, rows: 1, cells: [cells[0]], original: src, labelMode: "number", panels: { cols: 2, rows: 2, names: ["A", "B", "C", "D"], first } });
+    expect((await draw(5)).equals(await draw(1))).toBe(false);
+    expect((await draw(1)).equals(await draw(undefined))).toBe(true);
+  });
   it("số trên ô chạy tiếp từ firstNumber: ảnh thứ hai của phiên bắt đầu từ 9 thay vì 1", async () => {
     const src = await original(800, 1200);
     const from1 = await finishImage({ ...common, original: src, labelMode: "number" });

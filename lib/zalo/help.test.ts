@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { parseQuick, templateAsk } from "./agent/quick";
 import { availableTopics, helpText, parseHelpTopic, type HelpCtx } from "./help";
 import { TOGGLEABLE_COMMANDS } from "./commands";
 
@@ -117,6 +118,17 @@ describe("/help <mục>", () => {
   });
 
   it("mỗi tin không quá dài để Zalo gửi trọn (dưới 2000 ký tự)", () => {
-    for (const topic of ["", "anh", "gia", "tracuu", "chamsoc", "nhom", "lenh"]) expect(helpText(ctx(), topic).length).toBeLessThan(2000);
+    for (const topic of ["", "tat", "anh", "mau", "gia", "tracuu", "chamsoc", "nhom", "lenh"]) expect(helpText(ctx(), topic).length, topic).toBeLessThan(2000);
+  });
+
+  it("mục gõ tắt (D161): câu mẫu trong đó đều là lệnh bot đọc được", () => {
+    const tat = helpText(ctx(), "tat");
+    const lines = tat.split("\n").filter((l) => l.startsWith("   ")).map((l) => l.trim().split(" → ")[0]);
+    expect(lines.length).toBeGreaterThan(8);
+    for (const line of lines) expect(parseQuick(line) !== null || templateAsk(line) !== null, line).toBe(true);
+    for (const typed of ["gõ tắt", "lệnh tắt", "mẫu lệnh", "tin mẫu"]) expect(parseHelpTopic(typed), typed).toBe("tat");
+    expect(helpText(ctx())).toContain("mẫu lệnh");
+    expect(helpText(ctx({ access: "LOOKUP" }))).not.toContain("mẫu lệnh");
+    expect(availableTopics(ctx({ role: "CARE" }))).not.toContain("tat");
   });
 });

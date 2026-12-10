@@ -24,6 +24,7 @@ import { buildChatMessages } from "./bot-prompt";
 import { ZaloError, type ZaloClient } from "./client";
 import { parseCommand, PUBLIC_COMMANDS, type CommandName } from "./commands";
 import { helpText } from "./help";
+import { fetchInboundImage } from "./inbound-image";
 import { botRoleOfChat, envBotClient, getBotClient, NO_BOT_MESSAGE } from "./index";
 import { PAIR_CODE_LENGTH, PAIR_MAX_FAILS, readPairCode } from "./pairing";
 import { sendPersonalAttachments, sendPersonalText, type PersonalAttachment } from "./personal/send";
@@ -48,6 +49,8 @@ export type ZaloMessagePayload = {
   chat?: { id?: string; chat_type?: string };
   text?: string;
   photo_url?: string;
+  /** tên trường cũ của link ảnh, phòng Zalo còn gửi */
+  photo?: string;
   caption?: string;
   sticker?: string;
   voice_url?: string;
@@ -59,7 +62,6 @@ export type ZaloEvent = { event_name?: string; message?: ZaloMessagePayload };
 type Kind = "TEXT" | "IMAGE" | "FILE" | "VOICE" | "STICKER" | "OTHER";
 
 const GAP_BETWEEN_CHUNKS_MS = 350;
-const MAX_INBOUND_IMAGE_BYTES = 10 * 1024 * 1024;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 500);
 
@@ -151,9 +153,12 @@ async function handleIncoming(client: ZaloClient, s: ZaloSettings, ev: ZaloEvent
   const cmd = kind === "TEXT" && !isGroup ? parseCommand(text) : null;
   const cmdEnabled = cmd && (cmd.name === "pair" ? s.pairing : s.commands && isCommandOn(s, cmd.name));
 
+  /** tin có ảnh mà tải hỏng: lý do, để trợ lý nói thẳng thay vì làm tiếp bằng ảnh cũ */
+  let imageError: string | null = null;
   if (recording && contact.role !== "BLOCKED") {
-    const id = await recordIncoming(contact.id, msg, kind, text, isGroup);
-    if (id === null) return; // Zalo gửi lại tin đã xử lý: bỏ qua
+    const saved = await recordIncoming(contact.id, msg, kind, text, isGroup);
+    if (saved === null) return; // Zalo gửi lại tin đã xử lý: bỏ qua
+    imageError = saved.imageError;
   }
 
   if (contact.role === "BLOCKED") return;
@@ -164,7 +169,7 @@ async function handleIncoming(client: ZaloClient, s: ZaloSettings, ev: ZaloEvent
   }
 
   // Trợ lý nhận lệnh: nhân viên đã ghép nối tag bot trong nhóm hoặc nhắn riêng. Người khác (khách) chỉ được ghi nhận, bot không trả lời.
-  if (s.agent && (await handleAgentMessage({ s, chat: contact, isGroup, senderId: msg.from?.id, kind, text }))) return;
+  if (s.agent && (await handleAgentMessage({ s, chat: contact, isGroup, senderId: msg.from?.id, kind, text, imageError }))) return;
 
   // Nhân viên đã ghép nối nhắn chữ thường: gợi ý lệnh (người đã bị khóa hoặc bị tắt quyền dùng bot thì bot im)
   if (contact.role === "STAFF" && !isGroup) {
@@ -198,12 +203,21 @@ function kindLabel(kind: Kind): string {
 }
 
 /**
- * Lưu tin đến. Trả về id, hoặc null nếu tin này đã được xử lý trước đó. Tin trong nhóm ghi kèm người gửi (để đo phản hồi của
+ * Lưu tin đến. Trả về id kèm lý do nếu ảnh của tin không tải được, hoặc null nếu tin này đã được xử lý trước đó. Tin trong nhóm ghi kèm người gửi (để đo phản hồi của
  * khách sau bài chăm sóc mà không tính tin của nhân viên).
  */
-async function recordIncoming(contactId: string, msg: ZaloMessagePayload, kind: Kind, text: string, isGroup = false): Promise<string | null> {
+async function recordIncoming(contactId: string, msg: ZaloMessagePayload, kind: Kind, text: string, isGroup = false): Promise<{ id: string; imageError: string | null } | null> {
   let mediaPath: string | null = null;
-  if (kind === "IMAGE" && msg.photo_url) mediaPath = await downloadPhoto(contactId, msg.message_id ?? String(Date.now()), msg.photo_url);
+  let imageError: string | null = null;
+  if (kind === "IMAGE") {
+    const url = msg.photo_url ?? msg.photo;
+    const got = url ? await downloadPhoto(contactId, msg.message_id ?? String(Date.now()), url) : { error: "Zalo không gửi kèm link ảnh" };
+    if ("key" in got) mediaPath = got.key;
+    else {
+      imageError = url ? `${got.error} (link: ${linkShape(url)})` : got.error;
+      console.warn(`Zalo: không tải được ảnh của tin ${msg.message_id ?? "?"}: ${imageError}`);
+    }
+  }
   try {
     const row = await db.zaloMessage.create({
       data: {
@@ -213,35 +227,40 @@ async function recordIncoming(contactId: string, msg: ZaloMessagePayload, kind: 
         kind,
         text: text || null,
         mediaPath,
+        error: imageError ? `Không tải được ảnh: ${imageError}`.slice(0, 500) : null,
         zaloMessageId: msg.message_id ?? null,
         senderId: isGroup ? (msg.from?.id?.slice(0, 100) ?? null) : null,
         senderName: isGroup ? (msg.from?.display_name?.trim().slice(0, 150) || null) : null,
         createdAt: msg.date ? new Date(msg.date) : new Date(),
       },
     });
-    return row.id;
+    return { id: row.id, imageError };
   } catch (e) {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return null;
     throw e;
   }
 }
 
-/** Tải ảnh khách gửi về kho lưu trữ (link của Zalo có thể hết hạn). Lỗi thì bỏ qua, vẫn lưu tin. */
-async function downloadPhoto(contactId: string, messageId: string, url: string): Promise<string | null> {
+/** Tải ảnh người ta gửi về kho lưu trữ (link của Zalo có thể hết hạn). Hỏng thì trả lý do, vẫn lưu tin. */
+async function downloadPhoto(contactId: string, messageId: string, url: string): Promise<{ key: string } | { error: string }> {
+  const got = await fetchInboundImage(url);
+  if (!got.ok) return { error: got.reason };
+  const key = `zalo/${contactId}/${messageId.replace(/[^\w.-]/g, "_")}.${got.ext}`;
   try {
-    if (!/^https:\/\//i.test(url)) return null;
-    const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
-    if (!res.ok) return null;
-    const type = res.headers.get("content-type") ?? "";
-    const ext = type.includes("png") ? "png" : type.includes("webp") ? "webp" : type.includes("jpeg") || type.includes("jpg") ? "jpg" : null;
-    if (!ext) return null;
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length === 0 || buf.length > MAX_INBOUND_IMAGE_BYTES) return null;
-    const key = `zalo/${contactId}/${messageId.replace(/[^\w.-]/g, "_")}.${ext}`;
-    await getStorage().put(key, buf);
-    return key;
+    await getStorage().put(key, got.data);
+  } catch (e) {
+    return { error: `không lưu được ảnh vào kho: ${errText(e)}` };
+  }
+  return { key };
+}
+
+/** Phần máy chủ và đường dẫn của một link (bỏ tham số), để nhật ký đủ thông tin tìm lỗi mà không chép cả link. */
+function linkShape(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.host}${u.pathname}`.slice(0, 200);
   } catch {
-    return null;
+    return "(link lạ)";
   }
 }
 

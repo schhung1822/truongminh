@@ -1,19 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { defaultStyles } from "@/lib/design/stylize";
+import { shortlistDirections } from "@/lib/design/stylize-directions";
 import { renderStylizePrompt } from "./stylize";
 
 const engrave = { printTech: "Khắc laser", technique: "khac-laser", frontColorName: "bạc gương", frontColorFamily: "bac", backColorName: "đen", backColorFamily: "den", surfaceFinish: "guong" };
 const cut = { printTech: "Cắt laser", technique: "cat-laser", frontColorName: "đỏ đô", frontColorFamily: "do" };
+const plain = { busy: false, rough: false, shiny: false };
+const engraveIdeas = defaultStyles(shortlistDirections("ENGRAVE", plain, "seed"), 4);
+const cutIdeas = defaultStyles(shortlistDirections("CUT", plain, "seed"), 3);
 
 describe("renderStylizePrompt", () => {
   it("4 kiểu trên lưới 2 x 2: mỗi ô một dòng có hàng và cột, giữ nguyên logo và chất liệu", () => {
-    const ideas = defaultStyles("ENGRAVE", 4);
+    const ideas = engraveIdeas;
     const p = renderStylizePrompt({ material: engrave, badge: false, cols: 2, rows: 2, ideas, note: "" });
     expect(p).toContain("a strict grid of 2 columns and 2 rows");
     expect(p).toContain(`Panel 1 (row 1, column 1): ${ideas[0].prompt}`);
     expect(p).toContain(`Panel 4 (row 2, column 2): ${ideas[3].prompt}`);
     expect(p).not.toContain("leave completely empty");
-    expect(p).toContain("Stylisation never changes the logo itself");
+    expect(p).toContain("The logo itself is never altered");
+    // cho phép dựng thiết kế quanh logo, không rút thành viền trơn (D159)
+    expect(p).toContain("so never simplify it to a plain border or a plain plate");
+    expect(p).toContain("Presentation: high-end studio product photography");
+    expect(p).toContain("The whole image is fully opaque.");
     expect(p).toContain("Every panel uses this one material");
     expect(p).toContain("Reference image 1 is the customer's logo");
     expect(p).toContain("Extra notes from the sales team: none");
@@ -21,7 +29,7 @@ describe("renderStylizePrompt", () => {
   });
 
   it("hàng khắc: hai lớp, phần khắc nhỏ hơn phần để nguyên, có màu hai mặt để đối chiếu", () => {
-    const p = renderStylizePrompt({ material: engrave, badge: false, cols: 2, rows: 2, ideas: defaultStyles("ENGRAVE", 4), note: "" });
+    const p = renderStylizePrompt({ material: engrave, badge: false, cols: 2, rows: 2, ideas: engraveIdeas, note: "" });
     expect(p).toContain("TWO-LAYER LASER-ENGRAVED material (technique: Khắc laser)");
     expect(p).toContain("always clearly SMALLER than the untouched FRONT surface");
     expect(p).toContain('untouched face = FRONT panel: mirror silver "bạc gương"');
@@ -41,21 +49,21 @@ describe("renderStylizePrompt", () => {
   });
 
   it("3 kiểu trên một hàng 3 ô; lưới thừa ô thì dặn để trống", () => {
-    const three = renderStylizePrompt({ material: cut, badge: false, cols: 3, rows: 1, ideas: defaultStyles("CUT", 3), note: "" });
+    const three = renderStylizePrompt({ material: cut, badge: false, cols: 3, rows: 1, ideas: cutIdeas, note: "" });
     expect(three).toContain("Panel 3 (row 1, column 3)");
     expect(three).not.toContain("leave completely empty");
-    const spare = renderStylizePrompt({ material: cut, badge: false, cols: 2, rows: 2, ideas: defaultStyles("CUT", 3), note: "" });
+    const spare = renderStylizePrompt({ material: cut, badge: false, cols: 2, rows: 2, ideas: cutIdeas, note: "" });
     expect(spare).toContain("Panel 4: leave completely empty (plain white).");
   });
 
   it("logo dạng huy hiệu thì dặn giữ hình bảng", () => {
-    const p = renderStylizePrompt({ material: engrave, badge: true, cols: 2, rows: 2, ideas: defaultStyles("ENGRAVE", 4), note: "" });
+    const p = renderStylizePrompt({ material: engrave, badge: true, cols: 2, rows: 2, ideas: engraveIdeas, note: "" });
     expect(p).toContain("This logo is a badge");
-    expect(renderStylizePrompt({ material: engrave, badge: false, cols: 2, rows: 2, ideas: defaultStyles("ENGRAVE", 4), note: "" })).not.toContain("This logo is a badge");
+    expect(renderStylizePrompt({ material: engrave, badge: false, cols: 2, rows: 2, ideas: engraveIdeas, note: "" })).not.toContain("This logo is a badge");
   });
 
   it("vừa giới hạn 20.000 ký tự của model tạo ảnh, kể cả khi mỗi kiểu dài tối đa", () => {
-    const ideas = Array.from({ length: 4 }, () => ({ prompt: "x".repeat(420) }));
+    const ideas = Array.from({ length: 4 }, () => ({ prompt: "x".repeat(700) }));
     expect(renderStylizePrompt({ material: engrave, badge: true, cols: 2, rows: 2, ideas, note: "n".repeat(1000) }).length).toBeLessThan(12_000);
   });
 });

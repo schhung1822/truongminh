@@ -158,9 +158,9 @@ describe("bộ đếm hạn mức tin tháng (D133)", () => {
 });
 
 describe("caption", () => {
-  it("ghép thương hiệu, nhãn ảnh, sale và link (nếu có)", () => {
-    const c = buildCaption({ brandName: "Nextgency", customerName: "Anh Hùng", label: "Ảnh 1 · Trang A", saleName: "Lan", sessionUrl: "https://a/b" });
-    expect(c).toBe("Nextgency · Anh Hùng\nẢnh 1 · Trang A\nSale: Lan\nhttps://a/b");
+  it("ghép thương hiệu, nhãn ảnh, sale; không kèm link web", () => {
+    const c = buildCaption({ brandName: "Nextgency", customerName: "Anh Hùng", label: "Ảnh 1 · Trang A", saleName: "Lan" });
+    expect(c).toBe("Nextgency · Anh Hùng\nẢnh 1 · Trang A\nSale: Lan");
   });
 
   it("không tạo link khi APP_URL không phải https", () => {

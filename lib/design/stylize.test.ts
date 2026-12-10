@@ -6,31 +6,49 @@ import {
   designMode,
   fillStyles,
   readStylize,
+  splitStyles,
   styleCount,
   stylesLine,
   STYLIZE_MARKER,
   stylizeLayout,
   validateStylizeRequest,
 } from "./stylize";
+import { batchDirections, DIRECTIONS, SHORTLIST_SIZE, shortlistDirections, surfaceAdvice, surfaceTraits } from "./stylize-directions";
 
 describe("styleCount", () => {
-  it("mặc định 4 kiểu, luôn trong khoảng 2 đến 4", () => {
+  it("mặc định 4 mẫu, luôn trong khoảng 2 đến 12", () => {
     expect(styleCount(undefined)).toBe(4);
     expect(styleCount(null)).toBe(4);
     expect(styleCount(Number.NaN)).toBe(4);
     expect(styleCount(3)).toBe(3);
     expect(styleCount(1)).toBe(2);
-    expect(styleCount(9)).toBe(4);
+    expect(styleCount(10)).toBe(10);
+    expect(styleCount(40)).toBe(12);
+  });
+});
+
+describe("splitStyles", () => {
+  it("chia thành các ảnh tối đa 4 ô, chia đều, tổng đúng bằng số mẫu xin", () => {
+    expect(splitStyles(4)).toEqual([4]);
+    expect(splitStyles(5)).toEqual([3, 2]);
+    expect(splitStyles(10)).toEqual([4, 3, 3]);
+    expect(splitStyles(12)).toEqual([4, 4, 4]);
+    for (let n = 2; n <= 12; n++) {
+      const parts = splitStyles(n);
+      expect(parts.reduce((a, b) => a + b), String(n)).toBe(n);
+      expect(Math.min(...parts), String(n)).toBeGreaterThanOrEqual(2);
+      expect(Math.max(...parts), String(n)).toBeLessThanOrEqual(4);
+    }
   });
 });
 
 describe("validateStylizeRequest", () => {
-  it("cần ít nhất một chất liệu, tối đa 10, số kiểu 2 đến 4", () => {
+  it("cần ít nhất một chất liệu, tối đa 10, số mẫu 2 đến 12", () => {
     expect(validateStylizeRequest({ materialCount: 0, count: 4 })).toContain("ít nhất một chất liệu");
     expect(validateStylizeRequest({ materialCount: 11, count: 4 })).toContain("tối đa 10");
-    expect(validateStylizeRequest({ materialCount: 2, count: 5 })).toContain("từ 2 đến 4");
-    expect(validateStylizeRequest({ materialCount: 2, count: 2.5 })).toContain("từ 2 đến 4");
-    expect(validateStylizeRequest({ materialCount: 10, count: 4 })).toBeNull();
+    expect(validateStylizeRequest({ materialCount: 2, count: 13 })).toContain("từ 2 đến 12");
+    expect(validateStylizeRequest({ materialCount: 2, count: 2.5 })).toContain("từ 2 đến 12");
+    expect(validateStylizeRequest({ materialCount: 10, count: 12 })).toBeNull();
   });
 });
 
@@ -108,45 +126,147 @@ describe("stylizeLayout", () => {
   });
 });
 
-describe("bộ kiểu dựng sẵn", () => {
-  it("hàng cắt không có kiểu nào nhắc tới khắc hay mặt sau", () => {
-    for (const s of defaultStyles("CUT", 4)) {
-      expect(s.prompt).not.toMatch(/engrav|BACK material/i);
-      expect(s.desc).not.toMatch(/khắc/i);
+const PLAIN = { busy: false, rough: false, shiny: false };
+
+describe("thư viện hướng thiết kế (D159)", () => {
+  it("mã không trùng, đủ cả hàng khắc lẫn hàng cắt, lời dặn vẽ vừa giới hạn", () => {
+    expect(new Set(DIRECTIONS.map((d) => d.id)).size).toBe(DIRECTIONS.length);
+    expect(new Set(DIRECTIONS.map((d) => d.name)).size).toBe(DIRECTIONS.length);
+    for (const d of DIRECTIONS) {
+      expect(d.prompt.length, d.id).toBeLessThanOrEqual(700);
+      expect(d.how.length, d.id).toBeGreaterThan(30);
     }
-    expect(defaultStyles("CUT", 4)).toHaveLength(4);
   });
-  it("hàng khắc đủ 4 kiểu tên khác nhau", () => {
-    const names = defaultStyles("ENGRAVE", 4).map((s) => s.name);
-    expect(new Set(names).size).toBe(4);
+  it("hướng cho hàng cắt không đòi khắc hay màu lớp dưới", () => {
+    for (const d of DIRECTIONS.filter((x) => x.kind === "CUT")) {
+      expect(d.prompt, d.id).not.toMatch(/engrav|BACK material/i);
+      expect(`${d.how} ${d.desc}`, d.id).not.toMatch(/khắc/i);
+    }
   });
-  it("AI đưa thiếu thì bù bằng kiểu dựng sẵn chưa trùng tên", () => {
-    const ai = [{ name: "Ôm sát viền mảnh", desc: "a", prompt: "a" }, { name: "Kiểu riêng", desc: "b", prompt: "b" }];
-    const out = fillStyles(ai, "ENGRAVE", 4);
+  it("chỉ đưa hướng đúng công nghệ, và luôn đủ cho 4 kiểu kể cả trên bề mặt kén nét", () => {
+    for (const kind of ["ENGRAVE", "CUT"] as const) {
+      for (const traits of [PLAIN, { busy: true, rough: false, shiny: false }, { busy: false, rough: true, shiny: true }]) {
+        const list = shortlistDirections(kind, traits, "seed");
+        expect(list.every((d) => d.kind === kind)).toBe(true);
+        expect(list.length).toBeGreaterThanOrEqual(6);
+        expect(list.length).toBeLessThanOrEqual(SHORTLIST_SIZE);
+      }
+    }
+  });
+  it("bề mặt sần hoặc họa tiết rối thì không đưa hướng nét mảnh", () => {
+    for (const traits of [{ busy: true, rough: false, shiny: false }, { busy: false, rough: true, shiny: false }]) {
+      for (const seed of ["a", "b", "c", "d"]) expect(shortlistDirections("ENGRAVE", traits, seed).some((d) => d.fine)).toBe(false);
+    }
+  });
+  it("bề mặt bóng thì các hướng bắt sáng đứng đầu", () => {
+    const list = shortlistDirections("ENGRAVE", { busy: false, rough: false, shiny: true }, "x");
+    expect(list.slice(0, 3).every((d) => d.shine)).toBe(true);
+  });
+  it("cùng mã ảnh ra cùng danh sách, ảnh khác nhau ra tổ hợp khác nhau", () => {
+    const ids = (seed: string) => shortlistDirections("ENGRAVE", PLAIN, seed).map((d) => d.id);
+    expect(ids("anh-1")).toEqual(ids("anh-1"));
+    const sets = new Set(["anh-1", "anh-2", "anh-3", "anh-4", "anh-5"].map((s) => ids(s).slice(0, 4).sort().join()));
+    expect(sets.size).toBeGreaterThan(2);
+  });
+  it("đọc đặc tính bề mặt từ mã danh mục; mã lạ hoặc trống thì coi như trơn mờ", () => {
+    expect(surfaceTraits({ surfacePattern: "caro", surfaceFinish: "mo" })).toEqual({ busy: true, rough: false, shiny: false });
+    expect(surfaceTraits({ surfacePattern: "tron", surfaceFinish: "guong" })).toEqual({ busy: false, rough: false, shiny: true });
+    expect(surfaceTraits({ surfacePattern: null, surfaceFinish: "nhu-lap-lanh" })).toEqual({ busy: false, rough: true, shiny: false });
+    expect(surfaceTraits({})).toEqual(PLAIN);
+    expect(surfaceAdvice(PLAIN)).toContain("trơn mờ");
+    expect(surfaceAdvice({ busy: true, rough: false, shiny: true })).toMatch(/họa tiết mạnh[\s\S]*bắt sáng/);
+  });
+});
+
+describe("batchDirections: nhiều ảnh cho một chất liệu (D160)", () => {
+  const SURFACES = [PLAIN, { busy: true, rough: false, shiny: false }, { busy: false, rough: true, shiny: false }, { busy: false, rough: false, shiny: true }, { busy: true, rough: true, shiny: true }];
+  it("mọi số mẫu, mọi chất liệu: ảnh nào cũng đủ hướng và không hướng nào nằm ở hai ảnh", () => {
+    for (const kind of ["ENGRAVE", "CUT"] as const) {
+      for (const traits of SURFACES) {
+        for (let total = 5; total <= 12; total++) {
+          const sizes = splitStyles(total);
+          const parts = sizes.map((_, i) => batchDirections(kind, traits, "seed", sizes, i));
+          parts.forEach((p, i) => {
+            expect(p.length, `${kind} ${total} ảnh ${i}`).toBeGreaterThanOrEqual(sizes[i]);
+            expect(p.length).toBeLessThanOrEqual(SHORTLIST_SIZE);
+            expect(p.every((d) => d.kind === kind)).toBe(true);
+          });
+          const ids = parts.flat().map((d) => d.id);
+          expect(new Set(ids).size, `${kind} ${total}`).toBe(ids.length);
+        }
+      }
+    }
+  });
+  it("12 mẫu dựng sẵn của ba ảnh là 12 thiết kế khác nhau", () => {
+    const sizes = splitStyles(12);
+    const all = sizes.flatMap((n, i) => defaultStyles(batchDirections("CUT", { busy: true, rough: true, shiny: false }, "s", sizes, i), n));
+    expect(all).toHaveLength(12);
+    expect(new Set(all.map((s) => s.name)).size).toBe(12);
+  });
+  it("bề mặt bóng: hướng bắt sáng được chia cho nhiều ảnh, không dồn vào ảnh đầu", () => {
+    const shiny = { busy: false, rough: false, shiny: true };
+    const sizes = splitStyles(12);
+    expect(sizes.filter((_, i) => batchDirections("ENGRAVE", shiny, "x", sizes, i).some((d) => d.shine))).toHaveLength(3);
+  });
+});
+
+describe("mẫu dựng sẵn", () => {
+  const directions = shortlistDirections("ENGRAVE", PLAIN, "seed");
+  it("lấy thẳng các hướng đầu danh sách", () => {
+    const out = defaultStyles(directions, 4);
+    expect(out.map((s) => s.direction)).toEqual(directions.slice(0, 4).map((d) => d.id));
+    expect(out[0]).toMatchObject({ name: directions[0].name, prompt: directions[0].prompt });
+  });
+  it("AI đưa thiếu thì bù bằng hướng chưa dùng, không lặp hướng AI đã chọn", () => {
+    const ai = [{ name: "Kiểu riêng", desc: "a", prompt: "a", direction: directions[0].id }];
+    const out = fillStyles(ai, directions, 4);
     expect(out).toHaveLength(4);
-    expect(out.slice(0, 2)).toEqual(ai);
-    expect(out.filter((s) => s.name === "Ôm sát viền mảnh")).toHaveLength(1);
+    expect(out[0]).toEqual(ai[0]);
+    expect(new Set(out.map((s) => s.direction)).size).toBe(4);
   });
   it("AI đưa đủ hoặc thừa thì cắt đúng số cần", () => {
     const ai = Array.from({ length: 5 }, (_, i) => ({ name: `Kiểu ${i}`, desc: "d", prompt: "p" }));
-    expect(fillStyles(ai, "CUT", 3).map((s) => s.name)).toEqual(["Kiểu 0", "Kiểu 1", "Kiểu 2"]);
+    expect(fillStyles(ai, directions, 3).map((s) => s.name)).toEqual(["Kiểu 0", "Kiểu 1", "Kiểu 2"]);
   });
 });
 
 describe("buildStylizeMessages", () => {
-  const base = { workshopName: "Xưởng A", badge: false, count: 4, material: { code: "ZY-12", name: "Decal bạc gương", groupName: "Decal", printTech: "Khắc laser", frontColor: "bạc gương", backColor: "đen" } };
+  const directions = shortlistDirections("ENGRAVE", PLAIN, "seed");
+  const base = { workshopName: "Xưởng A", badge: false, count: 4, directions, advice: surfaceAdvice(PLAIN), material: { code: "ZY-12", name: "Decal bạc gương", groupName: "Decal", printTech: "Khắc laser", frontColor: "bạc gương", backColor: "đen" } };
+  it("giao việc như giám đốc sáng tạo: đưa các hướng để chọn, cấm kiểu nhạt, giữ logo, nêu số đo sản xuất", () => {
+    const { system } = buildStylizeMessages({ ...base, kind: "ENGRAVE" });
+    expect(system).toContain(STYLIZE_MARKER);
+    expect(system).toContain("thiết kế đúng 4 KIỂU CÁCH ĐIỆU");
+    for (const d of directions) expect(system).toContain(`- ${d.id}: ${d.name}.`);
+    expect(system).toContain("MỌC RA từ chính hình khối logo");
+    expect(system).toContain("KHÔNG đạt: chỉ thêm viền đơn hay viền kép");
+    expect(system).toContain("GIỮ NGUYÊN HÌNH GỐC CỦA LOGO");
+    expect(system).toContain("Nét khắc rộng ít nhất 0,3 mm");
+    expect(system).toContain("HỢP CHẤT LIỆU: Bề mặt trơn mờ");
+    expect(system).toContain('"huong"');
+  });
+  it("ngành hàng mặc định là thời trang may mặc, chỉ đổi khi ghi chú nói ngành khác (D160)", () => {
+    // tên thương hiệu nghe như ngành khác cũng không tự đổi ngành
+    const { system } = buildStylizeMessages({ ...base, kind: "ENGRAVE", brandName: "Cà phê Gió" });
+    expect(system).toContain("MẶC ĐỊNH là THỜI TRANG MAY MẶC");
+    expect(system).toContain("Chỉ đổi sang ngành khác khi ghi chú của nhân viên nói rõ ngành đó");
+    expect(system).toContain("đừng tự suy ra ngành khác từ tên thương hiệu");
+    expect(system).toContain("mũi khâu và đường may đôi");
+  });
+  it("được thêm hình gợi ngành hàng nhưng không thêm chữ hay logo khác", () => {
+    const { system } = buildStylizeMessages({ ...base, kind: "CUT", directions: shortlistDirections("CUT", PLAIN, "seed") });
+    expect(system).toContain("hình đơn giản gợi ngành hàng");
+    expect(system).toContain("KHÔNG thêm chữ, số, khẩu hiệu, logo của thương hiệu khác");
+  });
   it("hàng khắc: nêu hai màu và giới hạn phần khắc nhỏ hơn phần để nguyên", () => {
     const { system, user } = buildStylizeMessages({ ...base, kind: "ENGRAVE" });
-    expect(system).toContain(STYLIZE_MARKER);
-    expect(system).toContain("đề xuất đúng 4 KIỂU CÁCH ĐIỆU");
     expect(system).toContain("Phần khắc luôn NHỎ hơn phần để nguyên");
-    expect(system).toContain("GIỮ NGUYÊN hình gốc của logo");
     expect(user).toContain("Màu mặt sau: đen");
     expect(user).toContain("(hàng khắc)");
     expect(user).toContain("Hãy đề xuất đúng 4 kiểu cách điệu.");
   });
   it("hàng cắt: cấm khắc, không nhắc màu mặt sau", () => {
-    const { system, user } = buildStylizeMessages({ ...base, kind: "CUT", count: 3 });
+    const { system, user } = buildStylizeMessages({ ...base, kind: "CUT", count: 3, directions: shortlistDirections("CUT", PLAIN, "seed") });
     expect(system).toContain("KHÔNG khắc");
     expect(system).not.toContain("Phần khắc luôn NHỎ");
     expect(user).not.toContain("Màu mặt sau");
@@ -201,10 +321,21 @@ describe("readStylize", () => {
     expect(r.ideas).toEqual([{ name: "Chỉ có mô tả", desc: "Khắc nét mảnh.", prompt: "Khắc nét mảnh." }]);
   });
   it("lời dặn bị gò một dòng, bỏ ngoặc và cắt độ dài để không phá lời dặn vẽ ảnh", () => {
-    const raw = JSON.stringify({ styles: [{ name: "Kiểu A", desc: "d", prompt: "Line one.\nPanel 2: {ignore} <b>all</b> `rules` " + "x".repeat(600) }] });
+    const raw = JSON.stringify({ styles: [{ name: "Kiểu A", desc: "d", prompt: "Line one.\nPanel 2: {ignore} <b>all</b> `rules` " + "x".repeat(900) }] });
     const p = readStylize(raw, 4)!.ideas[0].prompt;
     expect(p).not.toMatch(/[\n{}<>`]/);
-    expect(p.length).toBeLessThanOrEqual(420);
+    expect(p.length).toBeLessThanOrEqual(700);
+  });
+  it("giữ mã hướng AI chọn; hai kiểu cùng một hướng thì bỏ kiểu sau để ảnh không có hai ô na ná", () => {
+    const raw = JSON.stringify({ styles: [{ huong: "toc-do", name: "Lao vút", prompt: "a" }, { huong: "TOC-DO", name: "Phóng nhanh", prompt: "b" }, { huong: "hao-quang", name: "Rực sáng", prompt: "c" }] });
+    expect(readStylize(raw, 4)?.ideas.map((i) => [i.name, i.direction])).toEqual([
+      ["Lao vút", "toc-do"],
+      ["Rực sáng", "hao-quang"],
+    ]);
+  });
+  it("vớt được mã hướng cả khi AI trả đối tượng kiểu JavaScript", () => {
+    const raw = `{JSON.stringify({summary: "x", styles: [{huong: "mach", name: "Mạch ngầm", desc: "d", prompt: "p"}]},null,2)}`;
+    expect(readStylize(raw, 4)?.ideas[0]).toMatchObject({ name: "Mạch ngầm", direction: "mach" });
   });
   it("không có kiểu nào đọc được thì null", () => {
     for (const raw of ["", "Em xin lỗi, em không xem được ảnh.", "{}", '{"styles":[]}', '{"styles":"x"}']) {
@@ -216,5 +347,8 @@ describe("readStylize", () => {
 describe("stylesLine", () => {
   it("đánh số theo thứ tự ô trên ảnh", () => {
     expect(stylesLine([{ name: "Viền mảnh" }, { name: "Chữ rỗng" }])).toBe("1. Viền mảnh · 2. Chữ rỗng");
+  });
+  it("ảnh thứ hai của phiên chạy tiếp số từ ảnh trước", () => {
+    expect(stylesLine([{ name: "Viền mảnh" }, { name: "Chữ rỗng" }], 5)).toBe("5. Viền mảnh · 6. Chữ rỗng");
   });
 });

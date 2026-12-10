@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { getChatProvider, text } from "@/lib/ai/chat";
 import type { SessionUser } from "@/lib/auth/dal";
@@ -7,13 +8,16 @@ import {
   buildStylizeMessages,
   defaultStyles,
   fillStyles,
+  PANELS_PER_IMAGE,
   readStylize,
+  splitStyles,
   styleCount,
   STYLIZE_STYLE_NAME,
   stylizeLayout,
   validateStylizeRequest,
   type StylizeIdea,
 } from "@/lib/design/stylize";
+import { batchDirections, shortlistDirections, surfaceAdvice, surfaceTraits } from "@/lib/design/stylize-directions";
 import { loadOptions } from "@/lib/materials/options";
 import { optionLabel } from "@/lib/materials/option-types";
 import { finishKindOf } from "@/lib/prompts/finish";
@@ -26,8 +30,9 @@ import { ensureLogoUrl, ensureMaterialUrl } from "./references";
 import type { LayoutSnapshot } from "./snapshot";
 
 /**
- * CÁCH ĐIỆU LOGO TRÊN CHẤT LIỆU (docs/DECISIONS.md D154): chọn chất liệu để thiết kế thì mỗi chất liệu ra MỘT ảnh gồm tối đa
- * 4 ô, mỗi ô là chính logo đó trên chính chất liệu đó theo một kiểu khắc / cắt khác nhau. Không còn gắn lên sản phẩm.
+ * CÁCH ĐIỆU LOGO TRÊN CHẤT LIỆU (docs/DECISIONS.md D154): chọn chất liệu để thiết kế thì mỗi chất liệu ra vài mẫu, mỗi ảnh
+ * tối đa 4 ô (trên 4 mẫu thì nhiều ảnh, D160), mỗi ô là chính logo đó trên chính chất liệu đó theo một kiểu khắc / cắt khác
+ * nhau, đánh số liên tục cả phiên. Không còn gắn lên sản phẩm.
  *
  * Chuỗi việc của một ảnh:
  * 1. tạo phiên (ở đây): ảnh PENDING, bản chụp ghi `design.stylize` CHƯA có `ideas`, lời dặn vẽ còn là câu giữ chỗ;
@@ -39,7 +44,7 @@ import type { LayoutSnapshot } from "./snapshot";
  * (D119), và nhờ đó mọi nơi tạo phiên (web, trợ lý Zalo) đều tự có bước này. Ảnh hỏng được tự thử lại hay bấm "Tạo lại" thì
  * dùng lại các kiểu đã có, không hỏi AI lần nữa.
  *
- * Phiên là phiên DESIGN ghi dấu `{ stylize: { count } }` ở cột aiAnalysis (lib/jobs/session-mode.ts); ảnh là ảnh loại DESIGN
+ * Phiên là phiên DESIGN ghi dấu `{ stylize: { count } }` (số mẫu mỗi chất liệu) ở cột aiAnalysis (lib/jobs/session-mode.ts); ảnh là ảnh loại DESIGN
  * nên đi chung hàng đợi, hạn mức, tải về, gửi Zalo với ảnh thiết kế.
  */
 
@@ -54,20 +59,26 @@ export const STYLIZE_LOCK_MS = ANALYSIS_ATTEMPTS * ANALYSIS_TIMEOUT_MS + 60_000;
 
 type MaterialRow = StylizeMaterialForPrompt & { id: string; code: string; name: string; groupName: string; referencePath: string | null };
 type Analysis = { ideas: StylizeIdea[]; summary: string; source: "ai" | "default" };
+type Batch = { seed: string; sizes: number[]; index: number };
 
 /** Dựng dữ liệu MỘT ảnh cách điệu. Chưa có `analysis` thì ảnh chờ AI phân tích ở bước gửi. Dùng cho tạo mới và tạo lại. */
 export function buildStylizeImage(input: {
   logo: { width: number; height: number; isBadge: boolean };
   material: MaterialRow;
+  /** số ô của ảnh này */
   count: number;
   imageNumber: number;
+  /** số in trên ô đầu tiên; bỏ trống = đánh số từ 1 */
+  first?: number;
+  /** có khi chất liệu này được chia thành nhiều ảnh */
+  batch?: Batch;
   note: string;
   settings: Settings;
   analysis?: Analysis | null;
 }): { error: string } | { data: BuiltImage } {
   const { material, settings } = input;
   if (!material.referencePath) return { error: `Chất liệu ${material.code} chưa có ảnh tham chiếu nên chưa thiết kế được.` };
-  const count = input.analysis?.ideas.length || styleCount(input.count);
+  const count = input.analysis?.ideas.length || Math.min(PANELS_PER_IMAGE, styleCount(input.count));
   const layout = stylizeLayout(count, input.logo.width, input.logo.height);
 
   const snapshot: LayoutSnapshot = {
@@ -80,14 +91,21 @@ export function buildStylizeImage(input: {
       productType: "",
       styleName: STYLIZE_STYLE_NAME,
       note: input.note,
-      stylize: { count, cols: layout.cols, rows: layout.rows, ...(input.analysis ? { ideas: input.analysis.ideas, summary: input.analysis.summary, source: input.analysis.source } : {}) },
+      stylize: {
+        count,
+        cols: layout.cols,
+        rows: layout.rows,
+        ...(input.first ? { first: input.first } : {}),
+        ...(input.batch ? { batch: input.batch } : {}),
+        ...(input.analysis ? { ideas: input.analysis.ideas, summary: input.analysis.summary, source: input.analysis.source } : {}),
+      },
     },
   };
   return {
     data: {
       kind: "DESIGN",
       materialId: material.id,
-      variantIndex: 0,
+      variantIndex: input.batch?.index ?? 0,
       layoutSnapshot: snapshot as unknown as Prisma.InputJsonValue,
       promptUsed: input.analysis
         ? renderStylizePrompt({ material, badge: input.logo.isBadge, cols: layout.cols, rows: layout.rows, ideas: input.analysis.ideas, note: input.note })
@@ -152,15 +170,23 @@ async function saveStylizeSession(
   const materials = input.materialIds.map((id) => byId.get(id)).filter((m): m is NonNullable<typeof m> => !!m);
   if (materials.length !== input.materialIds.length) return { error: "Có chất liệu không còn tồn tại." };
 
-  // mỗi chất liệu một ảnh, mỗi ảnh một lượt
-  const quotaError = await assertQuota(user, materials.length);
+  // mỗi chất liệu một ảnh cho mỗi nhóm tối đa 4 mẫu, mỗi ảnh một lượt
+  const sizes = splitStyles(input.count);
+  const quotaError = await assertQuota(user, materials.length * sizes.length);
   if (quotaError) return { error: quotaError };
 
   const built: BuiltImage[] = [];
-  for (const [i, material] of materials.entries()) {
-    const r = buildStylizeImage({ logo, material, count: input.count, imageNumber: i + 1, note, settings });
-    if ("error" in r) return { error: r.error };
-    built.push(r.data);
+  let first = 1;
+  // đánh số theo đúng thứ tự ảnh hiện trên trang phiên và gửi vào Zalo (compareSessionImages xếp theo chất liệu)
+  for (const material of [...materials].sort((a, b) => a.id.localeCompare(b.id))) {
+    const seed = randomUUID();
+    for (const [index, size] of sizes.entries()) {
+      const batch = sizes.length > 1 ? { seed, sizes, index } : undefined;
+      const r = buildStylizeImage({ logo, material, count: size, imageNumber: built.length + 1, first, batch, note, settings });
+      if ("error" in r) return { error: r.error };
+      built.push(r.data);
+      first += size;
+    }
   }
 
   const day = todayKey();
@@ -180,7 +206,7 @@ async function saveStylizeSession(
 }
 
 /**
- * "Tạo lại" một ảnh cách điệu: cùng chất liệu, cùng số kiểu, lời dặn theo bản hiện tại. Các kiểu AI đã đề xuất được giữ
+ * "Tạo lại" một ảnh cách điệu: cùng chất liệu, cùng số kiểu và cùng số thứ tự, lời dặn theo bản hiện tại. Các kiểu AI đã đề xuất được giữ
  * nguyên để ảnh mới vẽ lại đúng những kiểu khách đang xem; riêng ảnh từng phải dùng bộ kiểu dựng sẵn (AI không phân tích
  * được) thì để AI phân tích lại.
  */
@@ -196,7 +222,7 @@ export async function rebuildStylizeImage(old: { sessionId: string; materialId: 
   if (!session) return { error: "Không còn dữ liệu để tạo lại ảnh này." };
   if (!material) return { error: "Chất liệu của ảnh này đã bị xóa." };
   const keep = st.source === "ai" && st.ideas?.length ? { ideas: st.ideas, summary: st.summary ?? "", source: "ai" as const } : null;
-  const built = buildStylizeImage({ logo: session.logo, material, count: st.count, imageNumber: snap.imageNumber ?? 1, note: session.note ?? "", settings, analysis: keep });
+  const built = buildStylizeImage({ logo: session.logo, material, count: st.count, imageNumber: snap.imageNumber ?? 1, first: st.first, batch: st.batch, note: session.note ?? "", settings, analysis: keep });
   if ("error" in built) return built;
   const next = { ...(built.data.layoutSnapshot as object), ...(snap.labelPos ? { labelPos: snap.labelPos } : {}), ...(snap.labelStyle ? { labelStyle: snap.labelStyle } : {}) };
   return { data: { ...built.data, layoutSnapshot: next as Prisma.InputJsonValue } };
@@ -232,11 +258,17 @@ export async function ensureStylizeAnalysis(img: {
   ]);
   if (!material) throw new Error("Chất liệu của ảnh này đã bị xóa.");
   const kind = finishKindOf(material);
-  const count = styleCount(st.count);
+  const count = Math.min(PANELS_PER_IMAGE, styleCount(st.count));
   const [logoUrl, materialUrl] = await Promise.all([ensureLogoUrl(img.session.logo), ensureMaterialUrl(material)]);
 
+  // các hướng thiết kế hợp bề mặt chất liệu; xáo theo mã ảnh nên mỗi lượt khách thấy tổ hợp khác (D159). Ảnh thuộc bộ
+  // nhiều ảnh thì chỉ được phần hướng của riêng nó (D160)
+  const traits = surfaceTraits(material);
+  const directions = st.batch ? batchDirections(kind, traits, st.batch.seed, st.batch.sizes, st.batch.index) : shortlistDirections(kind, traits, img.id);
   const colour = (name: string | null, family: string | null) => [name, optionLabel(options, "COLOR_FAMILY", family)].filter(Boolean).join(" / ");
   const { system, user } = buildStylizeMessages({
+    directions,
+    advice: surfaceAdvice(traits),
     workshopName: settings.workshopName,
     kind,
     badge: img.session.logo.isBadge,
@@ -270,13 +302,13 @@ export async function ensureStylizeAnalysis(img: {
         signal: AbortSignal.timeout(ANALYSIS_TIMEOUT_MS),
       });
       const read = readStylize(r.text, count);
-      if (read) analysis = { ideas: fillStyles(read.ideas, kind, count), summary: read.summary, source: "ai" };
+      if (read) analysis = { ideas: fillStyles(read.ideas, directions, count), summary: read.summary, source: "ai" };
       else console.error(`Cách điệu logo (ảnh ${img.id}, model ${zalo.chatModel}, lần ${attempt}/${ANALYSIS_ATTEMPTS}): không đọc được câu trả lời:`, r.text.slice(0, 2000));
     }
   } catch (e) {
     console.error(`Cách điệu logo (ảnh ${img.id}, model ${zalo.chatModel}, sau ${Math.round((Date.now() - startedAt) / 1000)} giây): AI phân tích lỗi, dùng bộ kiểu dựng sẵn:`, e);
   }
-  if (!analysis) analysis = { ideas: defaultStyles(kind, count), summary: "", source: "default" };
+  if (!analysis) analysis = { ideas: defaultStyles(directions, count), summary: "", source: "default" };
 
   const layout = { cols: st.cols, rows: st.rows };
   const next: LayoutSnapshot = { ...snap, design: { ...snap.design!, stylize: { ...st, count: analysis.ideas.length, ideas: analysis.ideas, summary: analysis.summary, source: analysis.source } } };

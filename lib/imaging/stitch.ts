@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import { TILE_ROWS, tileUsedRows } from "@/lib/jobs/tiles";
+import { opaqueAiImage } from "./opaque";
 
 /**
  * Ghép các mảnh 2 x 2 của một ảnh chất lượng cao (D120) theo chiều dọc thành MỘT ảnh 2 cột, mảnh đầu ở trên cùng.
@@ -20,7 +21,8 @@ export async function stitchTiles(tiles: { buffer: Buffer; count: number }[]): P
   let top = 0;
   for (const t of tiles) {
     const h = rowH * tileUsedRows(t.count);
-    const input = await sharp(t.buffer)
+    // mảnh có kênh trong suốt rác thì làm đục trước, không thì đặt lên nền trắng sẽ loang (D157)
+    const input = await sharp(await opaqueAiImage(t.buffer))
       .resize({ width: size, height: size, fit: "fill" })
       .extract({ left: 0, top: 0, width: size, height: h })
       .png()

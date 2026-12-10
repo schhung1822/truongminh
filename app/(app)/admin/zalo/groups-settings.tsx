@@ -23,7 +23,6 @@ const SAMPLE = {
   customerName: "Anh Minh",
   label: "Ảnh 3 · Bảng tên bàn",
   saleName: "Lan",
-  sessionUrl: "https://tên-miền/sessions/abc123",
 };
 
 const PIN_SAMPLE = { boardName: "Tem da khắc laser", title: "Tem da nâu khắc logo", description: "Mẫu tem da may viền cho túi xách", pinterestPinId: "123456789012345678" };
@@ -31,7 +30,6 @@ const PIN_SAMPLE = { boardName: "Tem da khắc laser", title: "Tem da nâu khắ
 export function GroupsSettings({ initial, tokenSet }: { initial: ZaloSettings; tokenSet: boolean }) {
   const { v, set, toggle, save, saving, off } = useZaloSettings(initial);
   const preview = buildCaption(SAMPLE, v.captionTemplate);
-  const previewNoLink = buildCaption({ ...SAMPLE, sessionUrl: undefined }, v.captionTemplate);
   const pinPreview = buildPinCaption(PIN_SAMPLE, v.pinFeedCaption);
   const pinPreviewBare = buildPinCaption({ ...PIN_SAMPLE, title: null, description: null }, v.pinFeedCaption);
   const pollCalls = v.pinFeedIntervalSec >= PIN_FEED_INTERVAL_MIN_SEC ? dailyPollCalls(v.pinFeedIntervalSec) : null;
@@ -65,22 +63,16 @@ export function GroupsSettings({ initial, tokenSet }: { initial: ZaloSettings; t
                   {i < CAPTION_PLACEHOLDERS.length - 1 ? "; " : "."}
                 </span>
               ))}{" "}
-              Dòng nào không có thông tin để điền (ví dụ dòng {"{link}"} khi web chưa có địa chỉ https công khai) sẽ tự bỏ.
+              Dòng nào không có thông tin để điền sẽ tự bỏ. Tin gửi vào nhóm không kèm link web.
             </p>
             <button type="button" className="self-start text-xs text-muted-foreground underline underline-offset-4" onClick={() => set("captionTemplate", DEFAULT_CAPTION_TEMPLATE)}>
               Dùng lại mẫu mặc định
             </button>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5 rounded-lg border bg-muted/30 p-3">
-              <span className="text-xs font-medium text-muted-foreground">Xem trước (web có địa chỉ https)</span>
-              <p className="text-sm whitespace-pre-line">{preview || "(trống)"}</p>
-            </div>
-            <div className="flex flex-col gap-1.5 rounded-lg border bg-muted/30 p-3">
-              <span className="text-xs font-medium text-muted-foreground">Xem trước (máy cá nhân, chưa có địa chỉ công khai)</span>
-              <p className="text-sm whitespace-pre-line">{previewNoLink || "(trống)"}</p>
-            </div>
+          <div className="flex flex-col gap-1.5 rounded-lg border bg-muted/30 p-3 sm:max-w-md">
+            <span className="text-xs font-medium text-muted-foreground">Xem trước</span>
+            <p className="text-sm whitespace-pre-line">{preview || "(trống)"}</p>
           </div>
 
           <div className="flex flex-col gap-1.5 sm:max-w-xs">

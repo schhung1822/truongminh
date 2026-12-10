@@ -126,6 +126,10 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
       'Làm logo THEO ẢNH MẪU khách gửi ("làm logo này giống mẫu này", "làm theo mẫu tham chiếu"): lệnh tao_logo_theo_mau, không dùng tao_catalog hay tao_theo_lich_su. Sau đó họ gửi ảnh sản phẩm và bảo gắn, ghép logo lên: lệnh gan_logo_len_san_pham. Hai lệnh tự lấy ảnh trong cuộc chat, bạn không cần hỏi ảnh nào.',
     );
   }
+  // tin mẫu để chép (D161): máy chủ tự gửi khi thấy đúng chữ "mẫu lệnh"
+  if (has("tao_catalog")) {
+    extra.push('Họ hỏi cách ra lệnh, cách gõ mà bạn không ra được lệnh nào: bảo họ nhắn đúng hai chữ "mẫu lệnh", chương trình sẽ gửi sẵn tin để chép.');
+  }
   // lệnh thiết kế (D153, D154): không nêu sản phẩm thì CÁCH ĐIỆU, không hỏi lại sản phẩm gì, cũng không tự đặt tên sản phẩm
   if (tools.some((t) => t.usage.includes("y_tuong"))) {
     extra.push(

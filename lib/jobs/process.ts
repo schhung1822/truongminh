@@ -5,6 +5,7 @@ import { getEnv } from "@/lib/env";
 import { getProvider } from "@/lib/providers";
 import { ProviderFatalError, ProviderRateLimitError } from "@/lib/providers/types";
 import { FRAME_VERSION } from "@/lib/imaging/geometry";
+import { opaqueAiImage } from "@/lib/imaging/opaque";
 import { stitchTiles } from "@/lib/imaging/stitch";
 import { toWebp } from "@/lib/imaging/webp";
 import { getStorage } from "@/lib/storage";
@@ -431,7 +432,9 @@ async function finalizeWith(imageId: string, getOriginal: (img: FinalizeRow) => 
     const img = await loadForFinalize(imageId);
     if (!img || img.status !== "PROCESSING") return;
 
-    const { buffer, credits } = await getOriginal(img);
+    const { buffer: received, credits } = await getOriginal(img);
+    // model thỉnh thoảng trả ảnh có kênh trong suốt làm nền bị loang: làm đục ngay từ đầu để ảnh gốc lưu kho cũng sạch (D157)
+    const buffer = await opaqueAiImage(received);
     const storage = getStorage();
     // Nén WebP rồi lưu lên kho (không lưu link của nhà cung cấp vì sẽ hết hạn); CSDL chỉ lưu key.
     const brandId = img.session.logo.brandId;

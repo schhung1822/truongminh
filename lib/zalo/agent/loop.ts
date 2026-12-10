@@ -23,7 +23,9 @@ import { CREATE_TOOLS } from "../access";
 import { generatedImagesRequested } from "./care-text";
 import { lastQuoteSummary, PRICE_ONLY_BLOCK, priceOnlyQuestion, quoteAlive, saveIntent } from "./quote-text";
 import { logIssue } from "./issues";
-import { promptNotesFor, runTool, TOOL_NAMES, toolSpecsFor, type ToolCtx } from "./tools";
+import { isStaleImage } from "./image-note";
+import { parseQuick, quickCall, templateAsk, templateFor, TEMPLATE_TOOL, unfilledSlots, unfilledText } from "./quick";
+import { promptNotesFor, recentImageCount, runTool, TOOL_NAMES, toolSpecsFor, type ToolCtx } from "./tools";
 
 /**
  * Một lượt của trợ lý Zalo (docs/DECISIONS.md D129): nhận một tin của người ra lệnh, cho AI chọn công cụ từng bước cho tới
@@ -45,7 +47,7 @@ export const MAX_STEPS = 6;
 
 export type TurnUsage = { promptTokens: number; completionTokens: number; steps: number };
 
-const NOT_UNDERSTOOD = 'Em chưa hiểu ý anh/chị. Nói rõ hơn giúp em, ví dụ "tạo ảnh cho khách Minh theo mẫu khách từng ưng" hoặc "làm catalog cho logo này".';
+const NOT_UNDERSTOOD = 'Em chưa hiểu ý anh/chị. Nói rõ hơn giúp em, ví dụ "tạo ảnh cho khách Minh theo mẫu khách từng ưng" hoặc "làm catalog cho logo này". Chưa chắc gõ sao thì nhắn "mẫu lệnh", em gửi sẵn tin để chép.';
 const TOO_LONG = "Việc này em xử lý chưa xong trong một lượt. Anh/chị nhắn lại ngắn gọn từng bước giúp em nhé.";
 const OLD_RESULT = "(dữ liệu cũ đã lược bỏ; cần số liệu thì gọi lại công cụ)";
 
@@ -132,9 +134,43 @@ export async function runAssistantTurn(input: {
     return finish("final" in outcome ? outcome.final : "error" in outcome ? outcome.error : "Em chưa lưu được báo giá này.", { byTool: "luu_bao_gia" });
   }
 
+  // Tin mẫu chép về mà chưa thay chỗ trống (D161): nói ngay, không để một khách tên "[tên khách]" lọt vào hệ thống.
+  const slots = unfilledSlots(input.text);
+  if (slots.length > 0) return finish(unfilledText(slots), { forget: true });
+
+  // Hỏi CÁCH ra lệnh (D161): gửi tin mẫu để chép, khỏi hỏi AI. Bot hay người này không dùng được lệnh đó thì để AI trả lời.
+  const topic = templateAsk(input.text);
+  if (topic && toolSpecsFor(ctx).some((t) => t.name === TEMPLATE_TOOL[topic])) {
+    const hasImage = topic === "catalog" && !!ctx.logoMsg?.createdAt && !isStaleImage(ctx.logoMsg.createdAt);
+    const template = templateFor(topic, { isGroup: ctx.isGroup, hasImage });
+    await ctx.say(template.intro);
+    return finish(template.body);
+  }
+
+  let lastCall = "";
+
+  // Lệnh rút gọn "toàn bộ chất liệu, anh Hùng, adidas" (D161): đổi thẳng thành lệnh thật và chạy qua runTool (vẫn kiểm vai
+  // trò, quyền, hạn mức, hỏi xác nhận). Chưa chạy được thì đưa kết quả cho AI ở vòng dưới để nó hỏi lại cho rõ.
+  const quick = parseQuick(input.text);
+  if (quick) {
+    const newestAt = ctx.logoMsg?.createdAt ?? ctx.lostImageAt;
+    const planned = quickCall(quick, {
+      freshImage: !!newestAt && !isStaleImage(newestAt),
+      anyImage: !!ctx.logoMsg || !!ctx.lostImageAt,
+      recentImages: quick.kind === "theo_mau" ? await recentImageCount(ctx.chat.id) : 0,
+      pending: !!thread.pending,
+    });
+    if (planned) {
+      lastCall = commandJson(planned.tool, planned.args);
+      turn.push({ r: "a", c: lastCall });
+      const outcome = await runTool(ctx, planned.tool, planned.args);
+      if ("final" in outcome) return finish(outcome.final, { byTool: planned.tool });
+      turn.push({ r: "t", c: toolResultMessage(planned.tool, "error" in outcome ? { loi: outcome.error } : outcome.data) });
+    }
+  }
+
   let formatRemindersLeft = 1;
   let nudgesLeft = 1;
-  let lastCall = "";
   for (let step = 0; step < MAX_STEPS; step++) {
     const lastQuote = quoteAlive(thread.state.quote) ? lastQuoteSummary(thread.state.quote) : null;
     const system = buildSystemPrompt(toolSpecsFor(ctx), { ...input.facts, pending: thread.pending?.summary ?? null, knownRefs: refLegend(thread.state), lastQuote, notes: promptNotesFor(ctx) });

@@ -41,7 +41,7 @@ export const PUBLIC_COMMANDS: ReadonlySet<CommandName> = new Set(["pair"]);
 
 /** Mô tả từng lệnh (cho /help và trang hướng dẫn). */
 export const COMMAND_INFO: Record<ToggleableCommand, { usage: string; desc: string }> = {
-  help: { usage: "/help", desc: "xem hướng dẫn dùng bot kèm câu mẫu; thêm tên mục để xem kỹ một việc (/help anh, /help gia, /help tracuu, /help chamsoc, /help nhom, /help lenh)" },
+  help: { usage: "/help", desc: "xem hướng dẫn dùng bot kèm câu mẫu; thêm tên mục để xem kỹ một việc (/help tat, /help anh, /help gia, /help tracuu, /help chamsoc, /help nhom, /help lenh)" },
   status: { usage: "/status", desc: "tình trạng hệ thống (token kie.ai, ảnh đang tạo)" },
   today: { usage: "/today", desc: "số lượt tạo ảnh hôm nay theo từng người" },
   reset: { usage: "/reset", desc: "xóa ngữ cảnh của cuộc trò chuyện này (AI soạn nháp bắt đầu lại từ đầu)" },

@@ -6,11 +6,9 @@ export type CaptionInput = {
   /** nhãn ảnh: "Ảnh 1 · tên trang mẫu" hoặc "chất liệu · kiểu thiết kế" */
   label: string;
   saleName: string;
-  /** link mở phiên trên web (chỉ đưa vào khi là địa chỉ công khai) */
-  sessionUrl?: string;
 };
 
-export const DEFAULT_CAPTION_TEMPLATE = "{thuong_hieu} · {khach}\n{nhan}\nSale: {sale}\n{link}";
+export const DEFAULT_CAPTION_TEMPLATE = "{thuong_hieu} · {khach}\n{nhan}\nSale: {sale}";
 
 /** Các chỗ trống dùng được trong mẫu chữ (cho giao diện cài đặt và trang hướng dẫn). */
 export const CAPTION_PLACEHOLDERS: { key: string; desc: string }[] = [
@@ -18,7 +16,6 @@ export const CAPTION_PLACEHOLDERS: { key: string; desc: string }[] = [
   { key: "{khach}", desc: "tên khách hàng" },
   { key: "{nhan}", desc: "nhãn ảnh, ví dụ \"Ảnh 1 · Trang mẫu\" hoặc \"Mica · Kiểu hiện đại\"" },
   { key: "{sale}", desc: "tên sale đã tạo ảnh" },
-  { key: "{link}", desc: "link mở phiên trên web (chỉ có khi APP_URL là https công khai)" },
 ];
 
 /**
@@ -39,8 +36,8 @@ export function fillTemplate(template: string, values: Record<string, string>): 
 }
 
 /**
- * Nội dung chữ đi kèm ảnh trong nhóm Zalo, dựng từ mẫu cấu hình. Dòng nào có chỗ trống mà không có thông tin nào để điền thì bỏ cả dòng
- * (ví dụ dòng {link} khi chưa có địa chỉ công khai). Tối đa 2000 ký tự theo quy định của Zalo.
+ * Nội dung chữ đi kèm ảnh trong nhóm Zalo, dựng từ mẫu cấu hình. Dòng nào có chỗ trống mà không có thông tin nào để điền thì bỏ cả dòng.
+ * Nhóm Zalo không hiện link web (D158): mẫu cũ còn {link} thì dòng đó tự biến mất. Tối đa 2000 ký tự theo quy định của Zalo.
  */
 export function buildCaption(c: CaptionInput, template: string = DEFAULT_CAPTION_TEMPLATE): string {
   return fillTemplate(template, {
@@ -48,11 +45,11 @@ export function buildCaption(c: CaptionInput, template: string = DEFAULT_CAPTION
     "{khach}": c.customerName,
     "{nhan}": c.label,
     "{sale}": c.saleName,
-    "{link}": c.sessionUrl ?? "",
+    "{link}": "",
   });
 }
 
-/** Link phiên chỉ có ích với đồng nghiệp khi web có địa chỉ công khai (https), không đưa localhost vào nhóm. */
+/** Link mở phiên cho đồng nghiệp ở chat riêng với bot; chỉ có khi web có địa chỉ công khai (https). */
 export function publicSessionUrl(appUrl: string, sessionId: string): string | undefined {
   return appUrl.startsWith("https://") ? `${appUrl.replace(/\/$/, "")}/sessions/${sessionId}` : undefined;
 }

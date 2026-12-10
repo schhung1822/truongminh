@@ -8,7 +8,7 @@ import { getEnv } from "@/lib/env";
 import { roleLabel } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { canUseBot } from "../access";
-import { BOT_ROLE_CAPS, roleRefusal } from "../bot-roles";
+import { BOT_ROLE_CAPS, roleHas, roleRefusal } from "../bot-roles";
 import { botRoleOfChat, getChatClient } from "../index";
 import type { ZaloSettings } from "../settings";
 import { fold } from "../text";
@@ -17,7 +17,9 @@ import { runAssistantTurn } from "./loop";
 import { isContinuous, sampleRanges, startsWithTag, stripTag, tagNames } from "./parse";
 import { sayToChat } from "./tasks";
 import { loadThread, saveThread } from "./thread";
-import { catalogImagesOf, lastCatalogTask, latestLogoMessage, type ToolCtx } from "./tools";
+import { catalogImagesOf, lastCatalogTask, latestImageMessage, type ToolCtx } from "./tools";
+import { LOST_IMAGE_NOW } from "./image-note";
+import { imageOnlyTemplate } from "./quick";
 
 /**
  * Trợ lý Zalo của xưởng (docs/DECISIONS.md D129): nhân viên đã ghép nối (và gắn tài khoản web) tag bot trong nhóm Zalo, hoặc
@@ -28,9 +30,10 @@ import { catalogImagesOf, lastCatalogTask, latestLogoMessage, type ToolCtx } fro
 
 const AGENT_HELP = [
   "Em là trợ lý của xưởng, anh/chị tag em rồi nói việc cần làm bằng lời thường, ví dụ:",
+  '• Chưa biết gõ sao: nhắn "mẫu lệnh", em gửi sẵn tin để chép rồi sửa tên.',
+  '• Gõ tắt: gửi ảnh logo kèm "toàn bộ chất liệu, anh Hùng, adidas" (khách, thương hiệu). Thay chữ đầu bằng "catalog" để AI chọn chất liệu, hoặc "theo mẫu".',
   '• "Tạo ảnh cho khách Minh theo mẫu khách từng ưng": em xem lịch sử, đề xuất rồi làm khi anh/chị đồng ý.',
-  '• Gửi logo kèm "làm catalog cho logo này, khách Anh Nam, thương hiệu Gió": em để AI chọn chất liệu hợp logo.',
-  '• "Số 3 và 14": cách điệu logo trên các mẫu đó (số in trên catalog vừa gửi, đánh liên tục qua mọi ảnh), mỗi mẫu một ảnh 4 kiểu khắc / cắt. Thêm "làm móc khóa" nếu muốn xem logo trên sản phẩm.',
+  '• "Số 3 và 14": cách điệu logo trên các mẫu đó (số in trên catalog vừa gửi, đánh liên tục qua mọi ảnh), mỗi mẫu một ảnh 4 kiểu khắc / cắt. Thêm "làm 12 mẫu" nếu muốn nhiều hơn, nói ngành hàng nếu không phải thời trang, hoặc "làm móc khóa" nếu muốn xem logo trên sản phẩm.',
   '• Gửi ảnh mẫu kèm "làm logo Gió theo mẫu này": em làm logo đúng kiểu của mẫu; rồi gửi ảnh sản phẩm kèm "gắn logo lên sản phẩm này".',
   '• "Báo giá số 14, logo rộng 5 cm, 1000 cái", "tính giá mẫu vừa thiết kế, cao 3 cm" hoặc "tính giá logo Gió bằng ZY-12, rộng 4,5 cm"; xong nhắn "lưu báo giá" để lưu.',
   '• "Khách Lascote từng làm gì?", "gửi lại mẫu lần trước", "xong chưa?", "còn bao nhiêu lượt?".',
@@ -49,6 +52,8 @@ export type AgentInput = {
   senderId: string | undefined;
   kind: "TEXT" | "IMAGE" | "FILE" | "VOICE" | "STICKER" | "OTHER";
   text: string;
+  /** tin có ảnh mà tải hỏng: lý do (D158) */
+  imageError?: string | null;
 };
 
 /**
@@ -78,15 +83,28 @@ export async function handleAgentMessage(input: AgentInput): Promise<boolean> {
   }
   const say = (t: string, usage?: { promptTokens: number; completionTokens: number }) => sayToChat(chat.chatId, t, usage);
 
+  // Ảnh gửi kèm mà tải hỏng: nói ngay và dừng. Tuyệt đối không làm tiếp bằng một tấm ảnh cũ trong cuộc chat (D158).
+  if (input.kind === "IMAGE" && input.imageError) {
+    await logIssue({ kind: "IMAGE_LOST", chatId: chat.chatId, isGroup, staffName: staff.displayName, command: tag.text || null, detail: input.imageError });
+    await say(LOST_IMAGE_NOW);
+    return true;
+  }
+
   // "@bot /help" trong nhóm: hướng dẫn ngắn, khỏi hỏi AI (lệnh gõ nhanh chỉ chạy ở chat riêng nên /help không tự tới đó được)
   if (isGroup && /^\/?(help|tro giup|huong dan)$/.test(fold(tag.text))) {
     await say(AGENT_HELP);
     return true;
   }
 
-  // ảnh kèm tag nhưng không có lời dặn: chỉ ghi nhận logo
+  // ảnh kèm tag nhưng không có lời dặn: ghi nhận ảnh; người tạo được ảnh thì đưa luôn tin mẫu để chép (D161)
   if (input.kind === "IMAGE" && !tag.text) {
-    await say('Em đã nhận ảnh này. Anh/chị nhắn tiếp việc cần làm, ví dụ "làm catalog cho logo này, khách Anh Nam, thương hiệu Gió" (ảnh là logo), "làm logo Gió theo mẫu này" (ảnh là mẫu tham chiếu) hoặc "gắn logo lên sản phẩm này" (ảnh là sản phẩm).');
+    if (roleHas(botInfo.role, "IMAGES") && canUseBot(staff.user) && staff.user?.zaloBotAccess === "FULL") {
+      const template = imageOnlyTemplate({ isGroup });
+      await say(template.intro);
+      await say(template.body);
+    } else {
+      await say("Em đã nhận ảnh này. Anh/chị nhắn tiếp việc cần làm giúp em ạ.");
+    }
     return true;
   }
   if (!tag.text) {
@@ -185,10 +203,10 @@ export async function runForStaff(
     await say(roleRefusal(bot.name, bot.role, ""));
     return;
   }
-  const [sheets, lastCatalog, logoMsg, group, settings, thread] = await Promise.all([
+  const [sheets, lastCatalog, newestImage, group, settings, thread] = await Promise.all([
     db.sheet.findMany({ where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], select: { name: true } }),
     lastCatalogTask(chat.chatId),
-    latestLogoMessage(chat.id),
+    latestImageMessage(chat.id),
     isGroup ? db.zaloGroup.findUnique({ where: { chatId: chat.chatId }, select: { name: true, isInternal: true } }) : null,
     getSettings(),
     loadThread(chat.chatId, staff.id),
@@ -199,7 +217,10 @@ export async function runForStaff(
 
   // nhóm nội bộ của xưởng (D151): không có khách đọc nên trợ lý trả lời đầy đủ như ở chat riêng
   const internal = isGroup && !!group?.isInternal;
-  const ctx: ToolCtx = { user, access, botRole: bot.role, botName: bot.name, staff, chat, isGroup, guarded: isGroup && !internal, settings: s, thread, groupName, logoMsg, lastCatalog, say };
+  // Tấm mới nhất mà tải hỏng thì coi như không có ảnh để dùng (không lùi về tấm cũ hơn), và nhớ giờ gửi để nói cho đúng
+  const logoMsg = newestImage?.mediaPath ? newestImage : null;
+  const lostImageAt = newestImage && !newestImage.mediaPath ? newestImage.createdAt : null;
+  const ctx: ToolCtx = { user, access, botRole: bot.role, botName: bot.name, staff, chat, isGroup, guarded: isGroup && !internal, settings: s, thread, groupName, logoMsg, lostImageAt, lastCatalog, say };
   const client = isGroup ? null : await getChatClient(chat.chatId); // "đang soạn tin" chỉ có ở chat riêng
   try {
     await runAssistantTurn({

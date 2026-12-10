@@ -46,6 +46,11 @@ export const ISSUE_KINDS = {
     visible: true,
     advice: "Người ra lệnh không nhận được câu trả lời. Kiểm tra kết nối bot ở Kết nối > Zalo và bot còn trong cuộc chat đó không.",
   },
+  IMAGE_LOST: {
+    label: "Không tải được ảnh gửi vào bot",
+    visible: true,
+    advice: "Bot đã báo người gửi và không làm gì bằng ảnh cũ. Xem lý do ở dòng chi tiết. Ảnh HD hay bị thì nhờ gửi tắt HD, và báo người phát triển kèm dòng này.",
+  },
   TAG_UNKNOWN: {
     label: "Nhân viên tag trong nhóm nhưng bot không nhận ra tên mình (bot im lặng)",
     visible: true,

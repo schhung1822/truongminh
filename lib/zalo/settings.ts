@@ -56,8 +56,8 @@ export const zaloSettingsSchema = z.object({
   careHorizonDays: z.coerce.number().int("Phải là số nguyên.").min(1).max(3),
 
   /**
-   * Chữ đi kèm mỗi ảnh gửi vào nhóm. Dùng {thuong_hieu} {khach} {nhan} {sale} {link}; dòng nào chỉ có chỗ trống (ví dụ {link} khi chưa có
-   * địa chỉ công khai) thì tự bỏ.
+   * Chữ đi kèm mỗi ảnh gửi vào nhóm. Dùng {thuong_hieu} {khach} {nhan} {sale}; dòng nào chỉ có chỗ trống không điền được thì tự bỏ
+   * (gồm dòng {link} của mẫu cũ: nhóm Zalo không hiện link web, D158).
    */
   captionTemplate: z.string().trim().min(1, "Mẫu chữ đi kèm ảnh không được để trống.").max(1000),
   /** Khoảng nghỉ giữa hai ảnh gửi vào nhóm (mili giây), để không dồn dập. */
@@ -100,7 +100,7 @@ export const ZALO_SETTING_DEFAULTS: ZaloSettings = {
   careLatitude: 21.0285,
   careLongitude: 105.8542,
   careHorizonDays: 2,
-  captionTemplate: "{thuong_hieu} · {khach}\n{nhan}\nSale: {sale}\n{link}",
+  captionTemplate: "{thuong_hieu} · {khach}\n{nhan}\nSale: {sale}",
   sendGapMs: 600,
   pinFeed: true, // không có board và nhóm nào được đánh dấu thì bật cũng không làm gì
   pinFeedCaption: DEFAULT_PIN_FEED_CAPTION,

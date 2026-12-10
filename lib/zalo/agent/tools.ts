@@ -6,7 +6,7 @@ import type { SessionUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { DEFAULT_VARIANTS, MAX_VARIANTS } from "@/lib/design/assign";
 import { asksForIdeas, ideaCount, ideasLabel } from "@/lib/design/ideas";
-import { designMode, MAX_STYLES, MIN_STYLES, styleCount } from "@/lib/design/stylize";
+import { designMode, MAX_STYLES, PANELS_PER_IMAGE, splitStyles, styleCount } from "@/lib/design/stylize";
 import { ON_PRODUCT_MAX_PRODUCTS, refLogoImagesPerLogo, validateOnProductRequest, validateRefLogoRequest } from "@/lib/design/reference";
 import { AUTO_SHEET_LAYOUT, MAX_STYLE_REF_PINS } from "@/lib/image-options";
 import { runAutoCatalogAnalysis, startAutoCatalogSession, USABLE_MATERIAL } from "@/lib/jobs/auto";
@@ -47,6 +47,8 @@ import { groupSendEnabled, type ZaloSettings } from "../settings";
 import { fold, preview } from "../text";
 import { loadCustomerHistory, type CustomerHistory } from "./history";
 import { isContinuous, resolvePicks, type CatalogImageCells } from "./parse";
+import { imageWhen, isStaleImage, lostImageText } from "./image-note";
+import { catalogTemplate, refSampleTemplate, templateFor, type Template } from "./quick";
 import { addCarePost, editCarePost, planCare, preparePublish, showCare, skipCarePosts } from "./care-tools";
 import { confirmQuestion, execCapability, HISTORY_AI_MATERIALS, matchGroups, needsConfirm, planFromHistory, rankMaterials, whyMaterial, type DeliveryTarget, type PendingPlan, type PlanExec } from "./plan";
 import { clip, refFor, resolveRef, type RefType, type ToolSpec } from "./protocol";
@@ -112,7 +114,9 @@ export type ToolCtx = {
   /** tên nhóm Zalo do quản trị viên đặt (null nếu là chat riêng hoặc nhóm chưa đặt tên) */
   groupName: string | null;
   /** ảnh gần nhất gửi lên cuộc chat trong 24 giờ (dùng làm logo mới) */
-  logoMsg: { id: string; mediaPath: string | null } | null;
+  logoMsg: { id: string; mediaPath: string | null; createdAt?: Date } | null;
+  /** ảnh mới nhất của cuộc chat tải hỏng: giờ gửi của nó. Khi đó logoMsg là null, không lùi về ảnh cũ hơn (D158). */
+  lostImageAt?: Date | null;
   /** phiên catalog gần nhất bot đã làm trong cuộc chat này */
   lastCatalog: ZaloBotTask | null;
   /** gửi một tin chữ vào cuộc chat; `usage` = số token AI đã dùng cho lượt này (ghi kèm tin để thống kê) */
@@ -133,8 +137,8 @@ const text = (max: number) => z.string().trim().max(max);
 /** AI hay đưa một chuỗi thay cho mảng một phần tử, hoặc số dạng chữ: nhận cả hai. */
 const list = <T extends z.ZodType>(item: T, max: number) => z.preprocess((v) => (v == null ? [] : Array.isArray(v) ? v : [v]), z.array(item).max(max));
 const variantsArg = z.coerce.number().int().min(1).max(MAX_VARIANTS).optional();
-/** số kiểu cách điệu trong một ảnh (D154) */
-const stylesArg = z.coerce.number().int().min(MIN_STYLES).max(MAX_STYLES).optional();
+/** số mẫu cách điệu cho mỗi chất liệu (D154, D160); số ngoài khoảng cho phép được styleCount gò lại và nói rõ trong câu trả lời */
+const stylesArg = z.coerce.number().int().min(1).max(1000).optional();
 /** AI hay đưa null hoặc chuỗi rỗng cho tham số không dùng: coi như bỏ trống. */
 const opt = (max: number) => z.preprocess((v) => (v == null || v === "" ? undefined : v), text(max).optional());
 /** Cờ đúng/sai: AI có lúc viết "true", "có", 1 thay cho true. */
@@ -182,23 +186,39 @@ function noLogoAnywhere(ctx: ToolCtx, name: string): string {
 const untaggedImageHint = (ctx: ToolCtx) =>
   ctx.isGroup && !ctx.logoMsg ? ' Lưu ý: trong nhóm bot KHÔNG thấy ảnh gửi không kèm tag; nếu người ra lệnh nói tới ảnh hay logo "ở trên", "vừa gửi" thì nói rõ em không nhận được ảnh đó và nhờ gửi lại ảnh kèm tag em.' : "";
 
-/** Ảnh gần nhất trong cuộc chat (trong 24 giờ) dùng làm logo. */
-export function latestLogoMessage(contactId: string) {
+/** Tin ảnh MỚI NHẤT của cuộc chat (trong 24 giờ), kể cả tin tải ảnh hỏng (mediaPath trống) để nơi gọi biết mà không lùi về ảnh cũ. */
+export function latestImageMessage(contactId: string) {
   return db.zaloMessage.findFirst({
-    where: { contactId, direction: "IN", kind: "IMAGE", mediaPath: { not: null }, createdAt: { gte: new Date(Date.now() - LOGO_MAX_AGE_MS) } },
+    where: { contactId, direction: "IN", kind: "IMAGE", createdAt: { gte: new Date(Date.now() - LOGO_MAX_AGE_MS) } },
     orderBy: { createdAt: "desc" },
-    select: { id: true, mediaPath: true },
+    select: { id: true, mediaPath: true, createdAt: true },
   });
 }
 
-/** Các ảnh gần nhất gửi lên cuộc chat (trong 24 giờ), MỚI NHẤT TRƯỚC: ảnh mẫu tham chiếu, logo mới, ảnh sản phẩm (D147). */
-function recentImageMessages(contactId: string, take: number) {
-  return db.zaloMessage.findMany({
-    where: { contactId, direction: "IN", kind: "IMAGE", mediaPath: { not: null }, createdAt: { gte: new Date(Date.now() - LOGO_MAX_AGE_MS) } },
+/**
+ * Các ảnh gần nhất gửi lên cuộc chat (trong 24 giờ), MỚI NHẤT TRƯỚC: ảnh mẫu tham chiếu, logo mới, ảnh sản phẩm (D147).
+ * Gặp một tin tải ảnh hỏng thì dừng ở đó (`lostAt` = giờ gửi tin ấy): ảnh cũ hơn không được thế chỗ nó (D158).
+ */
+async function recentImageMessages(contactId: string, take: number) {
+  const rows = await db.zaloMessage.findMany({
+    where: { contactId, direction: "IN", kind: "IMAGE", createdAt: { gte: new Date(Date.now() - LOGO_MAX_AGE_MS) } },
     orderBy: { createdAt: "desc" },
     take,
     select: { id: true, mediaPath: true, createdAt: true },
   });
+  const lost = rows.findIndex((r) => !r.mediaPath);
+  return { images: lost < 0 ? rows : rows.slice(0, lost), lostAt: lost < 0 ? null : rows[lost].createdAt };
+}
+
+/** Số ảnh dùng được gần đây của cuộc chat, đếm tới 2 là đủ: lệnh rút gọn "theo mẫu" cần biết đã có cả logo lẫn mẫu chưa (D161). */
+export async function recentImageCount(contactId: string): Promise<number> {
+  return (await recentImageMessages(contactId, 2)).images.length;
+}
+
+/** Trả lời bằng tin mẫu để chép (D161): lời dặn gửi trước, câu lệnh đứng riêng thành tin cuối. */
+async function sendTemplate(ctx: ToolCtx, template: Template): Promise<ToolOutcome> {
+  await ctx.say(template.intro);
+  return { final: template.body };
 }
 
 /** Giờ gửi một tin, viết cho người đọc ("10:32"), để câu xác nhận nói rõ bot lấy ảnh nào. */
@@ -496,7 +516,7 @@ const taoTheoLichSu: ToolDef<HistoryArgs> = {
 
 /** Lời mô tả dùng chung cho hai lệnh thiết kế: khi nào để trống san_pham, khi nào bật y_tuong. */
 const DESIGN_HINT =
-  'MẶC ĐỊNH là CÁCH ĐIỆU: họ chọn chất liệu rồi bảo "thiết kế", "cách điệu", "làm mẫu", "cho vài ý tưởng", "làm vài kiểu" mà KHÔNG nêu tên một sản phẩm thì BỎ TRỐNG cả san_pham lẫn y_tuong; chương trình tự xem logo và chất liệu, nghĩ các kiểu khắc / cắt khác nhau của chính logo đó và vẽ chung vào MỘT ảnh cho mỗi chất liệu (so_kieu = số kiểu trong ảnh, 2 đến 4, mặc định 4). san_pham = MỘT sản phẩm cụ thể họ nêu ("móc khóa", "mũ lưỡi trai") thì mới đặt logo lên sản phẩm đó, mỗi chất liệu so_phuong_an ảnh. Họ hỏi gợi ý SẢN PHẨM ("chất liệu này làm được sản phẩm gì", "gợi ý vài sản phẩm phù hợp") mà không nói cách điệu: "y_tuong": true và bỏ trống san_pham. Đừng chép câu của họ vào san_pham; ý về kiểu dáng ("sang trọng", "tối giản", "có khung tròn") ghi vào ghi_chu.';
+  'MẶC ĐỊNH là CÁCH ĐIỆU: họ chọn chất liệu rồi bảo "thiết kế", "cách điệu", "làm mẫu", "cho vài ý tưởng", "làm vài kiểu" mà KHÔNG nêu tên một sản phẩm thì BỎ TRỐNG cả san_pham lẫn y_tuong; chương trình tự xem logo và chất liệu, nghĩ các kiểu khắc / cắt khác nhau của chính logo đó (so_kieu = số mẫu cho MỖI chất liệu, 2 đến 12, mặc định 4; họ nói "10 mẫu", "12 kiểu" thì so_kieu = số đó; mỗi ảnh chứa tối đa 4 mẫu). san_pham = MỘT sản phẩm cụ thể họ nêu ("móc khóa", "mũ lưỡi trai") thì mới đặt logo lên sản phẩm đó, mỗi chất liệu so_phuong_an ảnh. Họ hỏi gợi ý SẢN PHẨM ("chất liệu này làm được sản phẩm gì", "gợi ý vài sản phẩm phù hợp") mà không nói cách điệu: "y_tuong": true và bỏ trống san_pham. Đừng chép câu của họ vào san_pham; ngành hàng của thương hiệu ("hãng cà phê", "đồ thể thao") và ý về kiểu dáng ("sang trọng", "tối giản", "có khung tròn") ghi vào ghi_chu.';
 
 type DesignWants = { san_pham?: string; y_tuong?: boolean; so_phuong_an?: number; so_kieu?: number; ghi_chu?: string };
 
@@ -506,6 +526,14 @@ const designModeOf = (args: DesignWants, hasPins = false) => designMode({ produc
 /** Ghi chú đưa cho AI phân tích kiểu cách điệu: ý về kiểu dáng, kể cả khi AI trợ lý lỡ chép nó vào san_pham. */
 function stylizeNote(args: DesignWants): string {
   return [args.san_pham?.trim(), args.ghi_chu?.trim()].filter(Boolean).join(". ").slice(0, 1000);
+}
+
+/** Số mẫu và số ảnh của một lệnh cách điệu, kèm câu nói trước cho người ra lệnh vì mỗi ảnh tốn một lượt (D160). */
+function stylizeShape(asked: number | undefined, materials: number): { count: number; images: number; text: string } {
+  const count = styleCount(asked);
+  const images = splitStyles(count).length * materials;
+  const capped = (asked ?? 0) > MAX_STYLES ? ` (một lần tối đa ${MAX_STYLES} mẫu cho mỗi chất liệu)` : "";
+  return { count, images, text: `mỗi chất liệu ${count} mẫu khắc / cắt khác nhau${capped}, tổng ${images} ảnh` };
 }
 
 const ASK_PRODUCT = 'Anh/chị muốn thiết kế sản phẩm gì ạ? Nói tên sản phẩm (ví dụ "móc khóa"), hoặc bảo em "gợi ý vài sản phẩm phù hợp" để em tự đề xuất theo chất liệu.';
@@ -564,13 +592,13 @@ const taoThietKe: ToolDef<DesignArgs> = {
     const mode = designModeOf(args, pinIds.length > 0);
     if (mode === "ask") return { final: ASK_PRODUCT };
     if (mode === "stylize") {
-      const count = styleCount(args.so_kieu);
+      const shape = stylizeShape(args.so_kieu, materials.length);
       return planOrRun(
         ctx,
         {
-          exec: { kind: "design_direct", logoId: l.id, materialIds: materials.map((m) => m.id), pinIds: [], productType: "", variants: 1, note: stylizeNote(args), stylize: count, labels: materials.map(sampleLabel) },
-          tasks: materials.length,
-          summary: `Em sẽ cách điệu ${l.label} trên chất liệu ${materials.map((m) => m.code).join(", ")}: mỗi chất liệu một ảnh gồm ${count} kiểu khắc / cắt khác nhau (${materials.length} ảnh).`,
+          exec: { kind: "design_direct", logoId: l.id, materialIds: materials.map((m) => m.id), pinIds: [], productType: "", variants: 1, note: stylizeNote(args), stylize: shape.count, labels: materials.map(sampleLabel) },
+          tasks: shape.images,
+          summary: `Em sẽ cách điệu ${l.label} trên chất liệu ${materials.map((m) => m.code).join(", ")}: ${shape.text}.`,
         },
         { inferred: false },
       );
@@ -646,7 +674,7 @@ const taoCatalog: ToolDef<CatalogArgs> = {
       const l = await resolveLogo(ctx, args.logo);
       if ("error" in l) {
         // không có thương hiệu tên đó mà cuộc chat cũng không có ảnh nào: nói thẳng với người ra lệnh, khỏi để AI diễn đạt lại (D151)
-        if (!ctx.logoMsg && l.notFound) return { final: noLogoAnywhere(ctx, args.logo) };
+        if (!ctx.logoMsg && l.notFound) return { final: ctx.lostImageAt ? lostImageText(ctx.lostImageAt) : noLogoAnywhere(ctx, args.logo) };
         return ctx.logoMsg ? { error: `${l.error} Nếu đây là logo MỚI (ảnh vừa gửi trong cuộc chat) thì bỏ trống "logo", đưa "khach" và "thuong_hieu".` } : l;
       }
       const exec: PlanExec = mode === "ai" ? { kind: "catalog_ai", logoId: l.id } : mode === "all" ? { kind: "catalog_all", logoId: l.id } : { kind: "catalog_sheets", logoId: l.id, sheetIds };
@@ -654,10 +682,22 @@ const taoCatalog: ToolDef<CatalogArgs> = {
     }
 
     // logo mới: lấy ảnh vừa gửi trong cuộc chat
-    if (!ctx.logoMsg?.mediaPath) return { error: `Chưa có logo: cuộc chat không có ảnh nào gửi lên trong 24 giờ qua. Nhờ người ra lệnh gửi ảnh logo (kèm tag bot nếu ở trong nhóm), hoặc tìm khách có sẵn bằng tim_khach rồi đưa mã L….${untaggedImageHint(ctx)}` };
+    if (!ctx.logoMsg?.mediaPath && ctx.lostImageAt) return { final: lostImageText(ctx.lostImageAt) };
+    // thiếu ảnh hoặc thiếu tên thì đưa luôn tin mẫu để chép (D161); chọn trang mẫu theo tên thì tin mẫu không diễn đạt được
+    const head = kieu === "tat_ca" ? "toàn bộ chất liệu" : kieu === "bo_mac_dinh" ? "bộ mặc định" : "catalog";
+    if (!ctx.logoMsg?.mediaPath) {
+      if (kieu !== "trang_mau" && !clean(args.khach) && !clean(args.thuong_hieu)) {
+        const lead = `Em chưa nhận được ảnh logo nào${ctx.isGroup ? " (trong nhóm em chỉ thấy ảnh có tag em)" : ""}.`;
+        return sendTemplate(ctx, catalogTemplate({ isGroup: ctx.isGroup, lead }, head));
+      }
+      return { error: `Chưa có logo: cuộc chat không có ảnh nào gửi lên trong 24 giờ qua. Nhờ người ra lệnh gửi ảnh logo (kèm tag bot nếu ở trong nhóm), hoặc tìm khách có sẵn bằng tim_khach rồi đưa mã L….${untaggedImageHint(ctx)}` };
+    }
     const customerName = clean(args.khach) ?? groupCustomer(ctx) ?? clean(args.thuong_hieu);
     const brandName = clean(args.thuong_hieu) ?? customerName;
-    if (!customerName || !brandName) return { error: "Logo mới này của khách hàng và thương hiệu nào? Hỏi người ra lệnh tên khách và tên thương hiệu rồi gọi lại tao_catalog kèm khach, thuong_hieu." };
+    if (!customerName || !brandName) {
+      if (kieu === "trang_mau") return { error: "Logo mới này của khách hàng và thương hiệu nào? Hỏi người ra lệnh tên khách và tên thương hiệu rồi gọi lại tao_catalog kèm khach, thuong_hieu." };
+      return sendTemplate(ctx, catalogTemplate({ isGroup: ctx.isGroup, hasImage: true, lead: "Logo này của khách hàng và thương hiệu nào ạ?" }, head));
+    }
     const existing = await db.customer.findFirst({ where: { name: customerName }, include: { owner: { select: { name: true } } } });
     if (existing && !canEditCustomer(ctx.user, existing)) return { error: `Khách "${existing.name}" do ${existing.owner.name} phụ trách nên ${ctx.user.name} không thêm logo vào được. Báo người ra lệnh nhờ ${existing.owner.name} hoặc quản trị viên làm.` };
     if (await db.zaloBotTask.findFirst({ where: { ...tasksOf(ctx.chat.chatId), kind: "CATALOG", status: "RUNNING", imageMessageId: ctx.logoMsg.id }, select: { id: true } })) {
@@ -668,9 +708,10 @@ const taoCatalog: ToolDef<CatalogArgs> = {
       {
         exec: { kind: "catalog_new_logo", imageMessageId: ctx.logoMsg.id, customerName, brandName, mode, sheetIds },
         tasks,
-        summary: `Em sẽ lưu ảnh vừa gửi làm logo của "${brandName}" (khách ${customerName}) rồi tạo catalog: ${what}.`,
+        summary: `Em sẽ lưu ảnh ${imageWhen(ctx.logoMsg.createdAt)} làm logo của "${brandName}" (khách ${customerName}) rồi tạo catalog: ${what}.`,
       },
-      { inferred: false, allMaterials: mode === "all" },
+      // ảnh gửi từ lâu thì chắc gì là ảnh họ đang nói tới: hỏi lại, câu hỏi ghi rõ giờ gửi (D158)
+      { inferred: !!ctx.logoMsg.createdAt && isStaleImage(ctx.logoMsg.createdAt), allMaterials: mode === "all" },
     );
   },
 };
@@ -701,13 +742,13 @@ const taoThietKeTuCatalog: ToolDef<PickArgs> = {
     // ảnh catalog chỉ in số (D155): nói lại số đó là mã gì, tên gì để người ra lệnh biết bot hiểu đúng mẫu
     const labels = picked.materials.map(sampleLabel);
     if (designModeOf(args) === "stylize") {
-      const count = styleCount(args.so_kieu);
+      const shape = stylizeShape(args.so_kieu, materialIds.length);
       return planOrRun(
         ctx,
         {
-          exec: { kind: "design_catalog", parentSessionId: last.sessionId, materialIds, productType: "", variants: 1, note: stylizeNote(args), stylize: count, labels },
-          tasks: materialIds.length,
-          summary: `Em sẽ cách điệu logo trên ${picked.materials.length} chất liệu: ${labels.join("; ")}. Mỗi chất liệu một ảnh gồm ${count} kiểu khắc / cắt khác nhau.`,
+          exec: { kind: "design_catalog", parentSessionId: last.sessionId, materialIds, productType: "", variants: 1, note: stylizeNote(args), stylize: shape.count, labels },
+          tasks: shape.images,
+          summary: `Em sẽ cách điệu logo trên ${picked.materials.length} chất liệu: ${labels.join("; ")}. Em làm ${shape.text}.`,
         },
         { inferred: false },
       );
@@ -820,7 +861,8 @@ function pickedLine(labels: string[] | undefined): string {
 
 /** Câu nhận việc cách điệu (D154): nói rõ AI xem mẫu trước rồi mới vẽ, nên lâu hơn ảnh thường một chút. */
 function stylizeStarted(materials: number, styles: number, brand: string | null, labels?: string[]): string {
-  return `Dạ em nhận rồi ạ.${pickedLine(labels)} AI đang xem logo và chất liệu${brand ? ` của ${brand}` : ""} để nghĩ ${styles} kiểu cách điệu, rồi vẽ ${materials} ảnh (mỗi chất liệu một ảnh gồm ${styles} kiểu khắc / cắt). ${DONE_TAIL}`;
+  const images = splitStyles(styles).length * materials;
+  return `Dạ em nhận rồi ạ.${pickedLine(labels)} AI đang xem logo và chất liệu${brand ? ` của ${brand}` : ""} để nghĩ ${styles} mẫu cách điệu cho mỗi chất liệu, rồi vẽ ${images} ảnh (mỗi ảnh tối đa ${PANELS_PER_IMAGE} mẫu). ${DONE_TAIL}`;
 }
 
 /**
@@ -1317,7 +1359,8 @@ const luuBaoGia: ToolDef<{ ghi_chu?: string }> = {
       // saveQuote tự kiểm tra quyền trên khách (sale chỉ lưu cho khách mình phụ trách) và tính lại từ đầu trên máy chủ
       const r = await saveQuote(ctx.user, { logoId: it.logoId, materialId: it.materialId, widthMm: it.widthMm, heightMm: it.heightMm, complexity: it.complexity, quantities: it.quantities ?? undefined, note });
       if ("error" in r) failed.push({ materialLabel: it.materialLabel, error: /không có quyền/i.test(r.error) ? `${ctx.user.name} không phụ trách khách này nên chưa lưu báo giá được (nhờ người phụ trách hoặc quản trị viên).` : r.error });
-      else saved.push({ materialLabel: it.materialLabel, id: r.id, measureRequested: r.measureRequested, url: appUrl.startsWith("https://") ? `${appUrl}/quote/${r.id}` : null });
+      // nhóm Zalo (kể cả nhóm nội bộ) không đưa link web (D158)
+      else saved.push({ materialLabel: it.materialLabel, id: r.id, measureRequested: r.measureRequested, url: !ctx.isGroup && appUrl.startsWith("https://") ? `${appUrl}/quote/${r.id}` : null });
     }
     if (saved.length > 0) ctx.thread.state.quote = null; // đã lưu: nhắn "lưu" lần nữa không tạo báo giá trùng
     return { final: savedQuoteText(saved, failed, guarded(ctx)) };
@@ -1412,9 +1455,11 @@ const taoLogoTheoMau: ToolDef<RefLogoArgs> = {
     logo_gui_sau: flag,
   }),
   async run(ctx, args) {
-    const images = await recentImageMessages(ctx.chat.id, 2);
+    const { images, lostAt } = await recentImageMessages(ctx.chat.id, 2);
+    // ảnh mẫu tải hỏng; hoặc không nêu logo đã có mà ảnh logo (gửi trước ảnh mẫu) tải hỏng: không lấy ảnh hay logo khác thế vào
+    if (lostAt && (images.length === 0 || (!args.logo && images.length < 2))) return { final: lostImageText(lostAt) };
     if (images.length === 0) {
-      return { final: `Em chưa thấy ảnh mẫu nào trong cuộc chat (trong 24 giờ qua). Anh/chị gửi ảnh mẫu logo tham chiếu${ctx.isGroup ? " (nhớ tag em)" : ""} rồi nhắn lại giúp em ạ.` };
+      return sendTemplate(ctx, templateFor("ref", { isGroup: ctx.isGroup, lead: "Em chưa thấy ảnh mẫu nào trong cuộc chat (trong 24 giờ qua)." }));
     }
     // ảnh nào là mẫu, ảnh nào là logo: mặc định logo gửi trước, mẫu gửi sau; có nêu logo đã có thì ảnh gần nhất luôn là mẫu
     const swap = args.logo_gui_sau === true && !args.logo && images.length >= 2;
@@ -1485,8 +1530,8 @@ const taoLogoTheoMau: ToolDef<RefLogoArgs> = {
     }
     // 5. có ảnh đứng trước ảnh mẫu và đang ở nhóm đã đặt tên: coi đó là logo mới của khách nhóm này
     if (logoMsg && groupCustomer(ctx)) return newLogo();
-    if (logoMsg) return { error: "Logo cần làm là của khách và thương hiệu nào? Hỏi người ra lệnh: nếu khách đã có trong hệ thống thì gọi lại kèm \"logo\" (tên thương hiệu); nếu là logo mới (ảnh gửi trước ảnh mẫu) thì kèm khach, thuong_hieu." };
-    return { final: `Em mới thấy một ảnh trong cuộc chat nên em coi đó là ảnh mẫu, còn thiếu logo cần làm. Anh/chị nói tên thương hiệu đã có trong hệ thống (ví dụ "làm logo Gió theo mẫu này"), hoặc gửi ảnh logo${ctx.isGroup ? " (nhớ tag em)" : ""} rồi gửi lại ảnh mẫu sau cùng giúp em ạ.` };
+    if (logoMsg) return sendTemplate(ctx, templateFor("ref", { isGroup: ctx.isGroup, hasImage: true, lead: "Logo cần làm là của khách và thương hiệu nào ạ?" }));
+    return sendTemplate(ctx, refSampleTemplate({ isGroup: ctx.isGroup }));
   },
 };
 
@@ -1550,7 +1595,9 @@ const ganLogoLenSanPham: ToolDef<OnProductArgs> = {
     const sources = wanted.length > 0 ? pieces.filter((p) => wanted.includes(p.number)) : pieces;
 
     // sản phẩm: ảnh gửi SAU khi phiên logo được tạo (ảnh cũ hơn là ảnh mẫu hoặc ảnh logo của chính lượt đó), và/hoặc mẫu Pinterest
-    const latest = (await recentImageMessages(ctx.chat.id, 1))[0];
+    const { images: recent, lostAt } = await recentImageMessages(ctx.chat.id, 1);
+    if (lostAt && args.mau.length === 0 && lostAt.getTime() > parent.createdAt.getTime()) return { final: lostImageText(lostAt) };
+    const latest = recent[0];
     const productMsg = latest && latest.createdAt.getTime() > parent.createdAt.getTime() ? latest : null;
     const pinIds: string[] = [];
     for (const m of args.mau) {

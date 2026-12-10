@@ -50,7 +50,7 @@ export type ImageView = {
    * Ảnh cách điệu (D154): các kiểu khắc / cắt theo đúng số in trên ảnh. `styles` rỗng = AI chưa phân tích xong;
    * `byAi` = false khi AI không đề xuất được nên hệ thống dùng bộ kiểu dựng sẵn. Ảnh khác thì null.
    */
-  stylize: { styles: { name: string; desc: string }[]; summary: string; byAi: boolean } | null;
+  stylize: { styles: { name: string; desc: string }[]; summary: string; byAi: boolean; first: number } | null;
 };
 
 export const FINAL_STATUSES: ImageStatusValue[] = ["SUCCESS", "FAILED"];

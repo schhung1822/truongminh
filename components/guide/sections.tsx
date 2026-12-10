@@ -410,17 +410,31 @@ export function BotInGroup({ n }: { n: number }) {
         rows={[
           [
             <>
+              <B>Chưa biết gõ sao</B>
+            </>,
+            <>
+              <Cmd>@Bot mẫu lệnh</Cmd> <span className="text-neutral-500">(bot gửi sẵn một tin: nhấn giữ để chép, thay chỗ trong [ ] rồi gửi; cũng có &quot;mẫu lệnh theo mẫu&quot;, &quot;mẫu lệnh gắn sản phẩm&quot;, &quot;mẫu lệnh cách điệu&quot;, &quot;mẫu lệnh giá&quot;)</span>
+            </>,
+          ],
+          [
+            <>
               Làm catalog cho <B>logo mới</B>
             </>,
             <>
-              Gửi ảnh logo vào nhóm kèm <Cmd>@Bot làm catalog cho logo này</Cmd>
+              Gửi ảnh logo vào nhóm kèm <Cmd>@Bot toàn bộ chất liệu, anh Hùng, adidas</Cmd> <span className="text-neutral-500">(lần lượt: kiểu, tên khách, thương hiệu; thay &quot;toàn bộ chất liệu&quot; bằng &quot;catalog&quot; để AI chỉ chọn vài chất liệu hợp logo)</span>
+            </>,
+          ],
+          [
+            "Làm logo theo ảnh mẫu",
+            <>
+              Gửi ảnh logo, rồi gửi ảnh mẫu kèm <Cmd>@Bot theo mẫu, anh Hùng, adidas</Cmd> <span className="text-neutral-500">(logo đã có trong hệ thống thì chỉ cần ảnh mẫu kèm &quot;theo mẫu, adidas&quot;)</span>
             </>,
           ],
           ["Làm catalog cho khách đã có", <Cmd key="c">@Bot làm catalog cho Cà phê Gió</Cmd>],
           [
             "Cách điệu logo theo chất liệu khách chọn",
             <>
-              <Cmd>@Bot số 3 và 14</Cmd> <span className="text-neutral-500">(số in trên ảnh catalog, đánh liên tục qua mọi ảnh; mỗi mẫu ra một ảnh gồm 4 kiểu khắc / cắt khác nhau của chính logo đó, bot nhắc lại mã và tên mẫu)</span>
+              <Cmd>@Bot số 3 và 14</Cmd> <span className="text-neutral-500">(số in trên ảnh catalog, đánh liên tục qua mọi ảnh; mỗi mẫu ra một ảnh gồm 4 kiểu khắc / cắt khác nhau của chính logo đó, bot nhắc lại mã và tên mẫu; nói thêm &quot;làm 12 mẫu&quot; để có nhiều hơn; mặc định thiết kế cho ngành thời trang may mặc, ngành khác thì nói thêm)</span>
             </>,
           ],
           [
