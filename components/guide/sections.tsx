@@ -32,7 +32,7 @@ export function Overview({ n }: { n: number }) {
       <Flow
         steps={[
           { title: "Bạn ra lệnh", text: "Tag bot trong nhóm Zalo, nhắn riêng cho bot, hoặc bấm trên web." },
-          { title: "Bot nhận việc", text: "Hỏi lại khi thiếu thông tin, chờ bạn nhắn “ok” với việc tốn lượt.", highlight: true },
+          { title: "Bot nhận việc", text: "Hỏi lại khi thiếu thông tin. Việc ít ảnh thì làm luôn, việc nhiều ảnh chờ bạn nhắn “ok”.", highlight: true },
           { title: "Hệ thống làm", text: "Tra khách, tạo ảnh, tính giá, đúng như bạn tự bấm trên web." },
           { title: "Trả kết quả", text: "Ảnh và câu trả lời về đúng cuộc chat bạn vừa nhắn." },
         ]}
@@ -427,7 +427,7 @@ export function BotInGroup({ n }: { n: number }) {
           [
             "Làm logo theo ảnh mẫu",
             <>
-              Gửi ảnh logo, rồi gửi ảnh mẫu kèm <Cmd>@Bot theo mẫu, anh Hùng, adidas</Cmd> <span className="text-neutral-500">(logo đã có trong hệ thống thì chỉ cần ảnh mẫu kèm &quot;theo mẫu, adidas&quot;)</span>
+              Gửi ảnh mẫu trước, rồi gửi ảnh logo kèm <Cmd>@Bot theo mẫu, anh Hùng, adidas</Cmd> <span className="text-neutral-500">(logo đã có trong hệ thống thì chỉ cần ảnh mẫu kèm &quot;theo mẫu, adidas&quot;)</span>
             </>,
           ],
           ["Làm catalog cho khách đã có", <Cmd key="c">@Bot làm catalog cho Cà phê Gió</Cmd>],
@@ -467,7 +467,7 @@ export function BotInGroup({ n }: { n: number }) {
         <Figure
           name="z4-tag-bot-nhom"
           caption="Tag bot giao việc trong nhóm khách."
-          need="ảnh Zalo: một lần tag bot trong nhóm, bot đề xuất, nhắn ok, bot gửi ảnh"
+          need="ảnh Zalo: một lần tag bot trong nhóm, bot nhận việc, bot gửi ảnh"
           fallback={
             <ZaloChat
               title="Nhóm Cà phê Gió"
@@ -483,8 +483,7 @@ export function BotInGroup({ n }: { n: number }) {
                     </>
                   ),
                 },
-                { from: "bot", who: "Bot Trường Minh", body: "Em đề xuất làm 2 ảnh thiết kế cho Cà phê Gió bằng chất liệu khách đã chốt lần trước. Tốn khoảng 2 lượt tạo ảnh. Anh/chị nhắn “ok” để em làm, hoặc nói cần đổi gì ạ." },
-                { from: "me", who: "Lan (sale)", body: "ok" },
+                { from: "bot", who: "Bot Trường Minh", body: "Dạ em nhận rồi ạ. Em đang làm 2 ảnh thiết kế cho Cà phê Gió bằng chất liệu khách đã chốt lần trước, xong em gửi lại ngay đây." },
                 {
                   from: "bot",
                   who: "Bot Trường Minh",
@@ -500,7 +499,7 @@ export function BotInGroup({ n }: { n: number }) {
           }
         />
         <div className="space-y-3">
-          <Note title="Đọc kỹ trước khi nhắn “ok”.">Xem lại tên khách, thương hiệu, chất liệu, số ảnh và số lượt trong câu đề xuất của bot. AI đôi khi hiểu chưa đúng.</Note>
+          <Note title="Đọc lại câu bot trả lời.">Xem bot nói đúng tên khách, thương hiệu, chất liệu và ảnh nó đã lấy chưa; với việc nhiều ảnh, xem kỹ rồi mới nhắn “ok”. AI đôi khi hiểu chưa đúng.</Note>
           <Note title="Bot chỉ thấy tin có tag.">
             Zalo chỉ gửi cho bot những tin có @bot hoặc tin trả lời bot. Logo phải gửi <B>kèm tag</B>.
           </Note>

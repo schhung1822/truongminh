@@ -80,7 +80,7 @@ describe("/help <mục>", () => {
   it("mục logo theo ảnh mẫu (D147): có câu mẫu cho logo đã có, logo mới, gắn lên sản phẩm; gõ tên mục kiểu nào cũng nhận", () => {
     const mau = helpText(ctx(), "mau");
     expect(mau).toContain("làm logo Cà phê Gió theo mẫu này");
-    expect(mau).toContain("gửi ảnh LOGO trước, ảnh MẪU sau");
+    expect(mau).toContain("gửi ảnh MẪU trước, ảnh LOGO sau");
     expect(mau).toContain("gắn logo lên sản phẩm này");
     expect(mau).toContain("@TM Bot làm logo Gió theo mẫu này");
     expect(mau.length).toBeLessThan(2000);

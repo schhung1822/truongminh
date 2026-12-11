@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { confirmQuestion, CONFIRM_FROM_TASKS, execCapability, HISTORY_MAX_MATERIALS, matchGroups, needsConfirm, PENDING_MAX_AGE_MS, pendingAlive, planFromHistory, rankMaterials, whyMaterial, type MaterialSignal, type PendingPlan } from "./plan";
+import { confirmQuestion, CONFIRM_FROM_TASKS, execCapability, FEW_TASKS,HISTORY_MAX_MATERIALS, matchGroups, needsConfirm, PENDING_MAX_AGE_MS, pendingAlive, planFromHistory, rankMaterials, whyMaterial, type MaterialSignal, type PendingPlan } from "./plan";
 
 const sig = (code: string, source: MaterialSignal["source"], over: Partial<MaterialSignal> = {}): MaterialSignal => ({ materialId: code.toLowerCase(), code, name: `Chất liệu ${code}`, usable: true, source, sameLogo: false, at: 1000, ...over });
 
@@ -47,15 +47,26 @@ describe("planFromHistory", () => {
 });
 
 describe("needsConfirm", () => {
-  it("lệnh nói rõ và tốn ít lượt thì làm luôn", () => {
-    expect(needsConfirm({ tasks: 3, inferred: false })).toBe(false);
+  it("việc ít ảnh làm luôn, kể cả khi bot tự suy ra (D163)", () => {
+    expect(needsConfirm({ tasks: 1, inferred: true })).toBe(false);
+    expect(needsConfirm({ tasks: FEW_TASKS, inferred: true })).toBe(false);
+    expect(needsConfirm({ tasks: 2, inferred: false, allMaterials: true })).toBe(false);
+  });
+
+  it("lệnh nói rõ, chưa tới ngưỡng nhiều thì làm luôn", () => {
     expect(needsConfirm({ tasks: CONFIRM_FROM_TASKS - 1, inferred: false })).toBe(false);
   });
 
-  it("bot tự suy ra từ lịch sử, tạo tất cả chất liệu, hoặc tốn nhiều lượt thì hỏi trước", () => {
-    expect(needsConfirm({ tasks: 1, inferred: true })).toBe(true);
-    expect(needsConfirm({ tasks: 2, inferred: false, allMaterials: true })).toBe(true);
+  it("nhiều ảnh mà bot tự suy ra, tạo tất cả chất liệu, hoặc tốn nhiều lượt thì hỏi trước", () => {
+    expect(needsConfirm({ tasks: FEW_TASKS + 1, inferred: true })).toBe(true);
+    expect(needsConfirm({ tasks: FEW_TASKS + 1, inferred: false, allMaterials: true })).toBe(true);
     expect(needsConfirm({ tasks: CONFIRM_FROM_TASKS, inferred: false })).toBe(true);
+  });
+
+  it("ít ảnh vẫn hỏi khi ảnh gửi đã lâu, hoặc việc bot tự suy ra sẽ gửi vào nhóm khách", () => {
+    expect(needsConfirm({ tasks: 1, inferred: false, oldImage: true })).toBe(true);
+    expect(needsConfirm({ tasks: 1, inferred: true, toGroup: true })).toBe(true);
+    expect(needsConfirm({ tasks: 1, inferred: false, toGroup: true })).toBe(false);
   });
 });
 
@@ -70,9 +81,14 @@ describe("việc chờ xác nhận", () => {
     expect(pendingAlive(null, now)).toBe(false);
   });
 
-  it("câu hỏi xác nhận ghi rõ việc, số lượt và lượt còn lại", () => {
-    expect(confirmQuestion(plan("x"), 12)).toBe('Em sẽ tạo catalog cho logo Gió.\nTốn khoảng 3 lượt tạo ảnh (hôm nay còn 12 lượt). Anh/chị nhắn "ok" để em làm, hoặc nói cần đổi gì ạ.');
-    expect(confirmQuestion(plan("x"), null)).not.toContain("hôm nay còn"); // quản trị viên không có hạn mức
+  it("câu hỏi xác nhận việc nhiều ảnh ghi rõ việc, số lượt và lượt còn lại", () => {
+    const big = { ...plan("x"), tasks: FEW_TASKS + 2 };
+    expect(confirmQuestion(big, 12)).toBe('Em sẽ tạo catalog cho logo Gió.\nTốn khoảng 6 lượt tạo ảnh (hôm nay còn 12 lượt). Anh/chị nhắn "ok" để em làm, hoặc nói cần đổi gì ạ.');
+    expect(confirmQuestion(big, null)).not.toContain("hôm nay còn"); // quản trị viên không có hạn mức
+  });
+
+  it("việc ít ảnh mà vẫn phải hỏi thì không kể số lượt (D163)", () => {
+    expect(confirmQuestion(plan("x"), 12)).toBe('Em sẽ tạo catalog cho logo Gió.\nAnh/chị nhắn "ok" để em làm, hoặc nói cần đổi gì ạ.');
   });
 
   it("làm logo theo ảnh mẫu và gắn logo lên sản phẩm (D147) là việc tạo ảnh: bot không có việc tạo ảnh thì không chạy được khi xác nhận", () => {

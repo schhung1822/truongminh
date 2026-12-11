@@ -228,7 +228,7 @@ export default async function ZaloGuidePage() {
                 <Figure
                   name="zalo-tag-bot-nhom"
                   caption="Tag bot giao việc trong nhóm khách."
-                  need="ảnh Zalo: tag bot trong nhóm, bot đề xuất, nhắn ok, bot gửi ảnh"
+                  need="ảnh Zalo: tag bot trong nhóm, bot nhận việc, bot gửi ảnh"
                   fallback={
                     <ZaloChat
                       title="Nhóm Cà phê Gió"
@@ -247,9 +247,8 @@ export default async function ZaloGuidePage() {
                         {
                           from: "bot",
                           who: "Bot Trường Minh",
-                          body: "Em đề xuất làm 2 ảnh thiết kế bằng chất liệu khách đã chốt lần trước, tốn 2 lượt. Anh/chị nhắn “ok” để em làm ạ.",
+                          body: "Dạ em nhận rồi ạ. Em đang làm 2 ảnh thiết kế bằng chất liệu khách đã chốt lần trước, xong em gửi lại ngay đây.",
                         },
-                        { from: "me", who: "Lan (sale)", body: "ok" },
                         {
                           from: "bot",
                           who: "Bot Trường Minh",

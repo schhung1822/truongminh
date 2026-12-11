@@ -118,7 +118,7 @@ export type QuickChat = {
  * Đổi lệnh rút gọn thành lệnh thật của trợ lý. null = chưa đủ chắc là một lệnh, để AI đọc.
  * - Catalog: vừa gửi ảnh (hoặc nêu đủ khách lẫn thương hiệu mà trong chat có ảnh) thì ảnh đó là logo MỚI; không thì tên nêu
  *   ra là thương hiệu đã có.
- * - Theo mẫu: logo mới cần HAI ảnh (logo trước, mẫu sau); còn lại ảnh gần nhất là mẫu, logo là logo đã có.
+ * - Theo mẫu: logo mới cần HAI ảnh (mẫu trước, logo sau, D163); còn lại ảnh gần nhất là mẫu, logo là logo đã có.
  */
 export function quickCall(cmd: QuickCommand, chat: QuickChat): { tool: "tao_catalog" | "tao_logo_theo_mau"; args: Record<string, unknown> } | null {
   const named = { ...(cmd.khach ? { khach: cmd.khach } : {}), ...(cmd.thuongHieu ? { thuong_hieu: cmd.thuongHieu } : {}) };
@@ -232,9 +232,9 @@ export function templateFor(topic: TemplateTopic, w: Where): Template {
             ? `📋 Chép tin bên dưới, ${paste(w)}, thay 2 chỗ trong [ ] và gửi.`
             : join(
                 "📋 LÀM LOGO THEO ẢNH MẪU",
-                `1) Gửi ảnh LOGO trước${w.isGroup ? " (ô chú thích: gõ @ chọn em)" : ""}.`,
-                `2) Gửi ảnh MẪU sau: ${pasteCaption(w)}, thay 2 chỗ trong [ ].`,
-                'Logo đã có trong hệ thống thì bỏ bước 1, và bỏ đoạn "khách [tên khách]," trong tin.',
+                `1) Gửi ảnh MẪU trước${w.isGroup ? " (ô chú thích: gõ @ chọn em)" : ""}.`,
+                `2) Gửi ảnh LOGO sau: ${pasteCaption(w)}, thay 2 chỗ trong [ ].`,
+                'Logo đã có trong hệ thống thì chỉ cần ảnh mẫu: dán tin vào chú thích ảnh mẫu, bỏ đoạn "khách [tên khách],".',
               ),
         ),
         body: `theo mẫu, ${NAMES}`,
@@ -263,7 +263,7 @@ export function refSampleTemplate(w: Where): Template {
     intro: join(
       "Em mới thấy một ảnh nên coi đó là ảnh mẫu, còn thiếu logo cần làm.",
       `• Logo đã có trong hệ thống: chép tin bên dưới, ${paste(w)}, thay tên thương hiệu và gửi.`,
-      `• Logo mới: gửi ảnh logo, rồi gửi lại ảnh mẫu sau cùng (nhắn "mẫu lệnh theo mẫu" để xem tin mẫu).`,
+      `• Logo mới: gửi tiếp ảnh logo, kèm chữ "theo mẫu" và tên khách, thương hiệu (nhắn "mẫu lệnh theo mẫu" để xem tin mẫu).`,
     ),
     body: "theo mẫu, thương hiệu [tên thương hiệu]",
   };
@@ -274,7 +274,7 @@ export function imageOnlyTemplate(w: Where): Template {
   return {
     intro: join(
       `Em đã nhận ảnh. Ảnh này là LOGO thì chép tin bên dưới, ${paste(w)}, thay 2 chỗ trong [ ] và gửi.`,
-      '• Cần làm logo này theo một mẫu: gửi tiếp ảnh mẫu, kèm chữ "theo mẫu" và tên khách, thương hiệu.',
+      '• Ảnh này là MẪU để làm theo: gửi tiếp ảnh logo, kèm chữ "theo mẫu" và tên khách, thương hiệu.',
       '• Ảnh này là sản phẩm cần gắn logo lên: nhắn "gắn logo lên sản phẩm này".',
     ),
     body: `toàn bộ chất liệu, ${NAMES}`,

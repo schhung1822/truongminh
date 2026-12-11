@@ -46,6 +46,8 @@ export const HISTORY_MAX_MATERIALS = 4;
 export const HISTORY_AI_MATERIALS = 3;
 /** Từ ngần này lượt trở lên thì hỏi xác nhận trước khi tạo, kể cả khi lệnh nói rõ. */
 export const CONFIRM_FROM_TASKS = 12;
+/** Việc từ ngần này ảnh trở xuống thì làm luôn: bắt nhắn "ok" cho một hai tấm ảnh chỉ làm vướng (D163). */
+export const FEW_TASKS = 4;
 
 /**
  * Việc tạo ảnh đã chốt đủ tham số, lưu được vào CSDL để chờ xác nhận rồi chạy đúng như vậy (AI không phải nhắc lại tham số,
@@ -82,6 +84,8 @@ export type PlanExec =
       colorFrom: "sample" | "logo";
       variants: number;
       note: string;
+      /** câu nói bot đã lấy ảnh nào làm logo, ảnh nào làm mẫu; nhắc lại trong lời nhận việc vì không còn hỏi trước (D163) */
+      picked?: string;
     }
   /** gắn các ảnh logo đã tạo lên sản phẩm (D147): sản phẩm là ảnh gửi trong cuộc chat (`productMessageId`) và/hoặc mẫu Pinterest */
   | { kind: "on_product"; parentSessionId: string; sourceImageIds: string[]; productMessageId: string | null; pinIds: string[]; productName: string; note: string }
@@ -132,10 +136,14 @@ export function pendingAlive(p: PendingPlan | null | undefined, now = Date.now()
 }
 
 /**
- * Có phải hỏi xác nhận trước khi chạy không. Hỏi khi: kế hoạch do bot tự suy ra từ lịch sử, tạo với TẤT CẢ chất liệu, hoặc
- * tốn từ CONFIRM_FROM_TASKS lượt trở lên. Lệnh nói rõ và tốn ít lượt thì làm luôn.
+ * Có phải hỏi xác nhận trước khi chạy không. Việc ít ảnh (FEW_TASKS trở xuống) thì làm luôn. Nhiều hơn thì hỏi khi: kế hoạch
+ * do bot tự suy ra, tạo với TẤT CẢ chất liệu, hoặc tốn từ CONFIRM_FROM_TASKS lượt trở lên.
+ * Hai trường hợp hỏi dù ít ảnh, vì làm nhầm là hỏng việc chứ không chỉ tốn lượt: ảnh định dùng đã gửi từ lâu (`oldImage`,
+ * D158), hoặc bot tự suy ra mà kết quả gửi thẳng sang một nhóm khác (`toGroup`), đã gửi thì không rút lại được.
  */
-export function needsConfirm(input: { tasks: number; inferred: boolean; allMaterials?: boolean }): boolean {
+export function needsConfirm(input: { tasks: number; inferred: boolean; allMaterials?: boolean; oldImage?: boolean; toGroup?: boolean }): boolean {
+  if (input.oldImage || (input.toGroup && input.inferred)) return true;
+  if (input.tasks <= FEW_TASKS) return false;
   return input.inferred || !!input.allMaterials || input.tasks >= CONFIRM_FROM_TASKS;
 }
 
@@ -161,8 +169,9 @@ export function whyMaterial(m: RankedMaterial): string {
   return m.won ? "đã chốt báo giá" : `chọn ${m.times} lần`;
 }
 
-/** Câu hỏi xác nhận gửi người ra lệnh. */
+/** Câu hỏi xác nhận gửi người ra lệnh. Việc ít ảnh (hỏi vì lý do khác) thì không kể số lượt (D163). */
 export function confirmQuestion(p: PendingPlan, quotaLeft: number | null): string {
   const quota = quotaLeft === null ? "" : ` (hôm nay còn ${quotaLeft} lượt)`;
-  return `${p.summary}\nTốn khoảng ${p.tasks} lượt tạo ảnh${quota}. Anh/chị nhắn "ok" để em làm, hoặc nói cần đổi gì ạ.`;
+  const cost = p.tasks > FEW_TASKS ? `Tốn khoảng ${p.tasks} lượt tạo ảnh${quota}. ` : "";
+  return `${p.summary}\n${cost}Anh/chị nhắn "ok" để em làm, hoặc nói cần đổi gì ạ.`;
 }

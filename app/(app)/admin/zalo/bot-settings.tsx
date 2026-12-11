@@ -48,7 +48,7 @@ export function BotSettings({ initial, tokenSet }: { initial: ZaloSettings; toke
           <CardDescription>
             Nhân viên đã ghép nối và gắn tài khoản web tag bot trong nhóm khách (hoặc nhắn riêng cho bot) rồi nói việc cần làm bằng lời thường. Bot tự tra khách, xem lịch sử, tạo ảnh, tính giá và hỏi lại khi thiếu
             thông tin: &quot;tạo ảnh cho khách Minh theo mẫu khách từng ưng&quot;, làm catalog cho logo vừa gửi (AI chọn chất liệu hợp logo), chọn ô trên catalog để thiết kế, gửi lại mẫu cũ, hỏi tiến độ, hỏi kỹ thuật.
-            Việc bot tự suy ra từ lịch sử hoặc tốn từ 12 lượt trở lên thì bot hỏi xác nhận trước khi làm. Ảnh tạo xong bot gửi lại đúng cuộc chat đó. Khách trong nhóm không ra lệnh được. Mỗi tin tốn 1-3 lượt hỏi AI
+            Việc từ 4 ảnh trở xuống bot làm luôn. Nhiều hơn mà do bot tự suy ra, hoặc từ 12 lượt trở lên, thì bot hỏi xác nhận trước khi làm. Ảnh tạo xong bot gửi lại đúng cuộc chat đó. Khách trong nhóm không ra lệnh được. Mỗi tin tốn 1-3 lượt hỏi AI
             (mỗi lượt khoảng 5-10 giây); ảnh tạo thuộc hạn mức của nhân viên. Xem ví dụ ở Hướng dẫn sử dụng.
           </CardDescription>
         </CardHeader>
