@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { confirmIntent } from "./protocol";
 import { saveIntent } from "./quote-text";
-import { catalogTemplate, imageOnlyTemplate, parseQuick, quickCall, refSampleTemplate, templateAsk, templateFor, TEMPLATE_TOOL, unfilledSlots, type QuickChat, type TemplateTopic } from "./quick";
+import { catalogTemplate, parseQuick, quickCall, templateAsk, templateFor, TEMPLATE_TOOL, unfilledSlots, type QuickChat, type TemplateTopic } from "./quick";
 import { TOOL_CAPABILITY } from "../bot-roles";
 
 const TOPICS = Object.keys(TEMPLATE_TOOL) as TemplateTopic[];
+/** làm logo theo mẫu không có tin để chép: bot dẫn từng bước (D164) */
+const COPY_TOPICS = TOPICS.filter((t) => t !== "ref");
 
 describe("parseQuick: lệnh rút gọn", () => {
   it("câu của chủ xưởng: kiểu, khách, thương hiệu", () => {
@@ -150,10 +152,8 @@ describe("templateAsk: hỏi cách ra lệnh", () => {
 
 describe("tin mẫu", () => {
   const all = [
-    ...TOPICS.flatMap((topic) => [templateFor(topic, { isGroup: false }), templateFor(topic, { isGroup: true, hasImage: true })]),
+    ...COPY_TOPICS.flatMap((topic) => [templateFor(topic, { isGroup: false }), templateFor(topic, { isGroup: true, hasImage: true })]),
     catalogTemplate({ isGroup: true }, "catalog"),
-    refSampleTemplate({ isGroup: true }),
-    imageOnlyTemplate({ isGroup: true }),
   ];
 
   it("tin để chép không kèm lời dặn hay chữ tag, và mọi chỗ trống đều nhận ra được nếu quên thay", () => {
@@ -171,9 +171,6 @@ describe("tin mẫu", () => {
     const fill = (s: string) => s.replace("[tên khách]", "anh Hùng").replace("[tên thương hiệu]", "adidas");
     expect(parseQuick(fill(templateFor("catalog", { isGroup: false }).body))).toEqual({ kind: "tat_ca", khach: "anh Hùng", thuongHieu: "adidas" });
     expect(parseQuick(fill(catalogTemplate({ isGroup: false }, "bộ mặc định").body))?.kind).toBe("bo_mac_dinh");
-    expect(parseQuick(fill(templateFor("ref", { isGroup: false }).body))).toEqual({ kind: "theo_mau", khach: "anh Hùng", thuongHieu: "adidas" });
-    expect(parseQuick(fill(refSampleTemplate({ isGroup: false }).body))).toEqual({ kind: "theo_mau", thuongHieu: "adidas" });
-    expect(unfilledSlots(fill(imageOnlyTemplate({ isGroup: false }).body))).toEqual([]);
   });
 
   it("tin mẫu không bị hiểu nhầm là đồng ý, lưu báo giá hay xin mẫu", () => {
@@ -185,7 +182,7 @@ describe("tin mẫu", () => {
   });
 
   it("trong nhóm thì dặn tự gõ @ chọn bot", () => {
-    for (const topic of TOPICS) expect(templateFor(topic, { isGroup: true }).intro, topic).toContain("gõ @");
+    for (const topic of COPY_TOPICS) expect(templateFor(topic, { isGroup: true }).intro, topic).toContain("gõ @");
     expect(templateFor("catalog", { isGroup: false }).intro).not.toContain("gõ @");
   });
 

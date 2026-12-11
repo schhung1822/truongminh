@@ -223,7 +223,7 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
   if (stillOpen > 0) notes.push(`${stillOpen} ảnh chưa xong`);
   await sayToChat(
     task.chatId,
-    `Xong rồi ạ. ${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} (${brand.customer.name}): ${rows.length} ảnh${notes.length ? `, ${notes.join(", ")} (xem và tạo lại trên web)` : ""}. Em gửi ngay đây.${ideaLines}${styleNote}${catalogNote}${doneLink ? `\nXem trên web: ${doneLink}` : ""}`,
+    `Xong rồi ạ. ${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} (${brand.customer.name}): ${rows.length} ảnh${notes.length ? `, ${notes.join(", ")} (xem và tạo lại trên web)` : ""}.${ideaLines}${styleNote}${catalogNote}${doneLink ? `\nXem trên web: ${doneLink}` : ""}`,
   );
 
   const settings = await getZaloSettings();
@@ -274,12 +274,6 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
     } else sent++;
   }
 
-  if (task.kind === "CATALOG" && sent > 0) {
-    await sayToChat(task.chatId, 'Muốn xem thiết kế, anh/chị tag em và nói theo số trên ảnh, ví dụ: "ảnh 1 số 3 và 5 làm móc khóa".');
-  }
-  if (mode === "refLogo" && sent > 0 && !task.resend) {
-    await sayToChat(task.chatId, 'Muốn xem logo trên sản phẩm, anh/chị gửi ảnh sản phẩm rồi tag em và nói "gắn logo lên sản phẩm này" (hoặc "gắn ảnh 2 lên sản phẩm này").');
-  }
   if (sent < rows.length) await sayToChat(backChat, `Em gửi được ${sent}/${rows.length} ảnh${toGroup ? ` vào nhóm "${toGroup}"` : ""}${lastError ? ` (${lastError.slice(0, 200)})` : ""}.${url ? ` Xem đủ ảnh tại ${url}` : ""}`);
   else if (toGroup) await sayToChat(backChat, `Em đã gửi ${what} của ${brand.name} vào nhóm "${toGroup}" rồi ạ: ${sent} ảnh.${url ? ` Xem trên web: ${url}` : ""}`);
   await finish(sent > 0 ? "DONE" : "FAILED", `Gửi ${sent}/${rows.length} ảnh`, sent < rows.length ? lastError : null);

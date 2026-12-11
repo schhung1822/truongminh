@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { pendingAlive, type PendingPlan } from "./plan";
 import { THREAD_IDLE_RESET_MS, trimThread, type RefTable, type ThreadMsg } from "./protocol";
 import { quoteAlive, readLastQuote, type LastQuote } from "./quote-text";
+import { readFlow, type RefFlow } from "./ref-flow";
 
 /**
  * Trí nhớ ngắn hạn của trợ lý Zalo (bảng zalo_assistant_threads, D129): mỗi nhân viên trong mỗi cuộc chat một mạch.
@@ -13,8 +14,11 @@ import { quoteAlive, readLastQuote, type LastQuote } from "./quote-text";
 // THREAD_IDLE_RESET_MS nằm ở protocol.ts (file thuần) để /help đọc được con số mà không kéo theo CSDL
 export { THREAD_IDLE_RESET_MS } from "./protocol";
 
-/** `quote` = bảng giá vừa tính trong mạch này (D137), để lệnh lưu báo giá chạy lại đúng các tham số đó; trống = không có. */
-export type ThreadState = RefTable & { messages: ThreadMsg[]; quote?: LastQuote | null };
+/**
+ * `quote` = bảng giá vừa tính trong mạch này (D137), để lệnh lưu báo giá chạy lại đúng các tham số đó; trống = không có.
+ * `flow` = việc làm logo theo mẫu đang nhận từng phần (D164).
+ */
+export type ThreadState = RefTable & { messages: ThreadMsg[]; quote?: LastQuote | null; flow?: RefFlow | null };
 export type Thread = { chatId: string; staffId: string; state: ThreadState; pending: PendingPlan | null };
 
 const emptyState = (): ThreadState => ({ messages: [], refs: {}, seq: {} });
@@ -26,7 +30,8 @@ function readState(raw: unknown): ThreadState {
   const refs = o.refs && typeof o.refs === "object" && !Array.isArray(o.refs) ? o.refs : {};
   const seq = o.seq && typeof o.seq === "object" && !Array.isArray(o.seq) ? o.seq : {};
   const quote = readLastQuote(o.quote);
-  return { messages, refs, seq, ...(quoteAlive(quote) ? { quote } : {}) };
+  const flow = readFlow(o.flow);
+  return { messages, refs, seq, ...(quoteAlive(quote) ? { quote } : {}), ...(flow ? { flow } : {}) };
 }
 
 export async function loadThread(chatId: string, staffId: string, now = Date.now()): Promise<Thread> {

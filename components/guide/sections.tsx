@@ -413,7 +413,7 @@ export function BotInGroup({ n }: { n: number }) {
               <B>Chưa biết gõ sao</B>
             </>,
             <>
-              <Cmd>@Bot mẫu lệnh</Cmd> <span className="text-neutral-500">(bot gửi sẵn một tin: nhấn giữ để chép, thay chỗ trong [ ] rồi gửi; cũng có &quot;mẫu lệnh theo mẫu&quot;, &quot;mẫu lệnh gắn sản phẩm&quot;, &quot;mẫu lệnh cách điệu&quot;, &quot;mẫu lệnh giá&quot;)</span>
+              <Cmd>@Bot mẫu lệnh</Cmd> <span className="text-neutral-500">(bot gửi sẵn một tin: nhấn giữ để chép, thay chỗ trong [ ] rồi gửi; cũng có &quot;mẫu lệnh gắn sản phẩm&quot;, &quot;mẫu lệnh cách điệu&quot;, &quot;mẫu lệnh giá&quot;)</span>
             </>,
           ],
           [
@@ -427,7 +427,7 @@ export function BotInGroup({ n }: { n: number }) {
           [
             "Làm logo theo ảnh mẫu",
             <>
-              Gửi ảnh mẫu trước, rồi gửi ảnh logo kèm <Cmd>@Bot theo mẫu, anh Hùng, adidas</Cmd> <span className="text-neutral-500">(logo đã có trong hệ thống thì chỉ cần ảnh mẫu kèm &quot;theo mẫu, adidas&quot;)</span>
+              <Cmd>@Bot theo mẫu</Cmd>, rồi gửi lần lượt ảnh mẫu, ảnh logo, tên khách và thương hiệu <span className="text-neutral-500">(mỗi thứ một tin, tin nào cũng tag bot; logo đã có trong hệ thống thì chỉ cần ảnh mẫu rồi tên thương hiệu; gửi 2 ảnh cùng lúc thì bot hỏi lại ảnh nào là logo)</span>
             </>,
           ],
           ["Làm catalog cho khách đã có", <Cmd key="c">@Bot làm catalog cho Cà phê Gió</Cmd>],

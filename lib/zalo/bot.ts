@@ -155,10 +155,12 @@ async function handleIncoming(client: ZaloClient, s: ZaloSettings, ev: ZaloEvent
 
   /** tin có ảnh mà tải hỏng: lý do, để trợ lý nói thẳng thay vì làm tiếp bằng ảnh cũ */
   let imageError: string | null = null;
+  let messageId: string | undefined;
   if (recording && contact.role !== "BLOCKED") {
     const saved = await recordIncoming(contact.id, msg, kind, text, isGroup);
     if (saved === null) return; // Zalo gửi lại tin đã xử lý: bỏ qua
     imageError = saved.imageError;
+    messageId = saved.id;
   }
 
   if (contact.role === "BLOCKED") return;
@@ -169,7 +171,7 @@ async function handleIncoming(client: ZaloClient, s: ZaloSettings, ev: ZaloEvent
   }
 
   // Trợ lý nhận lệnh: nhân viên đã ghép nối tag bot trong nhóm hoặc nhắn riêng. Người khác (khách) chỉ được ghi nhận, bot không trả lời.
-  if (s.agent && (await handleAgentMessage({ s, chat: contact, isGroup, senderId: msg.from?.id, kind, text, imageError }))) return;
+  if (s.agent && (await handleAgentMessage({ s, chat: contact, isGroup, senderId: msg.from?.id, kind, text, imageError, messageId }))) return;
 
   // Nhân viên đã ghép nối nhắn chữ thường: gợi ý lệnh (người đã bị khóa hoặc bị tắt quyền dùng bot thì bot im)
   if (contact.role === "STAFF" && !isGroup) {

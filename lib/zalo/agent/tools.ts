@@ -48,7 +48,8 @@ import { fold, preview } from "../text";
 import { loadCustomerHistory, type CustomerHistory } from "./history";
 import { isContinuous, resolvePicks, type CatalogImageCells } from "./parse";
 import { imageWhen, isStaleImage, lostImageText } from "./image-note";
-import { catalogTemplate, refSampleTemplate, templateFor, type Template } from "./quick";
+import { catalogTemplate, type Template } from "./quick";
+import { ASK_NAMES, checkCaption, newFlow, SAMPLE_TAKEN, sentTogether, startText } from "./ref-flow";
 import { addCarePost, editCarePost, planCare, preparePublish, showCare, skipCarePosts } from "./care-tools";
 import { confirmQuestion, execCapability, HISTORY_AI_MATERIALS, matchGroups, needsConfirm, planFromHistory, rankMaterials, whyMaterial, type DeliveryTarget, type PendingPlan, type PlanExec } from "./plan";
 import { clip, refFor, resolveRef, type RefType, type ToolSpec } from "./protocol";
@@ -121,6 +122,8 @@ export type ToolCtx = {
   lastCatalog: ZaloBotTask | null;
   /** gửi một tin chữ vào cuộc chat; `usage` = số token AI đã dùng cho lượt này (ghi kèm tin để thống kê) */
   say: (text: string, usage?: { promptTokens: number; completionTokens: number }) => Promise<unknown>;
+  /** mã tin đang xử lý trong bảng tin nhắn (ảnh vừa gửi, câu lệnh vừa nhắn) */
+  messageId?: string;
 };
 
 type ToolDef<A> = ToolSpec & { schema: z.ZodType<A>; run: (ctx: ToolCtx, args: A) => Promise<ToolOutcome> };
@@ -219,6 +222,34 @@ export async function recentImageCount(contactId: string): Promise<number> {
 async function sendTemplate(ctx: ToolCtx, template: Template): Promise<ToolOutcome> {
   await ctx.say(template.intro);
   return { final: template.body };
+}
+
+/** Ảnh người ra lệnh đã đưa theo từng bước (D164), xếp [logo, mẫu] như "mới nhất trước"; chưa đưa ảnh nào thì null. */
+async function steppedImages(ctx: ToolCtx) {
+  const ids = ctx.thread.state.flow?.images ?? [];
+  if (ids.length === 0) return null;
+  const rows = await db.zaloMessage.findMany({ where: { id: { in: ids }, contactId: ctx.chat.id }, select: { id: true, mediaPath: true, createdAt: true } });
+  const found = ids.map((id) => rows.find((r) => r.id === id && r.mediaPath)).filter((r) => !!r);
+  return found.length === ids.length ? found.reverse() : null;
+}
+
+/**
+ * Hai ảnh tới cùng lúc (D164): gửi lại ảnh bot định lấy làm logo để người ra lệnh kiểm trước khi làm. Gửi ảnh không được
+ * thì vẫn hỏi bằng chữ.
+ */
+export async function showLogoCheck(ctx: ToolCtx, messageId: string, named: boolean): Promise<void> {
+  const caption = checkCaption(named);
+  try {
+    const msg = await db.zaloMessage.findUnique({ where: { id: messageId }, select: { mediaPath: true } });
+    const client = await getChatClient(ctx.chat.chatId);
+    if (!client || !msg?.mediaPath) throw new Error("không có bot hoặc không còn ảnh");
+    const image = await toJpeg(await getStorage().get(msg.mediaPath));
+    const sent = await shared().zaloSend(() => client.sendPhoto({ chatId: ctx.chat.chatId, image, fileName: "logo.jpg", caption }));
+    await db.zaloMessage.create({ data: { contactId: ctx.chat.id, direction: "OUT", author: "BOT", kind: "IMAGE", text: caption, mediaPath: msg.mediaPath, zaloMessageId: sent?.message_id ?? null } });
+  } catch (e) {
+    console.error("Zalo agent: không gửi được ảnh để kiểm lại:", e instanceof Error ? e.message : e);
+    await ctx.say(checkCaption(named).replace("ảnh này làm LOGO, ảnh kia làm mẫu", "ảnh đến sau làm LOGO, ảnh đến trước làm mẫu"));
+  }
 }
 
 /** Giờ gửi một tin, viết cho người đọc ("10:32"), để câu xác nhận nói rõ bot lấy ảnh nào. */
@@ -966,7 +997,7 @@ async function runPlan(ctx: ToolCtx, exec: PlanExec): Promise<string> {
       if (!sessionId) return r.error ?? "Em chưa bắt đầu được việc này.";
       await startTask(ctx, "DESIGN", sessionId, { logoId, imageMessageId: exec.sampleMessageId });
       const count = await db.generatedImage.count({ where: { sessionId } });
-      return `Dạ em nhận rồi ạ. Đang làm logo ${await brandOf(logoId)} theo ảnh mẫu: ${count} ảnh, khoảng vài phút. ${exec.picked ? `${exec.picked} ` : ""}${DONE_TAIL}`;
+      return `Dạ em nhận rồi, đang làm logo ${await brandOf(logoId)} theo mẫu${count > 1 ? ` (${count} ảnh)` : ""}. ${exec.picked ? `${exec.picked} ` : ""}${DONE_TAIL}`;
     }
     case "on_product": {
       const parent = await db.consultSession.findUnique({ where: { id: exec.parentSessionId }, select: { logoId: true, logo: { select: { brandId: true } } } });
@@ -1465,12 +1496,18 @@ const taoLogoTheoMau: ToolDef<RefLogoArgs> = {
     mau_gui_sau: flag,
   }),
   async run(ctx, args) {
-    const { images, lostAt } = await recentImageMessages(ctx.chat.id, 2);
+    // người ra lệnh đã đưa ảnh theo từng bước (D164) thì dùng đúng ảnh và đúng vai đó, không dò lại trong cuộc chat
+    const stepped = await steppedImages(ctx);
+    const { images, lostAt } = stepped ? { images: stepped, lostAt: null } : await recentImageMessages(ctx.chat.id, 2);
     // ảnh mẫu tải hỏng; hoặc không nêu logo đã có mà ảnh logo (gửi trước ảnh mẫu) tải hỏng: không lấy ảnh hay logo khác thế vào
     if (lostAt && (images.length === 0 || (!args.logo && images.length < 2))) return { final: lostImageText(lostAt) };
-    if (images.length === 0) {
-      return sendTemplate(ctx, templateFor("ref", { isGroup: ctx.isGroup, lead: "Em chưa thấy ảnh mẫu nào trong cuộc chat (trong 24 giờ qua)." }));
-    }
+    /** Còn thiếu ảnh hoặc tên: giữ lại phần đã có, người ra lệnh chỉ cần gửi nốt phần thiếu. */
+    const waitFor = (imageIds: string[], say: string): ToolOutcome => {
+      ctx.thread.pending = null; // "ok" sau đó là trả lời cho việc này, không phải việc đang chờ cũ
+      ctx.thread.state.flow = newFlow({ images: imageIds, khach: clean(args.khach), thuongHieu: clean(args.thuong_hieu), guiNhom: ctx.target?.name });
+      return { final: say };
+    };
+    if (images.length === 0) return waitFor([], startText(ctx.isGroup, "Em chưa thấy ảnh mẫu nào."));
     // images xếp mới nhất trước
     const [newest, older = null] = images;
     // chất liệu của xưởng (không bắt buộc): theo mã hoặc tên, phải đang bật và có ảnh tham chiếu
@@ -1495,16 +1532,19 @@ const taoLogoTheoMau: ToolDef<RefLogoArgs> = {
     /** Chốt xong ảnh mẫu và logo: kiểm tra trùng việc rồi chạy (hoặc hỏi, theo needsConfirm). */
     const make = async (sample: typeof newest, logo: { id: string; label: string; why?: string } | { image: typeof newest; customerName: string; brandName: string }): Promise<ToolOutcome> => {
       if (await db.zaloBotTask.findFirst({ where: { ...tasksOf(ctx.chat.chatId), kind: "DESIGN", status: "RUNNING", imageMessageId: sample.id }, select: { id: true } })) {
+        ctx.thread.state.flow = null;
         return { final: "Em đang làm việc với ảnh này rồi ạ, xong em gửi ngay." };
       }
       const isNew = "image" in logo;
-      const picked = isNew ? `Em lấy ${at(logo.image)} làm logo, ${at(sample)} làm mẫu.` : `Em lấy ${at(sample)} làm mẫu.`;
+      // đưa từng bước thì người ra lệnh đã biết ảnh nào là gì, khỏi nhắc lại
+      const picked = stepped ? "" : isNew ? `Em lấy ${at(logo.image)} làm logo, ${at(sample)} làm mẫu.` : `Em lấy ${at(sample)} làm mẫu.`;
       const summary = isNew
         ? `Em sẽ lưu ${at(logo.image)} làm logo của "${logo.brandName}" (khách ${logo.customerName}), rồi làm logo đó theo mẫu là ${at(sample)}: ${how}.`
         : `Em sẽ làm ${logo.label}${logo.why ?? ""} theo mẫu là ${at(sample)}: ${how}.`;
       const base = { kind: "ref_logo" as const, sampleMessageId: sample.id, materialIds: materials.map((m) => m.id), colorFrom, variants, note, picked };
       const exec = isNew ? { ...base, logoId: null, newLogo: { imageMessageId: logo.image.id, customerName: logo.customerName, brandName: logo.brandName } } : { ...base, logoId: logo.id, newLogo: null };
-      const oldImage = isStaleImage(sample.createdAt) || (isNew && isStaleImage(logo.image.createdAt));
+      const oldImage = !stepped && (isStaleImage(sample.createdAt) || (isNew && isStaleImage(logo.image.createdAt)));
+      ctx.thread.state.flow = null;
       return planOrRun(ctx, { exec, tasks, summary }, { inferred: true, oldImage });
     };
     const existing = async (logoId: string, sample: typeof newest, why?: string) => make(sample, { id: logoId, label: `logo ${await brandOf(logoId)}`, why });
@@ -1516,7 +1556,7 @@ const taoLogoTheoMau: ToolDef<RefLogoArgs> = {
       return make(newest, { id: l.id, label: l.label });
     }
     // 2. một trong hai ảnh bot đã từng làm catalog: chính nó là logo, ảnh kia là mẫu
-    if (older) {
+    if (older && !stepped) {
       const olderLogo = await logoMadeFrom(older.id);
       if (olderLogo) return existing(olderLogo, newest);
       const newestLogo = await logoMadeFrom(newest.id);
@@ -1531,6 +1571,13 @@ const taoLogoTheoMau: ToolDef<RefLogoArgs> = {
       const owner = await db.customer.findFirst({ where: { name: customerName }, include: { owner: { select: { name: true } } } });
       if (owner && !canEditCustomer(ctx.user, owner)) return { error: `Khách "${owner.name}" do ${owner.owner.name} phụ trách nên ${ctx.user.name} không thêm logo vào được. Báo người ra lệnh nhờ ${owner.owner.name} hoặc quản trị viên làm.` };
       const [logoImage, sample] = args.mau_gui_sau === true ? [older, newest] : [newest, older];
+      // hai ảnh chọn gửi một lượt: thứ tự tới nơi không đáng tin, đưa lại ảnh định lấy làm logo để họ kiểm (D164)
+      if (!stepped && args.mau_gui_sau === undefined && sentTogether(older.createdAt, newest.createdAt)) {
+        waitFor([sample.id, logoImage.id], "");
+        ctx.thread.state.flow!.checking = true;
+        await showLogoCheck(ctx, logoImage.id, true);
+        return { final: "" };
+      }
       return make(sample, { image: logoImage, customerName, brandName });
     };
     if (older && named) return newLogo();
@@ -1540,17 +1587,18 @@ const taoLogoTheoMau: ToolDef<RefLogoArgs> = {
       const brand = clean(args.thuong_hieu) ?? named;
       const known = await resolveLogo(ctx, brand);
       if (!("error" in known) && squash(known.label) === squash(`logo ${brand}`)) return make(newest, { id: known.id, label: known.label });
-      return sendTemplate(ctx, refSampleTemplate({ isGroup: ctx.isGroup }));
+      return waitFor([newest.id], `Dạ, em lấy ảnh vừa gửi làm mẫu. Còn thiếu ảnh logo của "${brand}", anh/chị gửi giúp em ạ.`);
     }
+    if (stepped && older) return waitFor([older.id, newest.id], ASK_NAMES);
     // 4. không nêu gì: logo bot đang làm trong cuộc chat này (việc gần nhất trong 24 giờ), ảnh gần nhất là mẫu
-    const latest = await latestTask(ctx.chat.chatId);
+    const latest = stepped ? null : await latestTask(ctx.chat.chatId);
     if (latest?.logoId && Date.now() - latest.createdAt.getTime() <= DESIGN_CONTEXT_MAX_AGE_MS) {
       return existing(latest.logoId, newest, " (logo đang làm trong cuộc chat này)");
     }
     // 5. có hai ảnh và đang ở nhóm đã đặt tên: coi là logo mới của khách nhóm này
     if (older && groupCustomer(ctx)) return newLogo();
-    if (older) return sendTemplate(ctx, templateFor("ref", { isGroup: ctx.isGroup, hasImage: true, lead: "Logo cần làm là của khách và thương hiệu nào ạ?" }));
-    return sendTemplate(ctx, refSampleTemplate({ isGroup: ctx.isGroup }));
+    if (older) return waitFor([older.id, newest.id], ASK_NAMES);
+    return waitFor([newest.id], SAMPLE_TAKEN);
   },
 };
 

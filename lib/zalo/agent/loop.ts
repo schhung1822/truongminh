@@ -26,6 +26,8 @@ import { logIssue } from "./issues";
 import { isStaleImage } from "./image-note";
 import { parseQuick, quickCall, templateAsk, templateFor, TEMPLATE_TOOL, unfilledSlots, unfilledText } from "./quick";
 import { promptNotesFor, recentImageCount, runTool, TOOL_NAMES, toolSpecsFor, type ToolCtx } from "./tools";
+import { isRefStart, parseFlowNames } from "./ref-flow";
+import { addFlowImage, refFlowText, startRefFlow } from "./ref-flow-run";
 
 /**
  * Một lượt của trợ lý Zalo (docs/DECISIONS.md D129): nhận một tin của người ra lệnh, cho AI chọn công cụ từng bước cho tới
@@ -81,6 +83,8 @@ export async function runAssistantTurn(input: {
   ctx: ToolCtx;
   /** tin của người ra lệnh (đã bỏ @tag) */
   text: string;
+  /** tin này là chú thích của một ảnh gửi kèm */
+  image?: boolean;
   /** bối cảnh để dựng lời dặn; việc đang chờ và bảng mã tham chiếu được điền ở đây theo trạng thái hiện tại của mạch */
   facts: Omit<PromptFacts, "pending" | "knownRefs" | "lastQuote" | "notes">;
   /** báo "đang soạn tin" trước mỗi lần hỏi AI (không bắt buộc) */
@@ -138,9 +142,19 @@ export async function runAssistantTurn(input: {
   const slots = unfilledSlots(input.text);
   if (slots.length > 0) return finish(unfilledText(slots), { forget: true });
 
-  // Hỏi CÁCH ra lệnh (D161): gửi tin mẫu để chép, khỏi hỏi AI. Bot hay người này không dùng được lệnh đó thì để AI trả lời.
+  const quick = parseQuick(input.text);
   const topic = templateAsk(input.text);
-  if (topic && toolSpecsFor(ctx).some((t) => t.name === TEMPLATE_TOOL[topic])) {
+  const mayUse = (name: string) => toolSpecsFor(ctx).some((t) => t.name === name);
+
+  // Làm logo theo mẫu từng bước (D164): "theo mẫu" không kèm tên, hoặc hỏi cách làm, thì bot dẫn gửi ảnh mẫu, ảnh logo, tên.
+  const bareStart = !input.image && (isRefStart(input.text) || (quick?.kind === "theo_mau" && !quick.khach && !quick.thuongHieu));
+  if ((bareStart || topic === "ref") && mayUse("tao_logo_theo_mau")) {
+    const reply = await startRefFlow(ctx, quick?.guiNhom);
+    return finish(reply, { forget: !reply });
+  }
+
+  // Hỏi CÁCH ra lệnh (D161): gửi tin mẫu để chép, khỏi hỏi AI. Bot hay người này không dùng được lệnh đó thì để AI trả lời.
+  if (topic && topic !== "ref" && mayUse(TEMPLATE_TOOL[topic])) {
     const hasImage = topic === "catalog" && !!ctx.logoMsg?.createdAt && !isStaleImage(ctx.logoMsg.createdAt);
     const template = templateFor(topic, { isGroup: ctx.isGroup, hasImage });
     await ctx.say(template.intro);
@@ -149,10 +163,24 @@ export async function runAssistantTurn(input: {
 
   let lastCall = "";
 
+  // Đang nhận từng phần cho một logo theo mẫu: tin này có thể là phần còn thiếu. Lệnh gõ tắt kiểu khác = chuyển sang việc khác.
+  if (thread.state.flow) {
+    if (quick && quick.kind !== "theo_mau") thread.state.flow = null;
+    else {
+      if (input.image && (parseFlowNames(input.text) || isRefStart(input.text))) addFlowImage(ctx);
+      const step = await refFlowText(ctx, input.text);
+      if (step) {
+        if ("reply" in step) return finish(step.reply, { forget: !step.reply });
+        // lệnh chạy chưa được (sai khách, hết quyền...): đưa lý do cho AI ở vòng dưới để nói lại cho người ra lệnh
+        lastCall = step.call;
+        turn.push({ r: "a", c: step.call }, { r: "t", c: toolResultMessage("tao_logo_theo_mau", { loi: step.error }) });
+      }
+    }
+  }
+
   // Lệnh rút gọn "toàn bộ chất liệu, anh Hùng, adidas" (D161): đổi thẳng thành lệnh thật và chạy qua runTool (vẫn kiểm vai
   // trò, quyền, hạn mức, hỏi xác nhận). Chưa chạy được thì đưa kết quả cho AI ở vòng dưới để nó hỏi lại cho rõ.
-  const quick = parseQuick(input.text);
-  if (quick) {
+  if (quick && !lastCall) {
     const newestAt = ctx.logoMsg?.createdAt ?? ctx.lostImageAt;
     const planned = quickCall(quick, {
       freshImage: !!newestAt && !isStaleImage(newestAt),
@@ -241,7 +269,11 @@ export async function runAssistantTurn(input: {
     }
 
     const outcome = await runTool(ctx, action.tool, args);
-    if ("final" in outcome) return finish(outcome.final, { byTool: action.tool });
+    if ("final" in outcome) {
+      // đã giao một việc tạo ảnh khác: bỏ việc logo theo mẫu đang chờ, để tên nhắn sau đó không bị hiểu là của nó (D164)
+      if (CREATE_TOOLS.has(action.tool) && action.tool !== "tao_logo_theo_mau") thread.state.flow = null;
+      return finish(outcome.final, { byTool: action.tool });
+    }
     if ("error" in outcome && outcome.fault) await note(outcome.fault === "crash" ? "TOOL_CRASH" : "BAD_ARGS", { tool: action.tool, detail: outcome.detail });
     turn.push({ r: "t", c: toolResultMessage(action.tool, "error" in outcome ? { loi: outcome.error } : outcome.data) });
   }

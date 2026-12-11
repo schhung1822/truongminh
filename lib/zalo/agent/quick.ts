@@ -41,6 +41,9 @@ const LABELS: { field: "khach" | "thuongHieu"; re: RegExp }[] = [
   { field: "thuongHieu", re: /^(?:tên thương hiệu|thương hiệu|ten thuong hieu|thuong hieu|nhãn hàng|brand|th(?=\s*:))(?:\s*:\s*|\s+)/i },
 ];
 
+/** Đoạn này có ghi rõ "khách ..." hay "thương hiệu ..." không. */
+export const isLabelled = (part: string) => LABELS.some((l) => l.re.test(part));
+
 /** "gửi nhóm Gió", "xong gửi vào nhóm Gió" */
 const GROUP_PART = /^(?:(?:xong|rồi)\s+)*(?:gửi|gui)\s+(?:(?:vào|vao|sang|cho)\s+)?(?:nhóm|nhom)\s+(.+)$/i;
 
@@ -218,27 +221,13 @@ export function catalogTemplate(w: Where, head = "toàn bộ chất liệu"): Te
   };
 }
 
-export function templateFor(topic: TemplateTopic, w: Where): Template {
+/** Làm logo theo mẫu không có tin để chép: bot dẫn từng bước (D164, ref-flow.ts). */
+export function templateFor(topic: Exclude<TemplateTopic, "ref">, w: Where): Template {
   switch (topic) {
     case "catalog": {
       const t = catalogTemplate(w);
-      return { ...t, intro: join(t.intro, 'Mẫu khác, nhắn: "mẫu lệnh theo mẫu", "mẫu lệnh gắn sản phẩm", "mẫu lệnh cách điệu", "mẫu lệnh giá".') };
+      return { ...t, intro: join(t.intro, 'Việc khác, nhắn: "theo mẫu", "mẫu lệnh gắn sản phẩm", "mẫu lệnh cách điệu", "mẫu lệnh giá".') };
     }
-    case "ref":
-      return {
-        intro: join(
-          w.lead,
-          w.hasImage
-            ? `📋 Chép tin bên dưới, ${paste(w)}, thay 2 chỗ trong [ ] và gửi.`
-            : join(
-                "📋 LÀM LOGO THEO ẢNH MẪU",
-                `1) Gửi ảnh MẪU trước${w.isGroup ? " (ô chú thích: gõ @ chọn em)" : ""}.`,
-                `2) Gửi ảnh LOGO sau: ${pasteCaption(w)}, thay 2 chỗ trong [ ].`,
-                'Logo đã có trong hệ thống thì chỉ cần ảnh mẫu: dán tin vào chú thích ảnh mẫu, bỏ đoạn "khách [tên khách],".',
-              ),
-        ),
-        body: `theo mẫu, ${NAMES}`,
-      };
     case "product":
       return {
         intro: join(w.lead, "📋 GẮN LOGO LÊN SẢN PHẨM (sau khi đã có ảnh logo làm theo mẫu)", `Gửi ảnh sản phẩm: ${pasteCaption(w)}, thay chỗ gắn (ví dụ: ngực trái).`),
@@ -257,26 +246,3 @@ export function templateFor(topic: TemplateTopic, w: Where): Template {
   }
 }
 
-/** Chỉ thấy một ảnh (coi là ảnh mẫu) mà chưa biết logo nào. */
-export function refSampleTemplate(w: Where): Template {
-  return {
-    intro: join(
-      "Em mới thấy một ảnh nên coi đó là ảnh mẫu, còn thiếu logo cần làm.",
-      `• Logo đã có trong hệ thống: chép tin bên dưới, ${paste(w)}, thay tên thương hiệu và gửi.`,
-      `• Logo mới: gửi tiếp ảnh logo, kèm chữ "theo mẫu" và tên khách, thương hiệu (nhắn "mẫu lệnh theo mẫu" để xem tin mẫu).`,
-    ),
-    body: "theo mẫu, thương hiệu [tên thương hiệu]",
-  };
-}
-
-/** Họ gửi ảnh mà không dặn gì. */
-export function imageOnlyTemplate(w: Where): Template {
-  return {
-    intro: join(
-      `Em đã nhận ảnh. Ảnh này là LOGO thì chép tin bên dưới, ${paste(w)}, thay 2 chỗ trong [ ] và gửi.`,
-      '• Ảnh này là MẪU để làm theo: gửi tiếp ảnh logo, kèm chữ "theo mẫu" và tên khách, thương hiệu.',
-      '• Ảnh này là sản phẩm cần gắn logo lên: nhắn "gắn logo lên sản phẩm này".',
-    ),
-    body: `toàn bộ chất liệu, ${NAMES}`,
-  };
-}
