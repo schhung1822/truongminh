@@ -28,7 +28,7 @@ export type PlannedCell<T> = { material: T; variant?: VariantLetter };
  */
 export type PlannedImage<T> = { cells: PlannedCell<T>[]; tiles: number[] };
 
-type Item<T> = { material: T; size: number; groups: PromptGroup[] };
+type Item<T> = { material: T; size: number; groups: PromptGroup[]; /** vị trí trong danh sách đưa vào */ index: number };
 
 /** Số ô của một chất liệu trong một lần gửi AI có sức chứa `capacity`: số biến thể, nhưng không quá sức chứa. */
 function cellCount(m: PlanSource, capacity: number): number {
@@ -69,6 +69,72 @@ function pack<T>(items: Item<T>[], capacity: number): Item<T>[][] {
   return bins;
 }
 
+/** Đưa kết quả xếp về thứ tự gốc: trong mỗi lần gửi các chất liệu theo vị trí ban đầu, các lần gửi theo chất liệu đầu tiên của nó. */
+function inOriginalOrder<T>(bins: Item<T>[][]): Item<T>[][] {
+  return bins.map((b) => [...b].sort((x, y) => x.index - y.index)).sort((a, b) => a[0].index - b[0].index);
+}
+
+/** Các thứ tự thử xếp: lần lượt đổi thứ ưu tiên giữa các tổ hợp nhóm (khắc, cắt, cắt + biến thể...), có và không đưa ô to lên trước. */
+function candidateOrders<T>(items: Item<T>[]): Item<T>[][] {
+  const sigOf = (it: Item<T>) => it.groups.join("+");
+  const sigs = [...new Set(items.map(sigOf))];
+  if (sigs.length < 2 && items.every((it) => it.size === 1)) return []; // một kiểu, toàn ô đơn: xếp theo thứ tự gốc đã là tối ưu
+  const perms = (xs: string[]): string[][] => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => perms([...xs.slice(0, i), ...xs.slice(i + 1)]).map((r) => [x, ...r])));
+  const out: Item<T>[][] = [];
+  for (const order of perms(sigs)) {
+    const rank = new Map(order.map((sg, i) => [sg, i]));
+    for (const bigFirst of [false, true]) {
+      out.push([...items].sort((a, b) => rank.get(sigOf(a))! - rank.get(sigOf(b))! || (bigFirst ? b.size - a.size : 0) || a.index - b.index));
+    }
+  }
+  out.push([...items].sort((a, b) => b.size - a.size || a.index - b.index));
+  return out;
+}
+
+/**
+ * Xếp ít lần gửi AI nhất có thể. Cách xếp theo đúng thứ tự gốc (pack) là mặc định; chỉ khi một thứ tự thử khác cho ÍT hơn
+ * (lần gửi, rồi ảnh) mới đổi sang nó, nên danh sách không có gì để gộp thì kết quả giữ nguyên thứ tự gốc. Mỗi lần gửi vẫn
+ * không vượt số nhóm, và các biến thể của một chất liệu vẫn đi cùng nhau. Mỗi lần gửi AI là một lượt tính tiền, nên một lần
+ * gửi thừa cho vài ô lẻ ở cuối là phí thật.
+ */
+function packFewest<T>(items: Item<T>[], capacity: number, imagesOf: (bins: Item<T>[][]) => number): Item<T>[][] {
+  let best = pack(items, capacity);
+  let bestScore: [number, number] = [best.length, imagesOf(best)];
+  for (const order of candidateOrders(items)) {
+    const bins = inOriginalOrder(pack(order, capacity));
+    const score: [number, number] = [bins.length, imagesOf(bins)];
+    if (score[0] < bestScore[0] || (score[0] === bestScore[0] && score[1] < bestScore[1])) {
+      best = bins;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+/**
+ * Ghép các lần gửi (mảnh 2 x 2) của chế độ chất lượng cao thành ảnh: ảnh đóng khi mảnh có số ô lẻ hoặc khi thêm mảnh nữa
+ * thì vượt số ô của ảnh. Trả về số ô của từng lần gửi, theo từng ảnh.
+ */
+function assembleTiles(sizes: number[], cap: number): number[][] {
+  const images: number[][] = [];
+  let current: number[] = [];
+  let used = 0;
+  let closed = false; // mảnh lẻ vừa thêm: ảnh này không nhận thêm mảnh nào nữa
+  for (const n of sizes) {
+    if (current.length > 0 && (closed || used + n > cap)) {
+      images.push(current);
+      current = [];
+      used = 0;
+      closed = false;
+    }
+    current.push(n);
+    used += n;
+    if (n % 2 === 1) closed = true;
+  }
+  if (current.length > 0) images.push(current);
+  return images;
+}
+
 /** Trải các chất liệu của một lần gửi AI thành các ô; chất liệu có biến thể chiếm nhiều ô liền nhau, mang chữ a, b, c, d. */
 function toCells<T extends PlanSource>(bin: Item<T>[]): PlannedCell<T>[] {
   const cells: PlannedCell<T>[] = [];
@@ -91,8 +157,9 @@ export function planImages<T extends PlanSource>(
 ): PlannedImage<T>[] {
   const cap = materialsPerImage(opts.cols, opts.rows);
   const capacity = opts.quality ? Math.min(QUALITY_TILE_CELLS, cap) : cap;
-  const items: Item<T>[] = materials.map((material) => ({ material, size: cellCount(material, capacity), groups: groupsOf(material) }));
-  const bins = pack(items, capacity);
+  const items: Item<T>[] = materials.map((material, index) => ({ material, size: cellCount(material, capacity), groups: groupsOf(material), index }));
+  const sizesOf = (bins: Item<T>[][]) => bins.map((b) => b.reduce((n, it) => n + it.size, 0));
+  const bins = packFewest(items, capacity, (b) => (opts.quality ? assembleTiles(sizesOf(b), cap).length : b.length));
 
   if (!opts.quality) {
     return bins.map((bin) => {
@@ -101,21 +168,14 @@ export function planImages<T extends PlanSource>(
     });
   }
 
+  // chế độ chất lượng cao: ghép các lần gửi thành ảnh (lần gửi nào vào ảnh nào đã do assembleTiles quyết)
   const images: PlannedImage<T>[] = [];
-  let current: PlannedImage<T> = { cells: [], tiles: [] };
-  let closed = false; // mảnh lẻ vừa thêm: ảnh này không nhận thêm mảnh nào nữa
-  for (const bin of bins) {
-    const cells = toCells(bin);
-    if (current.cells.length > 0 && (closed || current.cells.length + cells.length > cap)) {
-      images.push(current);
-      current = { cells: [], tiles: [] };
-      closed = false;
-    }
-    current.cells.push(...cells);
-    current.tiles.push(cells.length);
-    if (cells.length % 2 === 1) closed = true;
+  let next = 0;
+  for (const tileSizes of assembleTiles(sizesOf(bins), cap)) {
+    const cells = tileSizes.flatMap((_, k) => toCells(bins[next + k]));
+    next += tileSizes.length;
+    images.push({ cells, tiles: tileSizes });
   }
-  if (current.cells.length > 0) images.push(current);
   return images;
 }
 

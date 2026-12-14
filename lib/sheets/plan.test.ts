@@ -97,6 +97,68 @@ describe("planImages (ảnh thường)", () => {
     expect(planImages([], { ...GRID, quality: false })).toEqual([]);
   });
 
+  it("gom đúng tổ hợp nhóm để bớt ảnh: xếp theo thứ tự gốc cần 3 ảnh, gom khắc với khắc-biến-thể và cắt với cắt-biến-thể chỉ cần 2", () => {
+    // thứ tự gốc: [khắc, cắt] chung ảnh (2 nhóm) rồi cắt-biến-thể và khắc-biến-thể mỗi cái một ảnh = 3 ảnh
+    const planned = planImages([E("e"), C("c"), C("cv", 4), E("ev", 4)], { ...GRID, quality: false });
+    check(planned);
+    expect(planned.map((p) => ids(p.cells))).toEqual([["e", "eva", "evb", "evc", "evd"], ["c", "cva", "cvb", "cvc", "cvd"]]);
+  });
+
+  it("ca trang mẫu thử: ba hàng cắt (một có 4 biến thể) và một hàng khắc cần 2 ảnh, vì 3 nhóm không chung một ảnh", () => {
+    const planned = planImages([C("hat11", 4), C("hat04"), C("hat01"), E("zy")], { ...GRID, quality: false });
+    check(planned);
+    expect(planned.map((p) => p.cells.length)).toEqual([6, 1]);
+    // cùng danh sách ở chế độ chất lượng cao: mỗi mảnh chỉ cần 2 nhóm nên thành MỘT ảnh hai mảnh, cùng số lượt AI
+    const quality = planImages([C("hat11", 4), C("hat04"), C("hat01"), E("zy")], { ...GRID, quality: true });
+    check(quality);
+    expect(quality.map((p) => p.cells.length)).toEqual([7]);
+    expect(planTasks(quality)).toBe(2);
+  });
+
+  it("số ảnh luôn đúng bằng mức ít nhất có thể (so với tìm kiếm vét cạn), ở cả hai chế độ", () => {
+    let seed = 99;
+    const rnd = () => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed / 0x7fffffff;
+    };
+    /** Số lần gửi ít nhất khi mỗi lần gửi chứa tối đa `cap` ô và `MAX_GROUPS_PER_TASK` nhóm (bỏ qua thứ tự). */
+    const fewest = (mats: M[], cap: number): number => {
+      const n = mats.length;
+      const sizes = mats.map((m) => Math.min(m.variantCount ?? 1, cap));
+      const ok = Array.from({ length: 1 << n }, (_, mask) => {
+        const picked = mats.map((_, i) => i).filter((i) => mask & (1 << i));
+        return picked.reduce((t, i) => t + sizes[i], 0) <= cap && groupsOfAll(picked.map((i) => mats[i])).length <= MAX_GROUPS_PER_TASK;
+      });
+      const best = new Array<number>(1 << n).fill(99);
+      best[0] = 0;
+      for (let mask = 1; mask < 1 << n; mask++) {
+        const low = mask & -mask;
+        for (let sub = mask; sub; sub = (sub - 1) & mask) if (sub & low && ok[sub] && best[mask ^ sub] + 1 < best[mask]) best[mask] = best[mask ^ sub] + 1;
+      }
+      return best[(1 << n) - 1];
+    };
+    for (let round = 0; round < 120; round++) {
+      const n = 3 + Math.floor(rnd() * 7); // 3..9 chất liệu
+      const mats = Array.from({ length: n }, (_, i) => (rnd() < 0.4 ? E : C)(`m${i}`, rnd() < 0.25 ? 2 + Math.floor(rnd() * 3) : 1));
+      expect(planImages(mats, { ...GRID, quality: false }).length).toBe(fewest(mats, 8));
+      // chế độ chất lượng cao tính tiền theo mảnh (sức chứa 4 ô)
+      expect(planTasks(planImages(mats, { ...GRID, quality: true }))).toBe(fewest(mats, 4));
+    }
+  });
+
+  it("gom lại không làm xáo trộn không cần thiết: ảnh và chất liệu trong ảnh luôn theo thứ tự gốc", () => {
+    const mats = [E("e"), C("c"), C("cv", 4), E("ev", 4), C("c2"), E("e2")];
+    const planned = planImages(mats, { ...GRID, quality: false });
+    check(planned);
+    const order = new Map(mats.map((m, i) => [m.id, i]));
+    for (const img of planned) {
+      const idx = [...new Set(img.cells.map((c) => order.get(c.material.id)!))];
+      expect(idx).toEqual([...idx].sort((x, y) => x - y)); // trong một ảnh: tăng dần theo vị trí gốc
+    }
+    const firsts = planned.map((img) => order.get(img.cells[0].material.id)!);
+    expect(firsts).toEqual([...firsts].sort((x, y) => x - y)); // các ảnh: theo chất liệu đầu tiên
+  });
+
   it("mọi tổ hợp ngẫu nhiên đều giữ giới hạn nhóm, biến thể liền nhau và không mất chất liệu nào", () => {
     let seed = 7;
     const rnd = () => {
