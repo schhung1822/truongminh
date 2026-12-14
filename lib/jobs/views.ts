@@ -7,7 +7,7 @@ import { headerRatioOf } from "@/lib/imaging/geometry";
 import { hintForError } from "./error-hint";
 import { compareSessionImages } from "./order";
 import { expectedDurationMs } from "./progress";
-import { cellNumber, type LayoutSnapshot } from "./snapshot";
+import { cellLabels, type LayoutSnapshot } from "./snapshot";
 import type { ImageView } from "./view";
 
 /** Danh sách ảnh của một phiên để hiển thị: mỗi "chỗ" chỉ lấy bản mới nhất (bỏ các bản đã được tạo lại). */
@@ -49,7 +49,10 @@ export async function loadSessionViews(sessionId: string, user: SessionUser): Pr
               aspectRatio: img.aspectRatio,
               headerRatio: headerRatioOf(snapshot.frame),
               continuous: !!snapshot.firstNumber,
-              cells: snapshot.cells.map((c, i) => ({ number: cellNumber(snapshot, i), materialId: c.materialId, code: c.code, name: c.name, groupName: c.groupName })),
+              cells: cellLabels(snapshot.cells, snapshot.firstNumber).map((l, i) => {
+                const c = snapshot.cells[i];
+                return { number: l.number, suffix: l.suffix, materialId: c.materialId, code: c.code, name: c.name, groupName: c.groupName };
+              }),
             }
           : null,
       quality: snapshot.quality === true,

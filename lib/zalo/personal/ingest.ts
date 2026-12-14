@@ -4,15 +4,15 @@ import { ThreadType } from "zca-js";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { getStorage } from "@/lib/storage";
+import { fetchInboundImage } from "../inbound-image";
 import { preview } from "../text";
-import { classifyPersonalContent, personalChatId, personalMessageId } from "./classify";
+import { classifyPersonalContent, personalChatId, personalMessageId, type PersonalKind } from "./classify";
+import { refreshGroupNameIfStale } from "./folder";
 
 /**
  * Nhận một tin từ kết nối Zalo cá nhân: tạo hoặc cập nhật hội thoại, lưu tin (kể cả tin chính chủ gõ trên điện thoại),
  * tải ảnh về kho lưu trữ. Tin của cùng một cuộc chat được xử lý lần lượt để không tạo trùng hội thoại.
  */
-
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 const g = globalThis as unknown as { __zaloPersonalLocks?: Map<string, Promise<unknown>> };
 
@@ -33,21 +33,39 @@ export function serialChat<T>(accountId: string, threadId: string, fn: () => Pro
   return serial(personalChatId(accountId, threadId), fn);
 }
 
-async function downloadImage(contactId: string, msgId: string, url: string): Promise<string | null> {
+/**
+ * Hàng đợi riêng của TRỢ LÝ cho một cuộc chat (D165): lệnh của một cuộc chat chạy lần lượt, không chen nhau. Tách khỏi hàng đợi
+ * ở trên: trợ lý gửi tin và chờ AI rất lâu, không được giữ chân việc lưu tin đang đến.
+ */
+export function serialAgent<T>(chatId: string, fn: () => Promise<T>): Promise<T> {
+  return serial(`agent:${chatId}`, fn);
+}
+
+/** Tải ảnh về kho lưu trữ. Hỏng thì trả LÝ DO (cùng bộ tải với bot: nhận ra loại ảnh từ byte, lấy bản JPEG của ảnh HD, thu nhỏ ảnh nặng). */
+async function downloadImage(contactId: string, msgId: string, url: string): Promise<{ key: string } | { error: string }> {
+  const got = await fetchInboundImage(url);
+  if (!got.ok) return { error: got.reason };
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
-    if (!res.ok) return null;
-    const type = res.headers.get("content-type") ?? "";
-    const ext = type.includes("png") ? "png" : type.includes("webp") ? "webp" : type.includes("gif") ? "gif" : "jpg";
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length === 0 || buf.length > MAX_IMAGE_BYTES) return null;
-    const key = `zalo/${contactId}/${msgId.replace(/[^\w.-]/g, "_")}.${ext}`;
-    await getStorage().put(key, buf);
-    return key;
-  } catch {
-    return null;
+    const key = `zalo/${contactId}/${msgId.replace(/[^\w.-]/g, "_")}.${got.ext}`;
+    await getStorage().put(key, got.data);
+    return { key };
+  } catch (e) {
+    return { error: `không lưu được ảnh vào kho: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}` };
   }
 }
+
+/** Một tin MỚI vừa được lưu (tin trùng thì không có), đủ để trợ lý quyết định có xử lý không. */
+export type IngestedMessage = {
+  contactId: string;
+  /** id dòng tin trong bảng tin nhắn */
+  messageId: string;
+  kind: PersonalKind;
+  /** chữ gốc của tin, chưa kèm tên người gửi */
+  text: string;
+  /** tin có ảnh mà tải hỏng: lý do */
+  imageError: string | null;
+  at: Date;
+};
 
 /** Tên hiển thị của cuộc chat: người thì lấy từ hồ sơ, nhóm thì lấy tên nhóm. Lỗi thì dùng tên tạm theo mã. */
 async function lookupThreadName(api: API, threadId: string, isGroup: boolean): Promise<{ name: string; avatar: string | null }> {
@@ -66,10 +84,11 @@ async function lookupThreadName(api: API, threadId: string, isGroup: boolean): P
   return { name: isGroup ? `Nhóm ${threadId.slice(-6)}` : `Zalo ${threadId.slice(-6)}`, avatar: null };
 }
 
-export async function ingestPersonalMessage(accountId: string, api: API, message: Message): Promise<void> {
+/** Lưu một tin. Trả về thông tin tin vừa lưu, hoặc null nếu tin đã có từ trước (Zalo gửi lại, hoặc tin do web / trợ lý gửi được dội lại). */
+export async function ingestPersonalMessage(accountId: string, api: API, message: Message): Promise<IngestedMessage | null> {
   const threadId = message.threadId;
   const isGroup = message.type === ThreadType.Group;
-  await serialChat(accountId, threadId, async () => {
+  return serialChat(accountId, threadId, async (): Promise<IngestedMessage | null> => {
     const data = message.data;
     const chatId = personalChatId(accountId, threadId);
     const incoming = !message.isSelf;
@@ -81,18 +100,25 @@ export async function ingestPersonalMessage(accountId: string, api: API, message
       // người nhắn tới: tên nằm ngay trong tin; tin của chính chủ hoặc tin nhóm thì phải tra hồ sơ
       const looked = incoming && !isGroup && sender ? { name: sender, avatar: null } : await lookupThreadName(api, threadId, isGroup);
       contact = await db.zaloContact.create({
-        data: { chatId, chatType: isGroup ? "GROUP" : "PRIVATE", displayName: looked.name.slice(0, 150), accountId, threadId, avatarUrl: looked.avatar },
+        data: { chatId, chatType: isGroup ? "GROUP" : "PRIVATE", displayName: looked.name.slice(0, 150), accountId, threadId, avatarUrl: looked.avatar, nameCheckedAt: isGroup ? new Date() : null },
       });
     }
 
     const zaloMessageId = personalMessageId(accountId, String(data.msgId));
-    const mediaPath = classified.kind === "IMAGE" && classified.mediaUrl ? await downloadImage(contact.id, String(data.msgId), classified.mediaUrl) : null;
+    let mediaPath: string | null = null;
+    let imageError: string | null = null;
+    if (classified.kind === "IMAGE") {
+      const got = classified.mediaUrl ? await downloadImage(contact.id, String(data.msgId), classified.mediaUrl) : { error: "Zalo không gửi kèm link ảnh" };
+      if ("key" in got) mediaPath = got.key;
+      else imageError = got.error;
+    }
     // trong nhóm, ghi tên người nói trước nội dung để biết ai nhắn
     const body = isGroup && incoming && sender && classified.kind === "TEXT" ? `${sender}: ${classified.text}` : classified.text;
     const when = Number(data.ts) > 0 ? new Date(Number(data.ts)) : new Date();
 
+    let messageId: string;
     try {
-      await db.zaloMessage.create({
+      const row = await db.zaloMessage.create({
         data: {
           contactId: contact.id,
           direction: incoming ? "IN" : "OUT",
@@ -100,13 +126,18 @@ export async function ingestPersonalMessage(accountId: string, api: API, message
           kind: classified.kind,
           text: body || null,
           mediaPath,
+          error: imageError ? `Không tải được ảnh: ${imageError}`.slice(0, 500) : null,
           zaloMessageId,
+          // người nói trong nhóm: để trợ lý biết ai ra lệnh và để đo phản hồi của khách (giống tin nhóm của bot)
+          senderId: isGroup && incoming && data.uidFrom ? String(data.uidFrom).slice(0, 100) : null,
+          senderName: isGroup && incoming && sender ? sender.slice(0, 150) : null,
           createdAt: when,
         },
       });
+      messageId = row.id;
     } catch (e) {
       // tin đã có (tin do web gửi được Zalo dội lại, hoặc Zalo gửi lại): bỏ qua
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return;
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return null;
       throw e;
     }
 
@@ -119,5 +150,8 @@ export async function ingestPersonalMessage(accountId: string, api: API, message
         ...(incoming && !isGroup && sender && contact.displayName.startsWith("Zalo ") ? { displayName: sender.slice(0, 150) } : {}),
       },
     });
+    // nhóm đổi tên thì tên hội thoại và thư mục khách đổi theo (D171); chạy nền, không làm chậm việc lưu tin
+    if (isGroup) void refreshGroupNameIfStale(api, contact);
+    return { contactId: contact.id, messageId, kind: classified.kind, text: classified.text, imageError, at: when };
   });
 }

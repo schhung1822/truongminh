@@ -15,7 +15,8 @@ export type PickInfo = {
   /** chiều cao đầu trang của ảnh đang lưu so với chiều rộng ảnh (khung cũ và khung D156 khác nhau), để đặt vùng bấm lên ô */
   headerRatio: number;
   continuous: boolean;
-  cells: { number: number; materialId: string; code: string; name: string; groupName?: string }[];
+  /** `suffix` = chữ cái biến thể (D170): chất liệu vẽ nhiều ô dùng chung `number`, mỗi ô một chữ ("14a", "14b"); rỗng nếu ô thường */
+  cells: { number: number; suffix?: string; materialId: string; code: string; name: string; groupName?: string }[];
 };
 
 export type ImageView = {

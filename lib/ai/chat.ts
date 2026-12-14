@@ -2,6 +2,8 @@ import "server-only";
 import { getEnv } from "@/lib/env";
 import { SUPPLIER_AI_MARKER } from "@/lib/fb/supplier-ai";
 import { aiNotice, chatIssueKind, type NoticeVoice } from "./notice";
+import { ChatError } from "./chat-error";
+import { ResilientChat, type ChatPriority } from "./resilient";
 import { MATERIAL_PICK_MARKER } from "@/lib/materials/suggest";
 import { ASSISTANT_MARKER, STEP_SUFFIX, TOOL_RESULT_PREFIX } from "@/lib/zalo/agent/protocol";
 import { LEARN_MARKER } from "@/lib/zalo/care-learn";
@@ -20,15 +22,7 @@ export type ChatPart = { type: "text"; text: string } | { type: "image_url"; ima
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: ChatPart[] };
 export type ChatResult = { text: string; promptTokens: number; completionTokens: number };
 
-export class ChatError extends Error {
-  constructor(
-    message: string,
-    public readonly code: number,
-    public readonly retryable = false,
-  ) {
-    super(message);
-  }
-}
+export { ChatError };
 
 /**
  * Câu báo lỗi cho NGƯỜI DÙNG khi một lượt gọi AI chat hỏng (lib/ai/notice.ts): hết token, máy chủ AI quá tải, cấu hình...
@@ -38,8 +32,20 @@ export function chatErrorNotice(e: unknown, voice: NoticeVoice = "web"): string 
   return aiNotice(e instanceof ChatError ? chatIssueKind(e.code, e.message) : "system", voice);
 }
 
+export type ChatInput = {
+  model: string;
+  messages: ChatMessage[];
+  signal?: AbortSignal;
+  /** interactive (mặc định) = có người đang chờ câu trả lời; background = việc chạy nền, nhường chỗ cho lệnh của người (D167). */
+  priority?: ChatPriority;
+  /** Gọi một lần nếu lượt gọi này phải chờ ở hàng đợi chung lâu (nhiều lệnh cùng lúc), để báo người dùng "đã vào hàng". */
+  onQueued?: () => void;
+  /** Chỉ thử đúng model này, gọi thẳng kie.ai: không xếp hàng, không thử lại, không đổi sang model dự phòng. Dùng cho nút "Thử AI" của quản trị viên, để kết quả phản ánh đúng model đang thử. */
+  direct?: boolean;
+};
+
 export interface ChatProvider {
-  complete(input: { model: string; messages: ChatMessage[]; signal?: AbortSignal }): Promise<ChatResult>;
+  complete(input: ChatInput): Promise<ChatResult>;
 }
 
 export const text = (t: string): ChatPart => ({ type: "text", text: t });
@@ -111,7 +117,7 @@ export class KieChat implements ChatProvider {
     private readonly apiBase: string,
   ) {}
 
-  async complete(input: { model: string; messages: ChatMessage[]; signal?: AbortSignal }): Promise<ChatResult> {
+  async complete(input: ChatInput): Promise<ChatResult> {
     const urls = buildChatUrls(this.apiBase, input.model);
     let lastError: ChatError | undefined;
     for (const url of urls) {
@@ -323,6 +329,13 @@ let instance: ChatProvider | undefined;
 export function getChatProvider(): ChatProvider {
   if (instance) return instance;
   const env = getEnv();
-  instance = env.IMAGE_PROVIDER === "kie" ? new KieChat(env.KIE_API_KEY!, env.KIE_API_BASE) : new MockChat();
+  // kie.ai: bọc lớp chịu lỗi (hàng đợi chung, thử lại, cầu dao, model dự phòng). Bản giả không gọi mạng nên khỏi bọc.
+  instance =
+    env.IMAGE_PROVIDER === "kie"
+      ? new ResilientChat(new KieChat(env.KIE_API_KEY!, env.KIE_API_BASE), {
+          // đọc cài đặt bằng import động: chat.ts không được kéo CSDL vào những nơi chỉ cần các hàm thuần của nó
+          fallbackModel: async () => (await import("./fallback-model")).readFallbackModel(),
+        })
+      : new MockChat();
   return instance;
 }

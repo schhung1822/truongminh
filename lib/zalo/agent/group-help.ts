@@ -1,0 +1,35 @@
+/**
+ * Hướng dẫn ngắn của trợ lý khi nhân viên tag mà không nói gì hoặc gõ "@bot /help" trong nhóm. Phần thuần, có test.
+ */
+
+export const AGENT_HELP_LINES = [
+  "Em là trợ lý của xưởng, anh/chị tag em rồi nói việc cần làm bằng lời thường, ví dụ:",
+  '• Chưa biết gõ sao: nhắn "mẫu lệnh", em gửi sẵn tin để chép rồi sửa tên.',
+  '• Gõ tắt: gửi ảnh logo kèm "toàn bộ chất liệu, anh Hùng, adidas" (khách, thương hiệu). Thay chữ đầu bằng "catalog" để AI chọn chất liệu.',
+  '• "Tạo ảnh cho khách Minh theo mẫu khách từng ưng": em xem lịch sử rồi làm (việc nhiều ảnh em hỏi trước).',
+  '• "Số 3 và 14": cách điệu logo trên các mẫu đó (số in trên catalog vừa gửi, đánh liên tục qua mọi ảnh), mỗi mẫu một ảnh 4 kiểu khắc / cắt. Thêm "làm 12 mẫu" nếu muốn nhiều hơn, nói ngành hàng nếu không phải thời trang, hoặc "làm móc khóa" nếu muốn xem logo trên sản phẩm.',
+  '• Làm logo theo ảnh mẫu: nhắn "theo mẫu", rồi gửi lần lượt ảnh mẫu, ảnh logo, tên khách và thương hiệu. Sau đó gửi ảnh sản phẩm kèm "gắn logo lên sản phẩm này".',
+  '• "Báo giá số 14, logo rộng 5 cm, 1000 cái", "tính giá mẫu vừa thiết kế, cao 3 cm" hoặc "tính giá logo Gió bằng ZY-12, rộng 4,5 cm"; xong nhắn "lưu báo giá" để lưu.',
+  '• "Khách Lascote từng làm gì?", "gửi lại mẫu lần trước", "xong chưa?", "còn bao nhiêu lượt?".',
+  '• Hỏi kỹ thuật: "mẫu dày 0.3 mm khắc được không?".',
+  '• Kịch bản chăm sóc (nhắn riêng cho em): "lên kịch bản nhóm Gió 2 ngày, chủ đề Giáng sinh", rồi "sửa B2 ngắn hơn", "bỏ B5", "đăng B1 ngay".',
+  "• Ảnh, logo gửi trong nhóm phải kèm tag em thì em mới thấy. Ngại tag thì nhắn riêng cho em, thêm \"xong gửi vào nhóm <tên nhóm>\" là em giao kết quả vào nhóm.",
+  "Nhắn riêng cho em /help để xem hướng dẫn đầy đủ kèm câu mẫu.",
+];
+export const AGENT_HELP = AGENT_HELP_LINES.join("\n");
+
+/** Dòng nào của hướng dẫn chỉ đúng ở chat riêng với bot (kịch bản chăm sóc, nhờ gửi sang nhóm, /help): trợ lý trên tài khoản cá nhân chỉ làm trong nhóm. */
+const BOT_ONLY_LINE = /Kịch bản chăm sóc|Ảnh, logo gửi trong nhóm phải kèm tag|Nhắn riêng cho em \/help/;
+
+/** Hướng dẫn ngắn trong nhóm. Tài khoản Zalo cá nhân (D166): bỏ các việc chỉ làm ở chat riêng với bot, và nói đúng quy tắc về ảnh. */
+export function agentHelp(personal: boolean): string {
+  if (!personal) return AGENT_HELP;
+  return [
+    ...AGENT_HELP_LINES.filter((l) => !BOT_ONLY_LINE.test(l)),
+    "• Ảnh logo thì anh/chị gửi vào nhóm (không cần tag), rồi tag em kèm lời dặn. Em chỉ dùng ảnh do chính người ra lệnh gửi trong 24 giờ qua.",
+    '• Muốn chỉ đúng một ảnh hoặc một tin (kể cả của khách): bấm trả lời (reply) vào tin đó rồi tag em kèm lời dặn, ví dụ "làm tiếp với mẫu này". Em dùng đúng ảnh đó.',
+    '• Nhóm có khách đã bật trợ lý có sẵn thư mục khách mang tên nhóm: anh/chị không cần nói tên khách hay thương hiệu, cứ gửi ảnh logo rồi tag em, ví dụ "cho ra toàn bộ chất liệu decal cho logo này". Em tự đặt tên thương hiệu từ logo và tin nhắn trong nhóm (em nói lại để anh/chị xem), chưa chắc thì em hỏi lại. Em chỉ làm việc của khách trong thư mục này.',
+    "• Việc nhắn riêng (kịch bản chăm sóc, tra cứu riêng, /help) anh/chị nhắn bot trợ lý của xưởng.",
+  ].join("\n");
+}
+

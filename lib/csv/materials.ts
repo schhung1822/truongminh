@@ -53,7 +53,7 @@ export const CSV_CLEAR_TOKEN = "[xoa]";
  */
 export const MATERIAL_CSV_COLUMNS = [
   "id", "code", "name", "thicknessMm", "groupName", "printTech", "baseMaterial", "technique", "surfaceFinish", "surfacePattern",
-  "colorCount", "frontColorName", "frontColorFamily", "frontColorConfidence", "backColorName", "backColorFamily", "backColorConfidence",
+  "colorCount", "variantCount", "frontColorName", "frontColorFamily", "frontColorConfidence", "backColorName", "backColorFamily", "backColorConfidence",
   "seriesCode", "styleTags", "aiVisualNote", "descHuman", "photoIssue", "confidence", "needsReview", "reviewNote", "isActive", "sortOrder",
   // Thông số tấm để báo giá, DÙNG ĐÚNG ĐƠN VỊ LƯU TRỮ (khác form nhập, nơi kích thước tấm tính bằng cm): kích thước, lề, khoảng cách bằng mm; giá bằng đồng.
   "stockWidthMm", "stockHeightMm", "stockPrice", "edgeMarginMm", "gapMm", "allowRotate",
@@ -81,6 +81,7 @@ const HEADER_ALIASES: Record<MaterialCsvField, string[]> = {
   surfaceFinish: ["surfacefinish", "chatbemat"],
   surfacePattern: ["surfacepattern", "hoatiet"],
   colorCount: ["colorcount", "somau"],
+  variantCount: ["variantcount", "sobienthe", "bienthe"],
   frontColorName: ["frontcolorname", "tenmaumattruoc"],
   frontColorFamily: ["frontcolorfamily", "homaumattruoc"],
   frontColorConfidence: ["frontcolorconfidence"],

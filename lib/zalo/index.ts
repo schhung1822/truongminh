@@ -4,8 +4,10 @@ import type { Prisma } from "@/generated/prisma/client";
 import { decryptSecret } from "@/lib/crypto/secret-box";
 import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
-import { botRoleOf, type BotRole } from "./bot-roles";
+import { botRoleOf, isBotRole, type BotRole } from "./bot-roles";
+import type { ChatClient } from "./chat-client";
 import { ZaloClient } from "./client";
+import { parsePersonalChatId } from "./personal/classify";
 import { meterFor } from "./usage";
 
 /**
@@ -75,8 +77,15 @@ export async function botIdOfChat(chatId: string): Promise<string | null> {
  * zalo_bots; bot đặt trong .env không có dòng ở bảng đó nên lấy `envBotRole` (cấu hình zalo.envBotRole). Cách chọn bot giống
  * hệt getBotClient: bot của cuộc chat, không có thì bot .env, không có nữa thì bot mặc định (DEFAULT_BOT_ORDER).
  * `tagName` = tên bot trên Zalo do chủ bot nhập (D150), dùng để nhận ra khi được @tag trong nhóm.
+ * Hội thoại của một tài khoản Zalo cá nhân (D165) thì vai trò là vai trò quản trị viên đặt cho tài khoản đó; chưa đặt hoặc giá
+ * trị lạ thì "Chỉ gửi tin" (không nhận lệnh): ở đây khác bot, thiếu cấu hình phải là tắt chứ không phải là đầy đủ quyền.
  */
 export async function botRoleOfChat(chatId: string, envBotRole: BotRole): Promise<{ role: BotRole; name: string | null; tagName: string | null }> {
+  const personal = parsePersonalChatId(chatId);
+  if (personal) {
+    const acc = await db.zaloAccount.findUnique({ where: { id: personal.accountId }, select: { name: true, agentRole: true } });
+    return { role: isBotRole(acc?.agentRole) ? acc.agentRole : "SILENT", name: acc?.name ?? null, tagName: null };
+  }
   const select = { role: true, name: true, tagName: true } as const;
   const botId = await botIdOfChat(chatId);
   if (botId) {
@@ -88,8 +97,12 @@ export async function botRoleOfChat(chatId: string, envBotRole: BotRole): Promis
   return first ? { role: botRoleOf(first.role), name: first.name, tagName: first.tagName } : { role: envBotRole, name: null, tagName: null };
 }
 
-/** Client để gửi tin vào một cuộc chat (đúng bot đang ở trong cuộc chat đó). */
-export async function getChatClient(chatId: string): Promise<ZaloClient | null> {
+/**
+ * Client để gửi tin vào một cuộc chat: đúng bot đang ở trong cuộc chat đó, hoặc (hội thoại của Zalo cá nhân, D165) đúng tài
+ * khoản cá nhân sở hữu hội thoại. Nạp bộ gửi Zalo cá nhân khi cần để các nơi chỉ dùng bot không phải kéo cả thư viện zca-js.
+ */
+export async function getChatClient(chatId: string): Promise<ChatClient | null> {
+  if (parsePersonalChatId(chatId)) return (await import("./personal/client")).personalChatClient(chatId);
   return getBotClient(await botIdOfChat(chatId));
 }
 

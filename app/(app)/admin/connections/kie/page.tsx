@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ExternalLinkIcon } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { chatHealth } from "@/lib/ai/resilient";
 import { requireAdmin } from "@/lib/auth/dal";
 import { getEnv } from "@/lib/env";
 import { USD_PER_CREDIT } from "@/lib/pricing";
@@ -28,6 +29,8 @@ export default async function KieConnectionPage() {
   const [credits, settings, zalo] = await Promise.all([live ? getKieCredits() : Promise.resolve(null), getSettings(), getZaloSettings()]);
   const model = kieModel(settings.imageModel);
   const callbackUrl = `${env.APP_URL.replace(/\/+$/, "")}/api/webhooks/kie`;
+  const health = chatHealth();
+  const troubled = health.models.filter((m) => m.state !== "closed" || m.failures > 0);
 
   return (
     <div className="flex flex-col gap-6">
@@ -110,6 +113,35 @@ export default async function KieConnectionPage() {
               <Link href="/admin/connections/zalo/settings?muc=tro-ly" className="underline underline-offset-4">
                 đổi và thử ở Kết nối &gt; Zalo &gt; Cài đặt chung &gt; Trợ lý AI
               </Link>
+            </InfoRow>
+            <InfoRow label="Model dự phòng">
+              {zalo.chatFallbackModel ? <span className="font-mono text-xs">{zalo.chatFallbackModel}</span> : "Chưa đặt (bot báo lỗi khi model chính quá tải)"}
+            </InfoRow>
+            <InfoRow label="Tình trạng chat AI">
+              {troubled.length === 0 ? (
+                <>
+                  Bình thường · đang chạy {health.gate.active}, đang chờ {health.gate.queued}
+                </>
+              ) : (
+                <ul className="space-y-1">
+                  {troubled.map((m) => (
+                    <li key={m.model}>
+                      <span className="font-mono text-xs">{m.model}</span>:{" "}
+                      {m.state === "open" ? (
+                        <b className="text-red-600">tạm ngừng gọi vì kie.ai liên tục báo lỗi</b>
+                      ) : m.state === "half" ? (
+                        <b className="text-amber-600">đang thử gọi lại</b>
+                      ) : (
+                        <b className="text-amber-600">vừa lỗi {m.failures} lần liên tiếp</b>
+                      )}
+                      {m.lastError ? <span className="text-muted-foreground"> · {m.lastError}</span> : null}
+                    </li>
+                  ))}
+                  <li className="text-muted-foreground">
+                    Đang chạy {health.gate.active}, đang chờ {health.gate.queued}. Thông tin này nằm trong bộ nhớ của máy chủ, khởi động lại là xóa.
+                  </li>
+                </ul>
+              )}
             </InfoRow>
           </dl>
         </CardContent>

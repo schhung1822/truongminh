@@ -5,9 +5,13 @@ import { CheckIcon } from "lucide-react";
 import { cellRegions } from "@/lib/imaging/geometry";
 import { cn } from "@/lib/utils";
 
-/** Một ô (chất liệu) trong ảnh catalog. `number` là số thứ tự ô trong ảnh (1, 2, 3...). */
+/**
+ * Một ô (chất liệu) trong ảnh catalog. `number` là số mẫu in trên ô. Chất liệu vẽ nhiều biến thể (D170) chiếm nhiều ô dùng chung
+ * `number`, mỗi ô một `suffix` ("a".."d"): chữ in trên ô là "14b"; bấm ô nào cũng chọn chung chất liệu đó.
+ */
 export type SelectableCell = {
   number: number;
+  suffix?: string;
   materialId: string;
   code: string;
   name: string;
@@ -70,8 +74,8 @@ export function CellSelectImage<T extends SelectableCell>({
             onClick={() => onToggle(cell)}
             disabled={!usable}
             aria-pressed={on}
-            aria-label={`Số ${cell.number}: ${cell.code} - ${cell.name}`}
-            title={`${cell.number}. ${cell.code} - ${cell.name}`}
+            aria-label={`Số ${cell.number}${cell.suffix ?? ""}: ${cell.code} - ${cell.name}`}
+            title={`${cell.number}${cell.suffix ?? ""}. ${cell.code} - ${cell.name}`}
             style={{ left: `${r.left * 100}%`, top: `${r.top * 100}%`, width: `${r.width * 100}%`, height: `${r.height * 100}%` }}
             className={cn(
               "absolute flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-primary",
@@ -82,12 +86,12 @@ export function CellSelectImage<T extends SelectableCell>({
             {(showNumbers || on) && (
               <span
                 className={cn(
-                  "flex size-[2.6rem] items-center justify-center rounded-full text-lg font-bold shadow-md",
+                  "flex h-[2.6rem] min-w-[2.6rem] items-center justify-center rounded-full px-1.5 text-lg font-bold shadow-md",
                   on ? "bg-primary text-primary-foreground" : "bg-black/60 text-white",
                   !usable && "bg-muted-foreground/60",
                 )}
               >
-                {on ? <CheckIcon className="size-6" /> : cell.number}
+                {on ? <CheckIcon className="size-6" /> : `${cell.number}${cell.suffix ?? ""}`}
               </span>
             )}
           </button>

@@ -7,7 +7,8 @@ import { getEnv } from "@/lib/env";
 import { AUTO_SHEET_LAYOUT } from "@/lib/image-options";
 import { getQuotaInfo } from "@/lib/jobs/limits";
 import { canEditCustomer } from "@/lib/permissions";
-import { countSheetImages, countSheetTasks } from "@/lib/sheets/split";
+import { planImages, planTasks } from "@/lib/sheets/plan";
+import { countSheetTasks } from "@/lib/sheets/split";
 import { getSettings } from "@/lib/settings";
 import { fileUrl } from "@/lib/storage";
 
@@ -58,20 +59,32 @@ export async function loadLogoContext(user: SessionUser, logoId: string, options
 
 /** Các trang mẫu đang bật (kèm số chất liệu dùng được), quota và cờ hiện chi phí; dùng cho tạo phiên và các nút tạo ảnh ở khung logo. */
 export async function loadSheetOptions(user: SessionUser) {
-  const [sheetRows, quota, settings, usableMaterials, styleCount] = await Promise.all([
+  const [sheetRows, quota, settings, usableList, styleCount] = await Promise.all([
     db.sheet.findMany({
       where: { isActive: true },
       orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-      include: { materials: { include: { material: { select: { isActive: true, referencePath: true } } } } },
+      // thứ tự và các cột nhóm prompt / biến thể giống lúc tạo thật (lib/jobs/create.ts), để đếm đúng số ảnh và số lượt (D170)
+      include: {
+        materials: {
+          orderBy: { position: "asc" },
+          include: { material: { select: { isActive: true, referencePath: true, technique: true, printTech: true, variantCount: true } } },
+        },
+      },
     }),
     getQuotaInfo(user),
     getSettings(),
-    db.material.count({ where: { isActive: true, referencePath: { not: null } } }),
+    // cần cột nhóm prompt và biến thể để đếm đúng số ảnh của "tất cả chất liệu" (D170)
+    db.material.findMany({
+      where: { isActive: true, referencePath: { not: null } },
+      orderBy: [{ sortOrder: "asc" }, { code: "asc" }], // cùng thứ tự lúc tạo thật
+      select: { technique: true, printTech: true, variantCount: true },
+    }),
     db.designStyle.count({ where: { isActive: true } }),
   ]);
   // Thiết kế theo mẫu Pinterest (D125): thông số để hộp chọn mẫu hiện ước tính và chặn sớm khi thiếu kiểu thiết kế
-  const design = { resolution: settings.designResolution as string, styleCount, usableMaterials };
+  const design = { resolution: settings.designResolution as string, styleCount, usableMaterials: usableList.length };
   // AI chọn chất liệu theo logo (D115): số chất liệu và số ảnh sẽ tạo, để hiện ước tính trước khi bấm
+  const usableMaterials = usableList.length;
   const autoCount = Math.min(settings.autoMaterialCount, usableMaterials);
   const auto = {
     count: autoCount,
@@ -83,12 +96,13 @@ export async function loadSheetOptions(user: SessionUser) {
   // Tất cả chất liệu đang bật (D126): cùng cách chia 8 ô mỗi ảnh
   const allMaterials = {
     count: usableMaterials,
-    images: Math.ceil(usableMaterials / (AUTO_SHEET_LAYOUT.cols * AUTO_SHEET_LAYOUT.rows)),
-    qualityTasks: countSheetTasks(usableMaterials, AUTO_SHEET_LAYOUT.cols, AUTO_SHEET_LAYOUT.rows, true),
+    images: planImages(usableList, { cols: AUTO_SHEET_LAYOUT.cols, rows: AUTO_SHEET_LAYOUT.rows, quality: false }).length,
+    qualityTasks: planTasks(planImages(usableList, { cols: AUTO_SHEET_LAYOUT.cols, rows: AUTO_SHEET_LAYOUT.rows, quality: true })),
     resolution: settings.defaultResolution as string,
   };
   const sheets: SheetOption[] = sheetRows.map((s) => {
-    const usable = s.materials.filter((m) => m.material.isActive && m.material.referencePath).length;
+    const sheetUsable = s.materials.map((m) => m.material).filter((m) => m.isActive && m.referencePath);
+    const usable = sheetUsable.length;
     return {
       id: s.id,
       name: s.name,
@@ -99,7 +113,9 @@ export async function loadSheetOptions(user: SessionUser) {
       resolution: s.resolution,
       total: s.materials.length,
       usable,
-      images: countSheetImages(usable, s.cols, s.rows),
+      // chất liệu có biến thể chiếm nhiều ô nên có thể ra nhiều ảnh hơn số chất liệu chia cho số ô
+      images: planImages(sheetUsable, { cols: s.cols, rows: s.rows, quality: false }).length,
+      qualityTasks: planTasks(planImages(sheetUsable, { cols: s.cols, rows: s.rows, quality: true })),
       isDefault: s.isDefault,
     };
   });

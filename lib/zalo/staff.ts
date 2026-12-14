@@ -134,10 +134,20 @@ function unboundBotName(): { name: string; active: boolean } {
  * `{ botId }` để lấy những người đang dùng đúng bot đó.
  */
 export async function loadPairedZalo(where: Prisma.ZaloContactWhereInput): Promise<(PairedZalo & { userId: string | null; userName: string | null })[]> {
+  // gồm cả nhân viên ghép nối qua một tài khoản Zalo cá nhân có bật trợ lý (D165): họ là hội thoại riêng của tài khoản đó
   const contacts = await db.zaloContact.findMany({
-    where: { role: "STAFF", chatType: "PRIVATE", accountId: null, ...where },
+    where: { role: "STAFF", chatType: "PRIVATE", ...where },
     orderBy: { displayName: "asc" },
-    select: { id: true, displayName: true, userId: true, pairedAt: true, botId: true, bot: { select: { name: true, isActive: true } }, user: { select: { name: true } } },
+    select: {
+      id: true,
+      displayName: true,
+      userId: true,
+      pairedAt: true,
+      botId: true,
+      bot: { select: { name: true, isActive: true } },
+      account: { select: { name: true } },
+      user: { select: { name: true } },
+    },
   });
   if (contacts.length === 0) return [];
   const last = await db.zaloAssistantThread.groupBy({ by: ["staffId"], where: { staffId: { in: contacts.map((c) => c.id) } }, _max: { updatedAt: true } });
@@ -148,8 +158,8 @@ export async function loadPairedZalo(where: Prisma.ZaloContactWhereInput): Promi
     userId: c.userId,
     userName: c.user?.name ?? null,
     zaloName: c.displayName,
-    botName: c.bot?.name ?? unbound.name,
-    botActive: c.bot ? c.bot.isActive : unbound.active,
+    botName: c.account ? `Zalo cá nhân: ${c.account.name}` : (c.bot?.name ?? unbound.name),
+    botActive: c.account ? true : c.bot ? c.bot.isActive : unbound.active,
     pairedAt: c.pairedAt,
     lastCommandAt: lastAt.get(c.id) ?? null,
   }));

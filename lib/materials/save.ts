@@ -71,6 +71,7 @@ export async function saveMaterial(id: string | null, form: FormData): Promise<S
     surfaceFinish: text("surfaceFinish"),
     surfacePattern: text("surfacePattern"),
     colorCount: text("colorCount"),
+    variantCount: text("variantCount"),
     frontColorName: text("frontColorName"),
     frontColorFamily: text("frontColorFamily"),
     frontColorConfidence: text("frontColorConfidence"),

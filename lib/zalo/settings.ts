@@ -38,6 +38,8 @@ export const zaloSettingsSchema = z.object({
   agentTagName: z.string().trim().max(200),
   /** Model chat của kie.ai, ví dụ gpt-5-2. */
   chatModel: z.string().trim().min(1, "Vui lòng nhập tên model chat.").max(100),
+  /** Model chat dự phòng (D167): model chính quá tải hoặc lỗi hết cách thì thử model này. Trống = không dùng. Đọc ở lib/ai/fallback-model.ts. */
+  chatFallbackModel: z.string().trim().max(100),
   /** Lệnh gõ nhanh nào đang dùng được (ghép nối /ghepnoi bật riêng ở công tắc Ghép nối). */
   enabledCommands: z.array(z.enum(["help", "status", "today", "reset"])),
   /** Số tin gần nhất AI đọc làm ngữ cảnh khi soạn nháp. */
@@ -91,6 +93,7 @@ export const ZALO_SETTING_DEFAULTS: ZaloSettings = {
   envBotRole: "FULL",
   agentTagName: "",
   chatModel: "gpt-5-2",
+  chatFallbackModel: "",
   enabledCommands: ["help", "status", "today", "reset"],
   contextMessages: 12,
   care: false,

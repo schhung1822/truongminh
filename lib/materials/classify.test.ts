@@ -53,6 +53,16 @@ describe("normalizeClassification", () => {
     expect(normalizeClassification({ photoIssue: "hỏng" }, options).errors[0]).toMatch(/Vấn đề ảnh/);
   });
 
+  it("số biến thể ảnh mẫu (D170): 1-4, trống = 1, giá trị lạ báo lỗi", () => {
+    expect(normalizeClassification({ variantCount: "3" }, options).scalar.variantCount).toBe(3);
+    expect(normalizeClassification({ variantCount: 4 }, options).scalar.variantCount).toBe(4);
+    expect(normalizeClassification({ variantCount: "2 biến thể" }, options).scalar.variantCount).toBe(2);
+    // cột không cho null nên trống/null/"không" đều là 1 biến thể (không có biến thể)
+    for (const v of ["", null, "không"]) expect(normalizeClassification({ variantCount: v }, options).scalar.variantCount).toBe(1);
+    for (const v of ["0", "5", "nhiều", 2.5]) expect(normalizeClassification({ variantCount: v }, options).errors[0]).toMatch(/Số biến thể/);
+    expect("variantCount" in normalizeClassification({}, options).scalar).toBe(false); // không gửi thì không đụng tới
+  });
+
   it("tag phong cách: nhận a|b, bỏ trùng, báo lỗi tag lạ; tag đã tắt thì giữ nếu chất liệu đang dùng", () => {
     const ok = normalizeClassification({ styleTags: "toi-gian|Sang trọng|toi-gian" }, options);
     expect(ok.styleTags).toEqual(["toi-gian", "sang-trong"]);

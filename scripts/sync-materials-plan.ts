@@ -27,6 +27,7 @@ export const DATA_FIELDS = [
   "surfaceFinish",
   "surfacePattern",
   "colorCount",
+  "variantCount",
   "frontColorName",
   "frontColorFamily",
   "frontColorConfidence",
@@ -176,7 +177,11 @@ export function buildSyncPlan(input: {
       continue;
     }
     const data: Partial<MaterialData> = {};
-    for (const f of DATA_FIELDS) if (!same(cur.data[f], m.data[f])) data[f] = m.data[f] ?? null;
+    for (const f of DATA_FIELDS) {
+      // file xuất từ bản cũ chưa có cột số biến thể (D170): giữ nguyên giá trị ở máy này, đừng đè về 1
+      if (f === "variantCount" && m.data[f] == null) continue;
+      if (!same(cur.data[f], m.data[f])) data[f] = m.data[f] ?? null;
+    }
     const changed: string[] = Object.keys(data);
     const op: MaterialOp = { kind: "update", id: cur.id, code: m.code, changed, data, imagesChanged: IMAGE_FIELDS.some((f) => f in data) };
     if (input.withStock) {

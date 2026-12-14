@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { estimateCost, formatCostLabel } from "@/lib/pricing";
-import { countSheetTasks } from "@/lib/sheets/split";
 import { QualityToggle } from "@/components/customers/quality-toggle";
 import { createCatalogSessionAction } from "../actions";
 import type { BrandOption, CustomerOption, LogoOption } from "./actions";
@@ -27,6 +26,8 @@ export type SheetOption = {
   usable: number;
   /** số ảnh sẽ tạo từ trang này (trang nhiều chất liệu hơn số ô được chia thành nhiều ảnh) */
   images: number;
+  /** số tác vụ AI (= số lượt) nếu bật chất lượng cao: mỗi mảnh 2 x 2 một lượt (D120), tính cả ô biến thể (D170) */
+  qualityTasks: number;
   /** trang mẫu mặc định: được tick sẵn ở bước chọn trang mẫu */
   isDefault: boolean;
   total: number;
@@ -186,7 +187,7 @@ export function ConfirmStep({
   // số ảnh = tổng số ảnh của các trang (trang dài chia nhiều ảnh)
   const imageCount = sheets.reduce((n, s) => n + s.images, 0);
   // số lượt = số tác vụ AI: thường mỗi ảnh một lượt, chất lượng cao thì mỗi mảnh 4 chất liệu một lượt (D120)
-  const sheetTasks = (s: SheetOption) => (quality ? countSheetTasks(s.usable, s.cols, s.rows, true) : s.images);
+  const sheetTasks = (s: SheetOption) => (quality ? s.qualityTasks : s.images);
   const needed = sheets.reduce((n, s) => n + sheetTasks(s), 0);
   const overQuota = quota !== null && needed > quota.left;
   const cost = estimateCost(imageModel, sheets.flatMap((x) => Array<string>(sheetTasks(x)).fill(x.resolution)));

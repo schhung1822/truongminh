@@ -32,7 +32,7 @@ export default async function ImportPage() {
         <CardContent className="flex flex-col gap-3 text-sm">
           <ul className="list-disc pl-5">
             <li>
-              Các cột: <code>id, code, name, thicknessMm, baseMaterial, technique, surfaceFinish, surfacePattern, colorCount (ONE/TWO), frontColorName, frontColorFamily,
+              Các cột: <code>id, code, name, thicknessMm, baseMaterial, technique, surfaceFinish, surfacePattern, colorCount (ONE/TWO), variantCount (1-4), frontColorName, frontColorFamily,
               frontColorConfidence, backColorName, backColorFamily, backColorConfidence, seriesCode, styleTags (a|b|c), aiVisualNote, descHuman, photoIssue (a|b),
               confidence, needsReview (TRUE/FALSE), reviewNote, isActive, sortOrder</code>. Cột nào không có thì không bị đụng tới.
             </li>

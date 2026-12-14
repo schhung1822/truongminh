@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyPersonalContent, personalChatId, personalMessageId } from "./classify";
+import { classifyPersonalContent, isPersonalChatId, parsePersonalChatId, personalChatId, personalMessageId } from "./classify";
 
 describe("classifyPersonalContent", () => {
   it("tin chữ giữ nguyên nội dung", () => {
@@ -35,5 +35,15 @@ describe("mã lưu trong CSDL", () => {
   it("có tiền tố p: nên không trùng mã của bot", () => {
     expect(personalChatId("acc1", "123")).toBe("p:acc1:123");
     expect(personalMessageId("acc1", "999")).toBe("p:acc1:999");
+  });
+
+  it("tách ngược mã hội thoại; mã của bot (không có tiền tố p:) không bị nhận nhầm", () => {
+    expect(parsePersonalChatId(personalChatId("acc1", "123"))).toEqual({ accountId: "acc1", threadId: "123" });
+    expect(parsePersonalChatId("p:acc1:123:456")).toEqual({ accountId: "acc1", threadId: "123:456" });
+    expect(parsePersonalChatId("abc123def")).toBeNull();
+    expect(parsePersonalChatId("p:acc1")).toBeNull();
+    expect(parsePersonalChatId("p::123")).toBeNull();
+    expect(isPersonalChatId("p:acc1:123")).toBe(true);
+    expect(isPersonalChatId("1a2b3c-bot-chat")).toBe(false);
   });
 });

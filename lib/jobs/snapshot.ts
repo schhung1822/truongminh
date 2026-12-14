@@ -1,4 +1,5 @@
 import type { LabelPos, LabelStyle } from "@/lib/imaging/label-pos";
+import type { VariantLetter } from "@/lib/materials/variants";
 
 /** Bản chụp bố cục lưu cùng mỗi ảnh (cột "layoutSnapshot"), để sau này sửa trang mẫu không làm sai ảnh cũ. */
 export type LayoutSnapshot = {
@@ -35,6 +36,12 @@ export type LayoutSnapshot = {
     /** loại chất liệu (nhóm: vải, nhựa...) và công nghệ in, in trên nhãn */
     groupName?: string;
     printTech?: string;
+    /**
+     * Chữ cái biến thể (D170): chất liệu có biến thể chiếm vài ô liền nhau với cùng materialId, mỗi ô một vị trí cắt, đánh số
+     * chung một số mẫu kèm chữ a, b, c, d (14a, 14b...). Ô không có trường này là ô thường. Đọc số bằng cellLabels
+     * (lib/imaging/cell-labels.ts), đừng tự cộng firstNumber + vị trí ô.
+     */
+    variant?: VariantLetter;
   }[];
   design?: {
     productType: string;
@@ -79,10 +86,15 @@ export type LayoutSnapshot = {
   };
 };
 
-/** Số in trên ô thứ `index` (tính từ 0) của một ảnh catalog: liên tục cả phiên nếu ảnh có firstNumber (D155), không thì từ 1. */
+/**
+ * Số in trên ô thứ `index` (tính từ 0) của một ảnh catalog KHÔNG có biến thể: liên tục cả phiên nếu ảnh có firstNumber (D155),
+ * không thì từ 1. Ảnh có chất liệu biến thể (D170) thì một số ứng với nhiều ô: dùng cellLabels(snap.cells, snap.firstNumber).
+ */
 export function cellNumber(snap: Pick<LayoutSnapshot, "firstNumber">, index: number): number {
   return (snap.firstNumber && snap.firstNumber > 0 ? snap.firstNumber : 1) + index;
 }
+
+export { cellLabels, numberCount, type CellLabel } from "@/lib/imaging/cell-labels";
 
 /** Mọi PinterestPin.id một ảnh đã dùng (ảnh phong cách, hoặc mẫu sản phẩm để gắn logo), để ghi thống kê pin được dùng. */
 export function getUsedPinIds(snap: Pick<LayoutSnapshot, "design">): string[] {

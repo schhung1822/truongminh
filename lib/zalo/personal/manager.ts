@@ -4,7 +4,8 @@ import sharp from "sharp";
 import { CloseReason, LoginQRCallbackEventType, Zalo, type API, type Credentials } from "zca-js";
 import { db } from "@/lib/db";
 import { decryptSecret, encryptSecret } from "@/lib/crypto/secret-box";
-import { ingestPersonalMessage } from "./ingest";
+import { handlePersonalMessage } from "./dispatch";
+import { handleGroupEvent } from "./folder";
 
 /**
  * Quản lý các tài khoản Zalo CÁ NHÂN (đăng nhập QR bằng thư viện không chính thức zca-js).
@@ -79,8 +80,10 @@ function attach(accountId: string, api: API) {
   const listener = api.listener;
   listener.on("connected", () => void setStatus(accountId, "CONNECTED"));
   listener.on("message", (m) => {
-    void ingestPersonalMessage(accountId, api, m).catch((e) => console.error(`Zalo cá nhân ${accountId}: lỗi lưu tin:`, errText(e)));
+    void handlePersonalMessage(accountId, api, m).catch((e) => console.error(`Zalo cá nhân ${accountId}: lỗi lưu tin:`, errText(e)));
   });
+  // đổi tên nhóm, được thêm vào nhóm mới (D171): giữ tên hội thoại và tên thư mục khách của nhóm cho đúng
+  listener.on("group_event", (ev) => void handleGroupEvent(accountId, api, ev));
   listener.on("error", (e) => console.error(`Zalo cá nhân ${accountId}: lỗi kết nối:`, errText(e)));
   listener.on("closed", (code, reason) => {
     if (live.stopped) return; // do mình chủ động ngắt hoặc thay bằng kết nối mới

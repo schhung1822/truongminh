@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contentTypeOf, isPublicKey, isRefImageKey, logoAiKey, logoKey, materialKey, mockupKey, randomId, refImageKey, safeExt, slugCode, thumbKey } from "./keys";
+import { contentTypeOf, isPublicKey, isRefImageKey, logoAiKey, logoKey, materialKey, mockupKey, randomId, refImageKey, refTagKey, refTagKeys, safeExt, slugCode, thumbKey } from "./keys";
 
 describe("refImageKey", () => {
   it("nằm dưới thư mục refs của thương hiệu, tên ngẫu nhiên, đuôi jpg, và công khai để AI đọc được", () => {
@@ -18,6 +18,27 @@ describe("refImageKey", () => {
     expect(isRefImageKey("mockups/brand123/refs/../../logos/x.jpg", "brand123")).toBe(false);
     expect(isRefImageKey("mockups/brand123/refs/abcdefgh12345678.jpg/x", "brand123")).toBe(false);
     expect(isRefImageKey("", "brand123")).toBe(false);
+  });
+});
+
+describe("refTagKey / refTagKeys (D170)", () => {
+  const ref = "materials/abc/reference-1700.webp";
+
+  it("ô đơn giữ nguyên dạng key cũ; dải nhiều ô của chất liệu biến thể có key riêng", () => {
+    expect(refTagKey(ref, 3, "ENGRAVE", "v2")).toBe("materials/abc/reference-1700-tag-v2-c3-eng.jpg");
+    expect(refTagKey(ref, 3, "CUT", "v2", 1)).toBe("materials/abc/reference-1700-tag-v2-c3-cut.jpg");
+    expect(refTagKey(ref, 3, "CUT", "v2", 4)).toBe("materials/abc/reference-1700-tag-v2-c3x4-cut.jpg");
+    expect(refTagKey(ref, 3, "CUT", "v2", 2)).not.toBe(refTagKey(ref, 3, "CUT", "v2", 3));
+  });
+
+  it("refTagKeys liệt kê đủ mọi key có thể có (kể cả dải biến thể), không trùng, không vượt ô 10", () => {
+    const keys = refTagKeys(ref, "v2");
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const cell of [1, 7, 10]) for (const kind of ["ENGRAVE", "CUT"] as const) expect(keys).toContain(refTagKey(ref, cell, kind, "v2"));
+    expect(keys).toContain(refTagKey(ref, 1, "ENGRAVE", "v2", 4));
+    expect(keys).toContain(refTagKey(ref, 7, "CUT", "v2", 4)); // 7..10
+    expect(keys).not.toContain(refTagKey(ref, 8, "CUT", "v2", 4)); // 8..11 không tồn tại
+    expect(keys.some((k) => k.includes("c10x2"))).toBe(false);
   });
 });
 

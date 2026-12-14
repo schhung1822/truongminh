@@ -1,0 +1,122 @@
+import "server-only";
+import type { Message, TGroupMessage } from "zca-js";
+import { ThreadType } from "zca-js";
+import type { ZaloContact } from "@/generated/prisma/client";
+import { db } from "@/lib/db";
+import { handleAgentMessage } from "../agent";
+import { tagNames } from "../agent/parse";
+import { sayToChat } from "../agent/tasks";
+import { commandEnabled, runCommand } from "../bot";
+import { BOT_ROLE_CAPS, isBotRole } from "../bot-roles";
+import { parseCommand } from "../commands";
+import { getChatClient } from "../index";
+import { getZaloSettings, type ZaloSettings } from "../settings";
+import { activeBotNames } from "../staff";
+import { quoteFromMessage, withReplyTo } from "./client-core";
+import { resolveQuoted } from "./quoted";
+import { serialAgent, type IngestedMessage } from "./ingest";
+import { COMMAND_WINDOW_MS, GROUP_COMMANDS_PER_WINDOW, OncePer, PERSON_COMMANDS_PER_WINDOW, SlidingLimiter } from "./limits";
+import { triage } from "./triage";
+
+/**
+ * Đưa tin của một tài khoản Zalo cá nhân cho trợ lý (D165, D166). Gọi SAU khi tin đã lưu xong (dispatch.ts), chạy nền.
+ *
+ * Tài khoản cá nhân CHỈ làm việc trong nhóm; nhắn riêng với trợ lý vẫn là việc của bot. Quy tắc trong nhóm (D166), để trợ lý
+ * không làm loạn nhóm:
+ * 1. Mặc định mọi nhóm đều TẮT. Quản trị viên bật từng nhóm (Nhóm có khách / Nhóm nội bộ) ở Kết nối > Zalo > Zalo cá nhân.
+ * 2. Chỉ nhân viên đã ghép nối @tag tài khoản mới là lệnh. Khách, người lạ tag thì im; tin thường của ai cũng im.
+ * 3. Tin trả lời đầu tiên của một lệnh trích dẫn đúng tin của người ra lệnh; tin báo việc xong gắn @tên người giao việc.
+ * 4. Chỉ dùng ảnh do chính người ra lệnh gửi (không lấy ảnh của khách hay đồng nghiệp).
+ * 5. Nhóm có khách: trợ lý giấu thông tin nội bộ (không liệt kê khách khác, báo giá không kèm giá vốn).
+ * 6. Chốt an toàn: mỗi nhóm tối đa 12 lệnh, mỗi người 6 lệnh trong 10 phút; vượt thì nhắc một câu rồi im.
+ * 7. Mọi tin ra cách nhau tối thiểu 1,2 giây (có lệch ngẫu nhiên), mỗi cuộc chat xử lý lần lượt từng lệnh.
+ * Nhắn riêng cho tài khoản: chỉ /ghepnoi (ghép nối nhân viên) được xử lý; nhân viên nhắn việc khác thì được nhắc sang bot, mỗi 12 giờ một lần.
+ */
+
+const g = globalThis as unknown as { __zaloPersonalGroupLimit?: SlidingLimiter; __zaloPersonalPersonLimit?: SlidingLimiter; __zaloPersonalHints?: OncePer };
+const groupLimiter = () => (g.__zaloPersonalGroupLimit ??= new SlidingLimiter(GROUP_COMMANDS_PER_WINDOW, COMMAND_WINDOW_MS));
+const personLimiter = () => (g.__zaloPersonalPersonLimit ??= new SlidingLimiter(PERSON_COMMANDS_PER_WINDOW, COMMAND_WINDOW_MS));
+const hints = () => (g.__zaloPersonalHints ??= new OncePer(12 * 3600_000));
+
+export async function routePersonalAgent(accountId: string, message: Message, rec: IngestedMessage): Promise<void> {
+  const account = await db.zaloAccount.findUnique({ where: { id: accountId }, select: { uid: true, name: true, agentRole: true } });
+  // chưa bật, hoặc vai trò không nhận lệnh nào: không làm gì, kể cả không trả lời
+  if (!account || !isBotRole(account.agentRole) || BOT_ROLE_CAPS[account.agentRole].length === 0) return;
+  const s = await getZaloSettings();
+  if (!s.enabled) return; // công tắc tổng của Zalo cũng tắt luôn trợ lý trên tài khoản cá nhân
+
+  const isGroup = message.type === ThreadType.Group;
+  const t = triage({
+    isSelf: message.isSelf,
+    isGroup,
+    kind: rec.kind,
+    text: rec.text,
+    ageMs: Date.now() - rec.at.getTime(),
+    mentions: isGroup ? (message.data as TGroupMessage).mentions : undefined,
+    ownUid: account.uid,
+    names: [account.name, ...tagNames(s.agentTagName)],
+  });
+  if (t.act === "ignore") return;
+
+  const chatId = `p:${accountId}:${message.threadId}`;
+  await serialAgent(chatId, async () => {
+    // đọc lại hội thoại: lệnh trước đó trong hàng đợi có thể vừa đổi vai trò người này (ghép nối), hoặc quản trị viên vừa bật / tắt nhóm
+    const contact = await db.zaloContact.findUnique({ where: { id: rec.contactId } });
+    if (!contact || contact.role === "BLOCKED") return;
+    if (t.act === "direct") await handleDirect(s, contact, rec);
+    else await handleGroup(s, accountId, account.uid ?? "", contact, message, rec, t.text);
+  });
+}
+
+/** Nhắn riêng cho tài khoản: chỉ ghép nối. Việc khác là của bot, nhân viên được chỉ sang đó (không nói gì với người lạ và khách). */
+async function handleDirect(s: ZaloSettings, contact: ZaloContact, rec: IngestedMessage): Promise<void> {
+  const cmd = rec.kind === "TEXT" ? parseCommand(rec.text) : null;
+  if (cmd?.name === "pair" && commandEnabled(s, "pair")) {
+    const client = await getChatClient(contact.chatId);
+    if (client) await runCommand(client, s, contact, "pair", cmd.args, true);
+    return;
+  }
+  if (contact.role !== "STAFF" || !hints().take(`dm:${contact.id}`, Date.now())) return;
+  const bots = await activeBotNames();
+  await sayToChat(
+    contact.chatId,
+    `Số Zalo này em chỉ làm việc trong nhóm: anh/chị tag em trong nhóm đã được bật trợ lý. Việc nhắn riêng (tra cứu, kịch bản chăm sóc, /help) anh/chị nhắn ${bots.length > 0 ? `bot ${bots.map((b) => `"${b}"`).join(" hoặc ")}` : "bot trợ lý của xưởng"} giúp em.`,
+  );
+}
+
+/** Tin @tag tài khoản trong một nhóm. */
+async function handleGroup(s: ZaloSettings, accountId: string, ownUid: string, group: ZaloContact, message: Message, rec: IngestedMessage, text: string): Promise<void> {
+  if (!s.agent) return;
+  const senderUid = String(message.data.uidFrom);
+  // chỉ nhân viên đã ghép nối (với CHÍNH tài khoản này) mới là người ra lệnh; khách và người lạ tag thì im lặng như bot
+  const staff = await db.zaloContact.findFirst({ where: { accountId, threadId: senderUid, role: "STAFF", chatType: "PRIVATE" }, select: { id: true, chatId: true } });
+  if (!staff) return;
+
+  if (group.agentMode !== "CUSTOMER" && group.agentMode !== "INTERNAL") {
+    // nhóm chưa được bật: không nói gì trong nhóm (có khách đọc), chỉ nhắn riêng cho người vừa tag, mỗi nhóm mỗi người 12 giờ một lần
+    if (hints().take(`off:${group.id}:${staff.id}`, Date.now())) {
+      await sayToChat(
+        staff.chatId,
+        `Em chưa được bật trợ lý trong nhóm "${group.displayName}" nên chưa nhận lệnh ở đó. Nhờ quản trị viên bật nhóm này ở Hệ thống > Kết nối > Zalo > Zalo cá nhân > Nhóm.`,
+      );
+    }
+    return;
+  }
+
+  // chốt an toàn: nhóm đang ồn (hoặc có lỗi lặp) thì không để trợ lý nói liên tục
+  const now = Date.now();
+  const inGroup = groupLimiter().hit(group.chatId, now);
+  const byPerson = inGroup.allowed ? personLimiter().hit(`${group.chatId}:${staff.id}`, now) : { allowed: true, first: false };
+  if (!inGroup.allowed || !byPerson.allowed) {
+    if (inGroup.first || byPerson.first) await sayToChat(group.chatId, "Em đang nhận nhiều việc trong nhóm này quá, anh/chị chờ vài phút rồi tag em lại giúp em ạ.");
+    return;
+  }
+
+  // người ra lệnh bấm trả lời (reply) vào một tin hay ảnh: đọc tin đó để "mẫu này", "cái này" có chỗ chỉ vào (D168)
+  const quoted = await resolveQuoted({ groupId: group.id, accountId, ownUid, askerUid: senderUid, quote: message.data.quote });
+
+  // tin trả lời đầu tiên trích dẫn đúng tin của người ra lệnh (xem withReplyTo)
+  await withReplyTo(quoteFromMessage(message.data), () =>
+    handleAgentMessage({ s, chat: group, isGroup: true, senderId: senderUid, kind: rec.kind, text, imageError: rec.imageError, messageId: rec.messageId, quoted }),
+  );
+}

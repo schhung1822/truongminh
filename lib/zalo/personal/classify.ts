@@ -48,3 +48,14 @@ export function personalChatId(accountId: string, threadId: string): string {
 export function personalMessageId(accountId: string, msgId: string): string {
   return `p:${accountId}:${msgId}`;
 }
+
+/** Tách "p:<tài khoản>:<mã cuộc chat>" thành hai phần; null nếu không phải mã hội thoại của Zalo cá nhân (D165). */
+export function parsePersonalChatId(chatId: string): { accountId: string; threadId: string } | null {
+  const m = /^p:([^:]+):(.+)$/.exec(chatId);
+  return m ? { accountId: m[1], threadId: m[2] } : null;
+}
+
+/** Hội thoại này thuộc một tài khoản Zalo cá nhân (không phải của bot)? */
+export function isPersonalChatId(chatId: string): boolean {
+  return parsePersonalChatId(chatId) !== null;
+}

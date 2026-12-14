@@ -33,6 +33,23 @@ describe("tagReference", () => {
     expect(Math.max(r, g, b)).toBeLessThan(80);
   });
 
+  it("dải nhiều ô của chất liệu biến thể (D170): cùng kích thước, nhưng chữ trên dải khác dải ô đơn", async () => {
+    const ref = await solid(2000, 1024, "#3050c0");
+    const one = await tagReference(ref, { cell: 3, kind: "CUT" });
+    const span = await tagReference(ref, { cell: 3, kind: "CUT", span: 3 });
+    const m1 = await sharp(one).metadata();
+    const m2 = await sharp(span).metadata();
+    expect([m2.width, m2.height]).toEqual([m1.width, m1.height]);
+    const strip = Math.round(1024 * 0.14);
+    const raw = (b: Buffer) => sharp(b).extract({ left: 0, top: 0, width: 2000, height: strip }).raw().toBuffer();
+    expect((await raw(one)).equals(await raw(span))).toBe(false);
+    // span 1 viết rõ ra vẫn y hệt ô đơn
+    expect((await tagReference(ref, { cell: 3, kind: "CUT", span: 1 })).equals(one)).toBe(true);
+    // phần ảnh tham chiếu bên dưới dải không bị đụng tới
+    const below = (b: Buffer) => sharp(b).extract({ left: 0, top: strip, width: 2000, height: 1024 }).raw().toBuffer();
+    expect((await below(one)).equals(await below(span))).toBe(true);
+  });
+
   it("ảnh hẹp vẫn vẽ được, không vượt bề ngang", async () => {
     const out = await tagReference(await solid(500, 1024, "#888888"), { cell: 10, kind: "ENGRAVE" });
     const meta = await sharp(out).metadata();

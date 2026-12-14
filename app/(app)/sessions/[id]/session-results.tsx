@@ -126,9 +126,20 @@ export function SessionResults({
   });
   const designUrl = designHref && selected.length > 0 ? `${designHref}?m=${selected.join(",")}` : designHref;
   // danh sách mẫu của phiên catalog (D155): ảnh chỉ còn số trên từng ô, mã và tên xem ở đây
-  const samples: Sample[] = images.flatMap((img) =>
-    (img.pick?.cells ?? []).map((cell) => ({ ...cell, key: `${img.id}:${cell.number}`, imageLabel: img.label, continuous: img.pick!.continuous, ready: img.status === "SUCCESS" })),
-  );
+  // chất liệu vẽ nhiều biến thể (14a-14d) chỉ có MỘT dòng, ghi số biến thể (D170)
+  const samples: Sample[] = images.flatMap((img) => {
+    const cells = img.pick?.cells ?? [];
+    return cells
+      .filter((cell) => !cell.suffix || cell.suffix === "a")
+      .map((cell) => ({
+        ...cell,
+        variants: cell.suffix ? cells.filter((c) => c.materialId === cell.materialId && c.number === cell.number).length : 0,
+        key: `${img.id}:${cell.number}`,
+        imageLabel: img.label,
+        continuous: img.pick!.continuous,
+        ready: img.status === "SUCCESS",
+      }));
+  });
 
   function toggleCell(cell: SelectableCell) {
     if (selected.includes(cell.materialId)) return setSelected(selected.filter((id) => id !== cell.materialId));
@@ -440,7 +451,7 @@ export function SessionResults({
   );
 }
 
-type Sample = SelectableCell & { key: string; groupName?: string; imageLabel: string; continuous: boolean; ready: boolean };
+type Sample = SelectableCell & { key: string; groupName?: string; imageLabel: string; continuous: boolean; ready: boolean; variants: number };
 
 /**
  * Danh sách mẫu của phiên catalog, đặt cạnh các ảnh (D155): số in trên ảnh là mẫu nào, mã gì, tên gì. Bấm một dòng để chọn
@@ -474,6 +485,7 @@ function SampleList({ samples, selected, onToggle }: { samples: Sample[]; select
                   <span className="block truncate text-xs text-muted-foreground" title={s.name}>
                     {s.name}
                     {s.groupName ? ` · ${s.groupName}` : ""}
+                    {s.variants > 1 ? ` · ${s.variants} biến thể (${s.number}a-${s.number}${"abcd"[s.variants - 1]})` : ""}
                   </span>
                 </span>
               </>
@@ -520,7 +532,7 @@ function ImageCard({
 }: {
   /** ảnh catalog: các nút số để chọn nhanh chất liệu (null = không chọn được) */
   picker: {
-    cells: { number: number; materialId: string; code: string; name: string }[];
+    cells: { number: number; suffix?: string; materialId: string; code: string; name: string }[];
     selected: string[];
     onToggle: (cell: SelectableCell) => void;
   } | null;
@@ -607,18 +619,19 @@ function ImageCard({
                 const on = picker.selected.includes(cell.materialId);
                 return (
                   <button
-                    key={cell.number}
+                    key={`${cell.number}${cell.suffix ?? ""}`}
                     type="button"
                     onClick={() => picker.onToggle(cell)}
                     aria-pressed={on}
-                    title={`Chọn số ${cell.number}: ${cell.code} - ${cell.name}`}
-                    aria-label={`Số ${cell.number}: ${cell.code} - ${cell.name}`}
+                    title={`Chọn số ${cell.number}${cell.suffix ?? ""}: ${cell.code} - ${cell.name}`}
+                    aria-label={`Số ${cell.number}${cell.suffix ?? ""}: ${cell.code} - ${cell.name}`}
                     className={cn(
-                      "flex size-8 items-center justify-center rounded-md border text-sm font-semibold transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
+                      "flex h-8 min-w-8 items-center justify-center rounded-md border px-1.5 text-sm font-semibold transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
                       on ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted",
                     )}
                   >
                     {cell.number}
+                    {cell.suffix ?? ""}
                   </button>
                 );
               })}

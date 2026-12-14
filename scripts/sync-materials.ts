@@ -193,6 +193,8 @@ async function readExport(file: string): Promise<MaterialsExport> {
 /** Đổi dữ liệu trong file về kiểu CSDL cần (ngày giờ). */
 function toDb(values: Partial<MaterialData> | Partial<StockData>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...values };
+  // cột số biến thể không nhận null: file cũ không có thì để CSDL dùng mặc định (1)
+  if (out.variantCount === null) delete out.variantCount;
   if ("referenceUpdatedAt" in out) out.referenceUpdatedAt = typeof out.referenceUpdatedAt === "string" ? new Date(out.referenceUpdatedAt) : null;
   return out;
 }

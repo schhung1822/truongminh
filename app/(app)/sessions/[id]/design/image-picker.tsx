@@ -12,6 +12,8 @@ import { cn } from "@/lib/utils";
 /** Một ô (chất liệu) trong ảnh catalog. `number` là số in trên ô: liên tục cả phiên (D155), hoặc 1, 2, 3... riêng từng ảnh với ảnh cũ. */
 export type CatalogCell = {
   number: number;
+  /** chữ cái biến thể (D170): chất liệu vẽ nhiều ô dùng chung `number`, mỗi ô một chữ a-d; rỗng với ô thường */
+  suffix?: string;
   materialId: string;
   code: string;
   name: string;
@@ -73,7 +75,8 @@ export function ImagePicker({
     <div className="flex flex-col gap-4">
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {images.map((img) => {
-          const count = img.cells.filter((c) => selected.includes(c.materialId)).length;
+          // đếm theo chất liệu: các biến thể của một chất liệu (14a-14d) chỉ tính một lần
+          const count = new Set(img.cells.filter((c) => selected.includes(c.materialId)).map((c) => c.materialId)).size;
           return (
             <li key={img.id}>
               <button
@@ -164,41 +167,45 @@ export function ImagePicker({
 
               {/* cùng danh sách dạng chữ, để biết số nào là chất liệu nào */}
               <ul className="grid gap-1.5 sm:grid-cols-2">
-                {open.cells.map((cell) => {
-                  const on = selected.includes(cell.materialId);
-                  return (
-                    <li key={cell.number}>
-                      <button
-                        type="button"
-                        onClick={() => toggle(cell)}
-                        disabled={!cell.usable}
-                        aria-pressed={on}
-                        className={cn(
-                          "flex w-full items-center gap-2 rounded-lg border p-2 text-left text-sm transition-colors hover:bg-muted disabled:opacity-50",
-                          on && "border-primary bg-primary/5",
-                        )}
-                      >
-                        <span
+                {open.cells
+                  .filter((cell) => !cell.suffix || cell.suffix === "a")
+                  .map((cell) => {
+                    const on = selected.includes(cell.materialId);
+                    const variants = cell.suffix ? open.cells.filter((c) => c.materialId === cell.materialId && c.number === cell.number).length : 0;
+                    return (
+                      <li key={cell.number}>
+                        <button
+                          type="button"
+                          onClick={() => toggle(cell)}
+                          disabled={!cell.usable}
+                          aria-pressed={on}
                           className={cn(
-                            "flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold",
-                            on ? "bg-primary text-primary-foreground" : "bg-muted",
+                            "flex w-full items-center gap-2 rounded-lg border p-2 text-left text-sm transition-colors hover:bg-muted disabled:opacity-50",
+                            on && "border-primary bg-primary/5",
                           )}
                         >
-                          {on ? <CheckIcon className="size-4" /> : cell.number}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate font-medium">
-                            {cell.code} - {cell.name}
+                          <span
+                            className={cn(
+                              "flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold",
+                              on ? "bg-primary text-primary-foreground" : "bg-muted",
+                            )}
+                          >
+                            {on ? <CheckIcon className="size-4" /> : cell.number}
                           </span>
-                          <span className="block truncate text-xs text-muted-foreground">
-                            {cell.groupName} · {cell.printTech}
-                            {!cell.usable && " · không thiết kế được"}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium">
+                              {cell.code} - {cell.name}
+                            </span>
+                            <span className="block truncate text-xs text-muted-foreground">
+                              {cell.groupName} · {cell.printTech}
+                              {variants > 1 && ` · ${variants} biến thể (${cell.number}a-${cell.number}${"abcd"[variants - 1]})`}
+                              {!cell.usable && " · không thiết kế được"}
+                            </span>
                           </span>
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
+                        </button>
+                      </li>
+                    );
+                  })}
               </ul>
 
               <div className="flex flex-wrap gap-2">

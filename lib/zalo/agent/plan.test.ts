@@ -57,6 +57,11 @@ describe("needsConfirm", () => {
     expect(needsConfirm({ tasks: CONFIRM_FROM_TASKS - 1, inferred: false })).toBe(false);
   });
 
+  it("tên thương hiệu do bot tự đọc từ ảnh và tin nhắn thì luôn hỏi lại trước khi lưu logo, dù chỉ một ảnh (D171)", () => {
+    expect(needsConfirm({ tasks: 1, inferred: false, brandGuess: true })).toBe(true);
+    expect(needsConfirm({ tasks: 1, inferred: true, brandGuess: false })).toBe(false);
+  });
+
   it("nhiều ảnh mà bot tự suy ra, tạo tất cả chất liệu, hoặc tốn nhiều lượt thì hỏi trước", () => {
     expect(needsConfirm({ tasks: FEW_TASKS + 1, inferred: true })).toBe(true);
     expect(needsConfirm({ tasks: FEW_TASKS + 1, inferred: false, allMaterials: true })).toBe(true);

@@ -171,6 +171,9 @@ model Material {
   surfaceFinish        String?            @db.VarChar(60) // chất bề mặt: mờ, bóng, gương, nhũ...
   surfacePattern       String?            @db.VarChar(60) // họa tiết: trơn, caro, hoa văn...
   colorCount           ColorCount?
+  // Số biến thể khi vẽ ảnh mẫu catalog (D170): 1 = một ô như thường; 2-4 = chất liệu đổi màu theo chỗ cắt (dải màu chuyển...), vẽ
+  // thành nhiều ô cùng một số mẫu kèm chữ a, b, c, d, mỗi ô một vị trí cắt. Xem lib/materials/variants.ts
+  variantCount         Int                @default(1)
   frontColorName       String?            @db.VarChar(100) // chữ tự do, tả đúng cái nhìn thấy
   frontColorFamily     String?            @db.VarChar(60)
   frontColorConfidence String?            @db.VarChar(20) // CAO | TRUNG_BINH | THAP
@@ -348,6 +351,8 @@ model Customer {
   createdBy User     @relation("CustomerCreator", fields: [createdById], references: [id])
   brands    Brand[]
   fbLeads   FbLead[]
+  // nhóm Zalo cá nhân coi khách này là "thư mục" của mình (D171)
+  zaloGroups ZaloContact[]
 
   @@index([name])
   @@index([phone])
@@ -636,6 +641,9 @@ model ZaloAccount {
   lastError       String?           @db.Text
   lastConnectedAt DateTime?
   autoConnect     Boolean           @default(true) // true = máy chủ tự kết nối lại khi khởi động
+  // Trợ lý Zalo chạy trên tài khoản cá nhân này (D165): vai trò của trợ lý khi nhân viên đã ghép nối nhắn riêng hoặc @tag tài khoản
+  // trong nhóm. Trống = tắt (tin chỉ được ghi vào Hộp thư như trước). FULL | SALES | CARE | LOOKUP | SILENT, xem lib/zalo/bot-roles.ts.
+  agentRole       String?           @db.VarChar(20)
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
 
@@ -693,6 +701,17 @@ model ZaloContact {
   accountId       String? // có giá trị = hội thoại của một tài khoản Zalo cá nhân (chatId lúc đó là "p:<accountId>:<threadId>"); trống = của bot
   botId           String? // hội thoại của bot nào (bảng zalo_bots): bot nhận tin gần nhất từ cuộc chat này; trống = bot trong .env
   threadId        String?         @db.VarChar(100) // mã cuộc chat thật trên Zalo cá nhân (người hoặc nhóm)
+  // Nhóm của tài khoản Zalo cá nhân có cho trợ lý làm việc không (D166). Trống = KHÔNG (mặc định, mọi nhóm đều tắt cho tới khi quản
+  // trị viên bật); CUSTOMER = nhóm có khách (trợ lý giấu thông tin nội bộ); INTERNAL = nhóm nội bộ của xưởng.
+  agentMode       String?         @db.VarChar(20)
+  // THƯ MỤC KHÁCH của nhóm (D171): nhóm của tài khoản Zalo cá nhân được bật cho trợ lý thì có một khách hàng mang tên nhóm; mọi lệnh
+  // trong nhóm chỉ làm trong thư mục này. Khách bị xóa thì nhóm không còn thư mục (trợ lý sẽ lập lại khi có lệnh kế tiếp).
+  customerId      String?
+  // "Bài học" của nhóm do AI tự rút từ tin nhắn gần đây: khách là ai, hay cần gì, nói chuyện kiểu gì. learnedMsgs = số tin của nhóm lúc rút.
+  learnedInsight  String?         @db.Text
+  learnedAt       DateTime?
+  learnedMsgs     Int             @default(0)
+  nameCheckedAt   DateTime? // lần cuối đối chiếu tên nhóm với Zalo (đổi tên nhóm thì tên thư mục đổi theo)
   avatarUrl       String?         @db.VarChar(500)
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
@@ -702,9 +721,11 @@ model ZaloContact {
   account  ZaloAccount?  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   bot      ZaloBot?      @relation(fields: [botId], references: [id], onDelete: SetNull)
   user     User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  customer Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
   messages ZaloMessage[]
 
   @@index([accountId, lastMessageAt])
+  @@index([customerId])
   @@index([botId])
   @@index([lastMessageAt])
   @@index([role])

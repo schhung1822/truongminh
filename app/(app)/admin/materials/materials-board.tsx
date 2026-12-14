@@ -53,6 +53,8 @@ export type BoardItem = {
   finishLabel: string;
   patternLabel: string;
   colorCount: "ONE" | "TWO" | null;
+  /** số biến thể ảnh mẫu 1-4 (D170); từ 2 trở lên ảnh catalog vẽ chất liệu này nhiều ô (14a, 14b...) */
+  variantCount: number;
   frontColor: { name: string; family: string };
   backColor: { name: string; family: string };
   seriesLabel: string;
@@ -167,6 +169,7 @@ export function MaterialsBoard({ items, view, canEdit }: { items: BoardItem[]; v
       {m.finishLabel && <Badge variant="secondary">{m.finishLabel}</Badge>}
       {m.patternLabel && <Badge variant="secondary">{m.patternLabel}</Badge>}
       {m.colorCount && <Badge variant="secondary">{COLOR_COUNT_LABEL[m.colorCount]}</Badge>}
+      {m.variantCount > 1 && <Badge variant="secondary" title="Ảnh mẫu vẽ chất liệu này nhiều ô, mỗi ô một vị trí cắt">{m.variantCount} biến thể</Badge>}
       {colorsText(m) && <Badge variant="outline">{colorsText(m)}</Badge>}
       {m.needsReview && (
         <Badge variant="secondary" className="bg-amber-100 text-amber-800" title={m.reviewNote || "Cần xem lại"}>
@@ -414,7 +417,7 @@ export function MaterialsBoard({ items, view, canEdit }: { items: BoardItem[]; v
                 <div>
                   <dt className="text-xs font-medium text-muted-foreground">Bề mặt và màu</dt>
                   <dd>
-                    {[zoom.finishLabel, zoom.patternLabel, zoom.colorCount ? COLOR_COUNT_LABEL[zoom.colorCount] : ""].filter(Boolean).join(" · ") || "—"}
+                    {[zoom.finishLabel, zoom.patternLabel, zoom.colorCount ? COLOR_COUNT_LABEL[zoom.colorCount] : "", zoom.variantCount > 1 ? `${zoom.variantCount} biến thể` : ""].filter(Boolean).join(" · ") || "—"}
                     <br />
                     Mặt trước: {zoom.frontColor.name || "—"}
                     {zoom.frontColor.family ? ` (${zoom.frontColor.family})` : ""}

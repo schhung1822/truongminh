@@ -152,6 +152,7 @@ export default async function MaterialsPage({ searchParams }: { searchParams: Pr
     finishLabel: optionLabel(options, "SURFACE_FINISH", m.surfaceFinish),
     patternLabel: optionLabel(options, "SURFACE_PATTERN", m.surfacePattern),
     colorCount: m.colorCount,
+    variantCount: m.variantCount,
     frontColor: { name: m.frontColorName ?? "", family: optionLabel(options, "COLOR_FAMILY", m.frontColorFamily) },
     backColor: { name: m.backColorName ?? "", family: optionLabel(options, "COLOR_FAMILY", m.backColorFamily) },
     seriesLabel: optionLabel(options, "SERIES", m.seriesCode),

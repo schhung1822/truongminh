@@ -1,4 +1,5 @@
 import "server-only";
+import { Prisma } from "@/generated/prisma/client";
 import { aiNotice } from "@/lib/ai/notice";
 import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
@@ -12,11 +13,14 @@ import { shared } from "@/lib/jobs/throttle";
 import { getStorage } from "@/lib/storage";
 import { publicSessionUrl } from "../caption";
 import { ZaloError } from "../client";
+import { parsePersonalChatId } from "../personal/classify";
 import { getChatClient } from "../index";
 import { deliverImage } from "../send";
 import { getZaloSettings, groupSendEnabled } from "../settings";
 import { splitMessage, stripMarkdown } from "../text";
+import { numberCount } from "@/lib/imaging/cell-labels";
 import { toJpeg } from "@/lib/imaging/webp";
+import { deliverPhotos } from "./photo-delivery";
 import { logIssue } from "./issues";
 
 const NL = "\n";
@@ -43,7 +47,7 @@ const g = globalThis as unknown as { __zaloTaskWatching?: Set<string> };
  * Gửi tin chữ vào một cuộc chat và lưu vào hội thoại (nếu cuộc chat đã có trong Hộp thư). Không bao giờ ném lỗi.
  * `usage`: số token AI đã dùng để ra được tin này, ghi vào đoạn đầu để trang thống kê Zalo cộng được.
  */
-export async function sayToChat(chatId: string, text: string, usage?: { promptTokens: number; completionTokens: number }): Promise<boolean> {
+export async function sayToChat(chatId: string, text: string, usage?: { promptTokens: number; completionTokens: number }, opts?: { mentionUserId?: string }): Promise<boolean> {
   const client = await getChatClient(chatId);
   const contact = await db.zaloContact.findUnique({ where: { chatId }, select: { id: true, chatType: true, displayName: true } }).catch(() => null);
   // tin không tới được người ra lệnh: ghi vào nhật ký sự cố (D130), vì ngoài nhật ký máy chủ không còn dấu vết nào khác
@@ -54,37 +58,51 @@ export async function sayToChat(chatId: string, text: string, usage?: { promptTo
     return false;
   }
   const chunks = splitMessage(stripMarkdown(text));
+  // tin báo việc xong trong nhóm của tài khoản cá nhân (D166): gắn @tên người giao việc để cả nhóm biết tin này nói với ai
+  const mention = contact?.chatType === "GROUP" && opts?.mentionUserId ? await mentionOf(chatId, opts.mentionUserId) : undefined;
   for (const [i, chunk] of chunks.entries()) {
     let error: string | null = null;
     let zaloId: string | undefined;
     try {
-      zaloId = (await client.sendMessage(chatId, chunk))?.message_id;
+      zaloId = (await client.sendMessage(chatId, chunk, i === 0 && mention ? { mention } : undefined))?.message_id;
     } catch (e) {
       error = e instanceof ZaloError ? e.message : errText(e);
       console.error("Zalo agent: gửi tin lỗi:", error);
       await lost(error, chunk);
     }
     if (contact) {
+      const tokens = i === 0 && usage && usage.promptTokens + usage.completionTokens > 0 ? { promptTokens: usage.promptTokens, completionTokens: usage.completionTokens } : {};
       await db.zaloMessage
         .create({
-          data: {
-            contactId: contact.id,
-            direction: "OUT",
-            author: "BOT",
-            kind: "TEXT",
-            text: chunk,
-            zaloMessageId: zaloId ?? null,
-            failed: !!error,
-            error,
-            ...(i === 0 && usage && usage.promptTokens + usage.completionTokens > 0 ? { promptTokens: usage.promptTokens, completionTokens: usage.completionTokens } : {}),
-          },
+          data: { contactId: contact.id, direction: "OUT", author: "BOT", kind: "TEXT", text: chunk, zaloMessageId: zaloId ?? null, failed: !!error, error, ...tokens },
         })
-        .catch(() => {});
+        .catch(async (e) => {
+          // Zalo cá nhân dội lại tin bot vừa gửi (selfListen) và bộ nghe có thể lưu nó trước, ghi là tin của người: sửa lại thành tin của bot
+          if (zaloId && e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") await db.zaloMessage.updateMany({ where: { zaloMessageId: zaloId }, data: { author: "BOT", ...tokens } }).catch(() => {});
+        });
     }
     if (error) return false;
     await sleep(300);
   }
   return true;
+}
+
+/** Người giao việc trong nhóm của tài khoản Zalo cá nhân: mã Zalo thật và tên của họ. Nhóm của bot, hoặc không tìm ra: không gắn tag. */
+async function mentionOf(chatId: string, userId: string): Promise<{ uid: string; name: string } | undefined> {
+  const personal = parsePersonalChatId(chatId);
+  if (!personal) return undefined;
+  const staff = await db.zaloContact.findFirst({
+    where: { accountId: personal.accountId, userId, role: "STAFF", chatType: "PRIVATE", threadId: { not: null } },
+    select: { threadId: true, displayName: true },
+  });
+  return staff?.threadId ? { uid: staff.threadId, name: staff.displayName } : undefined;
+}
+
+/** Tên nhóm để nói với người ra lệnh: nhóm của bot có tên do quản trị viên đặt; nhóm của Zalo cá nhân (D165) lấy tên trong hội thoại. */
+async function groupTitle(chatId: string): Promise<string> {
+  const group = await db.zaloGroup.findUnique({ where: { chatId }, select: { name: true } });
+  if (group) return group.name;
+  return (await db.zaloContact.findUnique({ where: { chatId }, select: { displayName: true } }))?.displayName ?? "Zalo";
 }
 
 /** Bắt đầu theo dõi một việc (chạy nền, không chờ). Một việc chỉ có một bộ theo dõi dù gọi nhiều lần. */
@@ -165,7 +183,7 @@ async function deliver(taskId: string, stillOpen: number): Promise<void> {
     logIssue({ kind: "TASK_FAILED", chatId: task.chatId, isGroup: task.chatType === "GROUP", staffName: task.user.name, detail: `${detail}${url ? ` | Phiên: ${url}` : ""}` });
   // nơi nói chuyện với NGƯỜI RA LỆNH: chat riêng đã ra lệnh nếu kết quả được nhờ gửi sang nhóm (D151), còn lại là chính cuộc chat nhận ảnh
   const backChat = task.notifyChatId ?? task.chatId;
-  const toGroup = task.notifyChatId ? ((await db.zaloGroup.findUnique({ where: { chatId: task.chatId }, select: { name: true } }))?.name ?? "Zalo") : null;
+  const toGroup = task.notifyChatId ? await groupTitle(task.chatId) : null;
 
   if (rows.length === 0) {
     // phiên AI chọn chất liệu hỏng ngay từ bước phân tích thì không có ảnh nào: lấy lý do AI đã ghi vào phiên
@@ -176,8 +194,13 @@ async function deliver(taskId: string, stillOpen: number): Promise<void> {
     const reason = raw ? hintForError(raw, "zalo").message : ai.kind === "failed" ? ai.error : aiNotice(stillOpen > 0 ? "busy" : "system", "zalo");
     // backChat là chat riêng khi lệnh ra từ chat riêng; còn lại là chính cuộc chat nhận ảnh, có thể là nhóm
     const link = urlFor(!task.notifyChatId && task.chatType === "GROUP");
-    await sayToChat(backChat, `Dạ rất tiếc, ${what} của ${brand.name} chưa tạo được ạ${toGroup ? ` nên em chưa gửi gì vào nhóm "${toGroup}"` : ""}. ${reason}
-${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `: ${link}` : "."}`);
+    await sayToChat(
+      backChat,
+      `Dạ rất tiếc, ${what} của ${brand.name} chưa tạo được ạ${toGroup ? ` nên em chưa gửi gì vào nhóm "${toGroup}"` : ""}. ${reason}
+${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `: ${link}` : "."}`,
+      undefined,
+      { mentionUserId: task.userId },
+    );
     await finish("FAILED", null, why.slice(0, 500));
     await failed(`${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} không ra ảnh nào: ${why}`);
     return;
@@ -212,7 +235,8 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
     const snaps = rows.map((r) => r.layoutSnapshot as { firstNumber?: number; cells?: unknown[] } | null);
     if (snaps.length > 0 && snaps.every((x) => !!x?.firstNumber)) {
       const from = Math.min(...snaps.map((x) => x!.firstNumber!));
-      const to = Math.max(...snaps.map((x) => x!.firstNumber! + (x!.cells?.length ?? 1) - 1));
+      // mỗi chất liệu một số mẫu: chất liệu vẽ nhiều biến thể (14a-14d) chiếm nhiều ô nhưng chỉ một số (D170)
+      const to = Math.max(...snaps.map((x) => x!.firstNumber! + (x!.cells ? numberCount(x!.cells as { variant?: string }[]) : 1) - 1));
       catalogNote = `${NL}Các mẫu đánh số từ ${from} đến ${to}. Ưng mẫu nào anh/chị chỉ cần nhắn số, ví dụ "số ${Math.min(to, from + 2)}" để em cách điệu, hoặc "tính giá số ${Math.min(to, from + 2)}, logo rộng 5 cm".`;
     }
   }
@@ -224,6 +248,8 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
   await sayToChat(
     task.chatId,
     `Xong rồi ạ. ${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} (${brand.customer.name}): ${rows.length} ảnh${notes.length ? `, ${notes.join(", ")} (xem và tạo lại trên web)` : ""}.${ideaLines}${styleNote}${catalogNote}${doneLink ? `\nXem trên web: ${doneLink}` : ""}`,
+    undefined,
+    { mentionUserId: task.userId },
   );
 
   const settings = await getZaloSettings();
@@ -233,49 +259,29 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
 
   let sent = 0;
   let lastError: string | null = null;
-  for (const img of rows) {
-    if (viaGroup && group) {
+  if (viaGroup && group) {
+    for (const img of rows) {
       // đi qua đường gửi nhóm chung: có ghi nhận, ảnh đã gửi vào nhóm này rồi thì bỏ qua, không gửi trùng
       const r = await deliverImage(img.id, group, { force: task.resend, bare: true }); // "gửi lại ảnh": gửi cả ảnh đã từng vào nhóm này
       if (r.outcome === "failed") {
         lastError = r.error;
         if (r.stop) break;
       } else sent++;
-      continue;
     }
-    if (!client) {
-      lastError = "Chưa kết nối bot Zalo hoặc bot của cuộc chat này đang tắt.";
-      break;
-    }
-    const r = await shared().zaloSend(async () => {
-      let error: Error | undefined;
-      try {
-        const image = await toJpeg(await getStorage().get(img.finalPath!)); // ảnh lưu là WebP; gửi Zalo bằng JPEG
-        for (let attempt = 0; ; attempt++) {
-          try {
-            await client.sendPhoto({ chatId: task.chatId, image, fileName: `${img.id}.jpg` }); // chỉ ảnh, không kèm chữ: thông tin đã nằm trong tin "Xong rồi"
-            error = undefined;
-            break;
-          } catch (e) {
-            error = e instanceof Error ? e : new Error(String(e));
-            if (!(e instanceof ZaloError && e.retryable) || attempt >= RETRY_DELAYS_MS.length) break;
-            await sleep(RETRY_DELAYS_MS[attempt]);
-          }
-        }
-      } catch (e) {
-        error = e instanceof Error ? e : new Error(String(e));
-      }
-      await sleep(settings.sendGapMs);
-      return error;
-    });
-    if (r) {
-      lastError = errText(r);
-      if (r instanceof ZaloError && STOP_CODES.has(r.code)) break;
-    } else sent++;
+  } else if (!client) {
+    lastError = "Chưa kết nối bot Zalo hoặc bot của cuộc chat này đang tắt.";
+  } else {
+    // tài khoản Zalo cá nhân gửi cả loạt ảnh thành album (D169); bot Zalo gửi từng ảnh một
+    const r = await deliverPhotos(
+      rows.map((img) => ({ id: img.id, load: async () => toJpeg(await getStorage().get(img.finalPath!)) })), // ảnh lưu là WebP; gửi Zalo bằng JPEG
+      { client, chatId: task.chatId, gate: shared().zaloSend, sleep, gapMs: settings.sendGapMs, retryDelaysMs: RETRY_DELAYS_MS, stopCodes: STOP_CODES },
+    );
+    sent = r.sent;
+    lastError = r.lastError;
   }
 
-  if (sent < rows.length) await sayToChat(backChat, `Em gửi được ${sent}/${rows.length} ảnh${toGroup ? ` vào nhóm "${toGroup}"` : ""}${lastError ? ` (${lastError.slice(0, 200)})` : ""}.${url ? ` Xem đủ ảnh tại ${url}` : ""}`);
-  else if (toGroup) await sayToChat(backChat, `Em đã gửi ${what} của ${brand.name} vào nhóm "${toGroup}" rồi ạ: ${sent} ảnh.${url ? ` Xem trên web: ${url}` : ""}`);
+  if (sent < rows.length) await sayToChat(backChat, `Em gửi được ${sent}/${rows.length} ảnh${toGroup ? ` vào nhóm "${toGroup}"` : ""}${lastError ? ` (${lastError.slice(0, 200)})` : ""}.${url ? ` Xem đủ ảnh tại ${url}` : ""}`, undefined, { mentionUserId: task.userId });
+  else if (toGroup) await sayToChat(backChat, `Em đã gửi ${what} của ${brand.name} vào nhóm "${toGroup}" rồi ạ: ${sent} ảnh.${url ? ` Xem trên web: ${url}` : ""}`, undefined, { mentionUserId: task.userId });
   await finish(sent > 0 ? "DONE" : "FAILED", `Gửi ${sent}/${rows.length} ảnh`, sent < rows.length ? lastError : null);
   if (sent < rows.length) await failed(`Chỉ gửi được ${sent}/${rows.length} ảnh của ${brand.name} vào cuộc chat: ${lastError ?? "không rõ lý do"}`);
 }

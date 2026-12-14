@@ -9,6 +9,14 @@ const url = process.env.DATABASE_URL;
 if (!url) throw new Error("Thiếu DATABASE_URL trong .env");
 const db = new PrismaClient({ adapter: new PrismaMariaDb(url) });
 
+/** Ghi chú của phiên bản mới, theo từng loại prompt (chỉ ghi khi có phiên bản mới). */
+const NOTES = {
+  CATALOG:
+    "Catalog theo nhóm (D170): một chất liệu có thể vẽ nhiều ô biến thể (14a-14d); lời dặn khắc / cắt / biến thể do code ghép vào danh sách ô, mỗi lần gửi tối đa 2 nhóm. Câu mở đầu ghi 'one per material'; giữ nguyên phần còn lại của D113, D114, D134",
+  DESIGN:
+    "Tấm mỏng đúng độ dày thật 0,3-0,5 mm: không vẻ tấm bảng kim loại, không mép vát, không bóng đổ; viền trang trí của logo là nét khắc phẳng (D134). Giữ nguyên phần còn lại của D113, D114",
+} as const;
+
 async function main() {
   for (const [kind, body] of [
     ["CATALOG", DEFAULT_CATALOG_PROMPT],
@@ -29,7 +37,7 @@ async function main() {
           version,
           body,
           isActive: true,
-          note: "Tấm mỏng đúng độ dày thật 0,3-0,5 mm: không vẻ tấm bảng kim loại, không mép vát, không bóng đổ; viền trang trí của logo là nét khắc phẳng (D134). Giữ nguyên phần còn lại của D113, D114",
+          note: NOTES[kind],
         },
       }),
     ]);

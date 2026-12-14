@@ -71,6 +71,7 @@ export async function learnStylesFromBoard(boardId: string, avoid: string[] = []
           { role: "user", content: [text(user), { type: "image_url", image_url: { url } }] },
         ],
         signal: AbortSignal.timeout(TIMEOUT_MS),
+        priority: "background", // học gu từ ảnh mẫu không có ai đứng chờ: nhường chỗ cho lệnh của nhân viên (D167)
       });
       const style = readLearnedStyle(reply.text);
       if (!style) throw new Error(`không đọc được câu trả lời: ${reply.text.slice(0, 1000)}`);

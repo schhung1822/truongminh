@@ -80,14 +80,20 @@ export function logoAiKey(normalizedKey: string): string {
  * gốc nên không cần cột CSDL riêng và vẫn nằm dưới "materials/" (công khai). Mỗi chất liệu có tối đa một bản cho mỗi số ô
  * và mỗi kiểu hàng, tạo khi cần rồi dùng lại. `version` đổi thì tạo bản mới.
  */
-export function refTagKey(referenceKey: string, cell: number, kind: "ENGRAVE" | "CUT", version: string): string {
-  return referenceKey.replace(/\.[a-z0-9]+$/i, "") + `-tag-${version}-c${cell}-${kind === "CUT" ? "cut" : "eng"}.jpg`;
+export function refTagKey(referenceKey: string, cell: number, kind: "ENGRAVE" | "CUT", version: string, span = 1): string {
+  // chất liệu vẽ nhiều biến thể (D170) chiếm `span` ô liền nhau và mang dải "CELLS n-m": key riêng, key của ô đơn giữ nguyên
+  const cells = span > 1 ? `c${cell}x${span}` : `c${cell}`;
+  return referenceKey.replace(/\.[a-z0-9]+$/i, "") + `-tag-${version}-${cells}-${kind === "CUT" ? "cut" : "eng"}.jpg`;
 }
 
-/** Mọi bản gắn nhãn có thể có của một ảnh tham chiếu (10 ô x 2 kiểu hàng), để xóa theo khi ảnh tham chiếu bị xóa hoặc thay. */
+/** Mọi bản gắn nhãn có thể có của một ảnh tham chiếu (10 ô x 2 kiểu hàng, kể cả dải nhiều ô của biến thể), để xóa theo khi ảnh tham chiếu bị xóa hoặc thay. */
 export function refTagKeys(referenceKey: string, version: string): string[] {
   const keys: string[] = [];
-  for (let cell = 1; cell <= 10; cell++) for (const kind of ["ENGRAVE", "CUT"] as const) keys.push(refTagKey(referenceKey, cell, kind, version));
+  for (let cell = 1; cell <= 10; cell++) {
+    for (const kind of ["ENGRAVE", "CUT"] as const) {
+      for (let span = 1; span <= 4 && cell + span - 1 <= 10; span++) keys.push(refTagKey(referenceKey, cell, kind, version, span));
+    }
+  }
   return keys;
 }
 

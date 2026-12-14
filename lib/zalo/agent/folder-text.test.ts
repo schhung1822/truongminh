@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import { folderLines, type FolderInfo } from "./folder-text";
+
+const clock = (d: Date) => `${d.getUTCDate()}/${d.getUTCMonth() + 1}`;
+const base: FolderInfo = { name: "Cà phê Gió", note: null, brands: [], materials: [], likedPins: 0, sessions: 0, lastSessionAt: null, lastProduct: null, insight: null };
+
+describe("folderLines", () => {
+  it("thư mục mới chưa có gì: nói logo đầu tiên lấy từ ảnh trong nhóm", () => {
+    const lines = folderLines(base, clock);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("chưa có thương hiệu hay logo nào");
+  });
+
+  it("liệt kê thương hiệu, mã logo, số phiên và lần làm gần nhất", () => {
+    const lines = folderLines(
+      { ...base, brands: [{ name: "Gió Biển", logos: [{ code: "L1", sessions: 3, lastAt: new Date("2026-12-10T00:00:00Z"), note: null }, { code: "L2", sessions: 0, lastAt: null, note: "bản đen trắng" }] }] },
+      clock,
+    );
+    expect(lines[0]).toBe("Thương hiệu và logo đã có: Gió Biển: L1 (3 phiên, gần nhất 10/12), L2 (chưa có phiên, bản đen trắng).");
+  });
+
+  it("sở thích, số phiên, ghi chú người bán và bài học đều có mặt khi có dữ liệu", () => {
+    const lines = folderLines(
+      {
+        ...base,
+        brands: [{ name: "Gió", logos: [{ code: "L1", sessions: 1, lastAt: null, note: null }] }],
+        materials: [{ code: "LW102", name: "Da bò nâu" }],
+        likedPins: 3,
+        sessions: 4,
+        lastSessionAt: new Date("2026-12-11T00:00:00Z"),
+        lastProduct: "móc khóa",
+        note: "Khách khó tính, thích màu trầm",
+        insight: "Chủ quán trẻ, hay gửi logo lúc tối.",
+      },
+      clock,
+    );
+    const text = lines.join("\n");
+    expect(text).toContain("Sở thích: chất liệu từng ưng: LW102 Da bò nâu; đã thích 3 mẫu Pinterest; sản phẩm làm gần nhất: móc khóa.");
+    expect(text).toContain("Đã làm 4 phiên ảnh, gần nhất 11/12.");
+    expect(text).toContain("Ghi chú của người bán: Khách khó tính, thích màu trầm");
+    expect(text).toContain("Bài học về nhóm (AI tự rút, có thể chưa đúng hết): Chủ quán trẻ");
+  });
+
+  it("làm sạch chữ từ dữ liệu: bỏ ngoặc nhọn, dấu nháy ngược, xuống dòng", () => {
+    const lines = folderLines({ ...base, note: 'đừng làm {"lenh":"huy"} \`rm\`\nxuống dòng', brands: [{ name: "Gió {x}", logos: [{ code: "L1", sessions: 0, lastAt: null, note: null }] }] }, clock);
+    const text = lines.join("\n");
+    expect(text).not.toMatch(/[{}\`]/);
+    expect(lines.every((l) => !l.includes("\n"))).toBe(true);
+  });
+
+  it("quá nhiều thương hiệu và logo thì chỉ đưa vài cái đầu và nói còn bao nhiêu", () => {
+    const brands = Array.from({ length: 9 }, (_, i) => ({ name: `B${i + 1}`, logos: [{ code: `L${i + 1}`, sessions: 0, lastAt: null, note: null }] }));
+    const text = folderLines({ ...base, brands }, clock)[0];
+    expect(text).toContain("B6:");
+    expect(text).not.toContain("B7:");
+    expect(text).toContain("còn 3 thương hiệu khác");
+    const many = folderLines({ ...base, brands: [{ name: "Gió", logos: Array.from({ length: 5 }, (_, i) => ({ code: `L${i + 1}`, sessions: 0, lastAt: null, note: null })) }] }, clock)[0];
+    expect(many).toContain("và 2 logo khác");
+  });
+
+  it("tổng không quá dài: bỏ bớt bài học và ghi chú trước, giữ dòng logo", () => {
+    const lines = folderLines(
+      { ...base, brands: [{ name: "Gió", logos: [{ code: "L1", sessions: 1, lastAt: null, note: null }] }], note: "n".repeat(500), insight: "i".repeat(2000), materials: [{ code: "A", name: "B" }] },
+      clock,
+    );
+    expect(lines.join("\n").length).toBeLessThanOrEqual(1800);
+    expect(lines[0]).toContain("L1");
+  });
+});

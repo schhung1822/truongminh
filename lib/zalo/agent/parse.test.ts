@@ -158,3 +158,33 @@ describe("resolvePicks với catalog đánh số liên tục (D155)", () => {
     expect(sampleRanges([{ imageNumber: 1, firstNumber: 9, cells: cells(1, "z") }])).toBe("9");
   });
 });
+
+describe("catalog có chất liệu biến thể (D170): số mẫu tính theo chất liệu, không theo ô", () => {
+  const cell = (id: string, variant?: "a" | "b" | "c" | "d") => ({ materialId: id, code: id.toUpperCase(), name: `Mẫu ${id}`, ...(variant ? { variant } : {}) });
+  // ảnh 1: mẫu 1 (x1), mẫu 2 = g1a..g1d (4 ô), mẫu 3 (x2); ảnh 2: mẫu 4 = g2a, g2b, mẫu 5 (x3)
+  const VAR: CatalogImageCells[] = [
+    { imageNumber: 1, firstNumber: 1, cells: [cell("x1"), cell("g1", "a"), cell("g1", "b"), cell("g1", "c"), cell("g1", "d"), cell("x2")] },
+    { imageNumber: 2, firstNumber: 4, cells: [cell("g2", "a"), cell("g2", "b"), cell("x3")] },
+  ];
+
+  it("khoảng số mẫu đếm theo chất liệu: ảnh 1 có 6 ô nhưng chỉ có mẫu 1-3, ảnh 2 có mẫu 4-5", () => {
+    expect(sampleRanges(VAR)).toBe("1-3, 4-5");
+  });
+
+  it('"14b" hay "14" đều là chất liệu số 14: chọn trúng chất liệu, chỉ một lần dù chọn nhiều biến thể', () => {
+    const r = resolvePicks(VAR, [{ image: null, cells: [2, 3, 5] }], []);
+    expect(r.ok && r.materials.map((m) => [m.materialId, m.number])).toEqual([
+      ["g1", 2],
+      ["x2", 3],
+      ["x3", 5],
+    ]);
+  });
+
+  it("số sau chất liệu biến thể không bị lệch: mẫu 4 là g2, mẫu 5 là x3; số 6 không có", () => {
+    const r = resolvePicks(VAR, [{ image: null, cells: [4] }], []);
+    expect(r.ok && r.materials[0].materialId).toBe("g2");
+    const bad = resolvePicks(VAR, [{ image: null, cells: [6] }], []);
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.error).toContain("1-3, 4-5");
+  });
+});

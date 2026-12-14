@@ -31,6 +31,8 @@ export type ExistingMaterial = {
   surfaceFinish: string | null;
   surfacePattern: string | null;
   colorCount: string | null;
+  /** số biến thể ảnh mẫu 1-4 (D170) */
+  variantCount: number;
   frontColorName: string | null;
   frontColorFamily: string | null;
   frontColorConfidence: string | null;
@@ -265,6 +267,7 @@ export function planMaterialsImport(
       surfaceFinish: v.surfaceFinish,
       surfacePattern: v.surfacePattern,
       colorCount: v.colorCount,
+      variantCount: v.variantCount,
       frontColorName: v.frontColorName,
       frontColorFamily: v.frontColorFamily,
       frontColorConfidence: v.frontColorConfidence,

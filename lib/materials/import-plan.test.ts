@@ -9,7 +9,7 @@ const options: OptionRow[] = OPTION_TYPES.flatMap((type) => DEFAULT_OPTIONS[type
 
 const mat = (over: Partial<ExistingMaterial> = {}): ExistingMaterial => ({
   id: "id1", code: "ZY-15", name: "ZY 15", descHuman: "", thicknessMm: 0.74, isActive: true, sortOrder: 5, groupName: "Nhựa", printTech: "Khắc laser",
-  baseMaterial: "nhua", technique: "khac-laser", surfaceFinish: null, surfacePattern: null, colorCount: null, frontColorName: null, frontColorFamily: null,
+  baseMaterial: "nhua", technique: "khac-laser", surfaceFinish: null, surfacePattern: null, colorCount: null, variantCount: 1, frontColorName: null, frontColorFamily: null,
   frontColorConfidence: null, backColorName: null, backColorFamily: null, backColorConfidence: null, seriesCode: null, aiVisualNote: null, photoIssue: null,
   classifyConfidence: null, needsReview: false, reviewNote: null, styleTags: [],
   stockWidthMm: null, stockHeightMm: null, stockPrice: null, edgeMarginMm: null, gapMm: null, allowRotate: true,
@@ -221,11 +221,38 @@ describe("planMaterialsImport: thông số tấm", () => {
   });
 });
 
+describe("planMaterialsImport: số biến thể ảnh mẫu (D170)", () => {
+  it("cột variantCount đổi được qua CSV; nhập đúng giá trị hiện có thì không đổi gì", () => {
+    expect(updateOf(plan("code,variantCount\nZY-15,3\n", [mat()])[0]).data).toEqual({ variantCount: 3 });
+    expect(plan("code,variantCount\nZY-15,1\n", [mat()])[0].kind).toBe("unchanged");
+    expect(plan("code,variantCount\nZY-15,4\n", [mat({ variantCount: 4 })])[0].kind).toBe("unchanged");
+  });
+
+  it("nhận tên cột tiếng Việt, ô trống giữ nguyên, [xoa] về 1 biến thể (cột không cho trống)", () => {
+    expect(updateOf(plan("code,soBienThe\nZY-15,2\n", [mat()])[0]).data).toEqual({ variantCount: 2 });
+    expect(plan("code,variantCount,surfaceFinish\nZY-15,,mo\n", [mat({ variantCount: 3 })])[0]).toMatchObject({ kind: "update", data: { surfaceFinish: "mo" } });
+    expect(updateOf(plan("code,variantCount\nZY-15,[xoa]\n", [mat({ variantCount: 3 })])[0]).data).toEqual({ variantCount: 1 });
+  });
+
+  it("giá trị ngoài 1-4 hoặc không phải số thì báo lỗi bằng tiếng Việt, không ghi", () => {
+    for (const bad of ["0", "5", "nhiều"]) {
+      const p = plan(`code,variantCount\nZY-15,${bad}\n`, [mat()])[0];
+      expect(p.kind).toBe("error");
+      expect(p.kind === "error" && p.message).toMatch(/Số biến thể/);
+    }
+  });
+
+  it("dòng thêm mới mang theo số biến thể đã nhập", () => {
+    const p = plan("code,name,variantCount\nMOI-1,Decal dải màu,4\n", [])[0];
+    expect(p).toMatchObject({ kind: "create", data: { variantCount: 4 } });
+  });
+});
+
 describe("xuất rồi nhập lại (round trip)", () => {
   const exported: ExistingMaterial[] = [
     stocked({
       id: "a", code: "A-1", name: 'Nhựa, đen "mờ"', stockPrice: 1500000.5, stockWidthMm: 297.5, allowRotate: false, styleTags: ["toi-gian", "sang-trong"],
-      surfaceFinish: "mo", colorCount: "TWO", needsReview: true, reviewNote: "xem lại",
+      surfaceFinish: "mo", colorCount: "TWO", variantCount: 3, needsReview: true, reviewNote: "xem lại",
     }),
     mat({ id: "b", code: "B-2", name: "Vải", thicknessMm: 0.5, sortOrder: 7 }), // chưa có dữ liệu tấm: các ô tấm để trống, allowRotate TRUE
     stocked({ id: "c", code: "C-3", name: "Mica", edgeMarginMm: 0, gapMm: 0 }), // 0 là số thật, không phải trống

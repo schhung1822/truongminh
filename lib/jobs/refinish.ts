@@ -8,7 +8,7 @@ import { mockupKey, thumbKey } from "@/lib/storage/keys";
 import { mapLimit } from "./async";
 import { renderFinal } from "./finish";
 import { compareSessionImages } from "./order";
-import type { LayoutSnapshot } from "./snapshot";
+import { numberCount, type LayoutSnapshot } from "./snapshot";
 
 /**
  * Vẽ lại ảnh hoàn thiện của các ảnh ĐÃ XONG trong một phiên từ ảnh gốc AI đang lưu, theo giao diện và cấu hình hiện tại
@@ -47,7 +47,7 @@ export async function refinishSession(
       let next = 1;
       for (const i of all) {
         renumber.set(i.id, next);
-        next += (i.layoutSnapshot as unknown as LayoutSnapshot).cells.length;
+        next += numberCount((i.layoutSnapshot as unknown as LayoutSnapshot).cells);
       }
     }
   }

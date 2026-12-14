@@ -15,7 +15,10 @@ export const REFERENCE_TAG_VERSION = "v1";
 
 const BADGE_BG = "#111111";
 
-export async function tagReference(reference: Buffer, opts: { cell: number; kind: "ENGRAVE" | "CUT" }): Promise<Buffer> {
+/** `span` > 1: chất liệu chiếm nhiều ô liền nhau làm biến thể (D170), dải ghi "CELLS 3-6" thay vì "CELL 3". */
+export async function tagReference(reference: Buffer, opts: { cell: number; kind: "ENGRAVE" | "CUT"; span?: number }): Promise<Buffer> {
+  const span = Math.max(1, Math.trunc(opts.span ?? 1));
+  const cellText = span > 1 ? `CELLS ${opts.cell}-${opts.cell + span - 1}` : `CELL ${opts.cell}`;
   const meta = await sharp(reference).metadata();
   const W = meta.width ?? 0;
   const H = meta.height ?? 0;
@@ -28,14 +31,14 @@ export async function tagReference(reference: Buffer, opts: { cell: number; kind
 
   // Chữ nhỏ dần cho tới khi cả ba phần nằm vừa bề ngang ảnh (ảnh hẹp khi một mặt là ảnh dọc)
   let size = Math.round(strip * 0.42);
-  let badge = await renderText({ text: `CELL ${opts.cell}`, size: Math.round(size * 1.25), weight: "bold", color: "#ffffff" });
+  let badge = await renderText({ text: cellText, size: Math.round(size * 1.25), weight: "bold", color: "#ffffff" });
   let left = await renderText({ text: leftText, size, weight: "semibold", color: "#111111" });
   let right = await renderText({ text: rightText, size, weight: "semibold", color: "#111111" });
   for (let i = 0; i < 6; i++) {
     const need = pad + badge.width + pad * 2 + pad + left.width + pad * 2 + right.width + pad;
     if (need <= W) break;
     size = Math.max(10, Math.round(size * 0.85));
-    badge = await renderText({ text: `CELL ${opts.cell}`, size: Math.round(size * 1.25), weight: "bold", color: "#ffffff" });
+    badge = await renderText({ text: cellText, size: Math.round(size * 1.25), weight: "bold", color: "#ffffff" });
     left = await renderText({ text: leftText, size, weight: "semibold", color: "#111111" });
     right = await renderText({ text: rightText, size, weight: "semibold", color: "#111111" });
   }

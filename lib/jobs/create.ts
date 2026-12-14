@@ -5,11 +5,14 @@ import { rebuildDesignImage } from "./design";
 import type { BuiltImage } from "./built";
 import { getActiveTemplate, type Template } from "./template";
 import { db } from "@/lib/db";
-import { buildMaterialsList, renderPrompt } from "@/lib/prompts/render";
+import { renderCatalogPrompt } from "@/lib/prompts/render";
 import { getSettings } from "@/lib/settings";
 import { ALL_MATERIALS_SHEET_NAME, AUTO_SHEET_LAYOUT, AUTO_SHEET_NAME, autoSheetLayout, MAX_REFERENCE_IMAGES } from "@/lib/image-options";
 import type { LabelPos, LabelStyle } from "@/lib/imaging/label-pos";
-import { partTitle, splitIntoImages } from "@/lib/sheets/split";
+import { partTitle } from "@/lib/sheets/split";
+import { planImages, type PlannedImage } from "@/lib/sheets/plan";
+import { numberCount } from "@/lib/imaging/cell-labels";
+import type { VariantLetter } from "@/lib/materials/variants";
 import { combinedPrompt, planTiles, stitchedAspect, stitchedGrid, taskCount, TILE_COLS, TILE_ROWS, type ImageTile } from "./tiles";
 import { canEditOwned } from "@/lib/permissions";
 import { fallbackImageNumber } from "./finish";
@@ -27,14 +30,13 @@ function findSheet(sheetId: string) {
 }
 
 /**
- * Các ảnh sẽ tạo từ trang mẫu HIỆN TẠI: chỉ lấy chất liệu đang bật và đã có ảnh tham chiếu (theo thứ tự trong trang),
- * rồi cắt thành từng ảnh theo số ô của bố cục. Trang ngắn ra một ảnh; trang dài (ví dụ 80 chất liệu, 8 ô) ra nhiều ảnh.
+ * Các chất liệu sẽ vẽ từ trang mẫu HIỆN TẠI: chỉ lấy chất liệu đang bật và đã có ảnh tham chiếu (theo thứ tự trong trang).
  * `onlyMaterialIds`: chỉ xét các chất liệu này (dùng khi tạo lại đúng một ảnh của trang dài).
  */
-async function loadSheetParts(
+async function loadSheetMaterials(
   sheetId: string,
   onlyMaterialIds?: string[],
-): Promise<{ error: string } | { sheet: SheetRow; parts: UsableMaterial[][] }> {
+): Promise<{ error: string } | { sheet: SheetRow; usable: UsableMaterial[] }> {
   const sheet = await findSheet(sheetId);
   if (!sheet) return { error: "Không tìm thấy trang mẫu." };
   if (!sheet.isActive) return { error: `Trang mẫu "${sheet.name}" đang tắt.` };
@@ -46,11 +48,24 @@ async function loadSheetParts(
   if (usable.length === 0) {
     return { error: `Trang mẫu "${sheet.name}" chưa có chất liệu nào đang bật và có ảnh tham chiếu.` };
   }
-  const parts = splitIntoImages(usable, sheet.cols, sheet.rows);
-  if (1 + parts[0].length > MAX_REFERENCE_IMAGES) {
+  return { sheet, usable };
+}
+
+/**
+ * Chia các chất liệu của một trang mẫu thành các ảnh (D170): theo số ô của bố cục, mỗi lần gửi AI tối đa 2 nhóm prompt,
+ * chất liệu có biến thể chiếm nhiều ô. Trang ngắn ra một ảnh; trang dài (ví dụ 80 chất liệu, 8 ô) ra nhiều ảnh.
+ */
+function planSheet(sheet: SheetRow, usable: UsableMaterial[], quality: boolean): { error: string } | { parts: PlannedImage<UsableMaterial>[] } {
+  const parts = planImages(usable, { cols: sheet.cols, rows: sheet.rows, quality });
+  if (parts.some((p) => 1 + new Set(p.cells.map((c) => c.material.id)).size > MAX_REFERENCE_IMAGES)) {
     return { error: `Trang mẫu "${sheet.name}" vượt giới hạn ${MAX_REFERENCE_IMAGES} ảnh tham chiếu.` };
   }
-  return { sheet, parts };
+  return { parts };
+}
+
+/** Các ô của một ảnh đã chia, dạng dữ liệu buildPartImage nhận: mỗi ô là chất liệu kèm chữ cái biến thể (nếu có). */
+export function partCells<T extends object>(image: PlannedImage<T>): (T & { variant?: VariantLetter })[] {
+  return image.cells.map((c) => (c.variant ? { ...c.material, variant: c.variant } : { ...c.material }));
 }
 
 /** Bố cục của một ảnh catalog: lấy từ trang mẫu, hoặc cố định cho phiên AI chọn chất liệu (sheetId = null, D115). */
@@ -68,6 +83,10 @@ export type PartMaterial = {
   backColorName?: string | null;
   backColorFamily?: string | null;
   surfaceFinish?: string | null;
+  /** số biến thể đã chọn của chất liệu (D170), chỉ để lập kế hoạch chia ảnh; ô thật mang `variant` */
+  variantCount?: number | null;
+  /** chữ cái biến thể của ô này (a-d), có khi chất liệu được vẽ nhiều ô */
+  variant?: VariantLetter;
 };
 
 const sheetLayout = (sheet: SheetRow): PartLayout => ({
@@ -79,7 +98,11 @@ const sheetLayout = (sheet: SheetRow): PartLayout => ({
   aspectRatio: sheet.aspectRatio,
 });
 
-/** Dựng dữ liệu một ảnh catalog (một đoạn chất liệu của trang mẫu hoặc của danh sách AI chọn): đánh số ô liên tục, sinh prompt từ mẫu. */
+/**
+ * Dựng dữ liệu một ảnh catalog (một đoạn chất liệu của trang mẫu hoặc của danh sách AI chọn): đánh số mẫu liên tục, sinh prompt
+ * từ mẫu. `materials` là các Ô theo thứ tự đọc (D170): chất liệu có biến thể chiếm nhiều ô liền nhau, mỗi ô mang `variant`.
+ * Mỗi lần gửi AI chỉ mang lời dặn của các nhóm có mặt trong nó (xem lib/prompts/groups.ts).
+ */
 export function buildPartImage(
   sheet: PartLayout,
   materials: PartMaterial[],
@@ -91,8 +114,12 @@ export function buildPartImage(
   logoIsBadge: boolean,
   label?: { pos?: LabelPos; style?: LabelStyle },
   /** quality = chế độ chất lượng cao (D120): AI vẽ từng mảnh 2 x 2 rồi ghép thành ảnh 2 cột; bỏ qua cols/rows/tỉ lệ của trang mẫu */
-  /** firstNumber = số của ô đầu tiên, đánh liên tục qua các ảnh của phiên (D155); bỏ trống = ảnh cũ đánh số riêng từ 1 */
-  opts: { quality?: boolean; firstNumber?: number } = {},
+  /**
+   * firstNumber = số mẫu đầu tiên, đánh liên tục qua các ảnh của phiên (D155); bỏ trống = ảnh cũ đánh số riêng từ 1.
+   * tiles = số ô của từng mảnh ở chế độ chất lượng cao, lấy từ kế hoạch chia ảnh (lib/sheets/plan.ts): biến thể của một chất
+   * liệu không được bị cắt đôi giữa hai mảnh nên mảnh không phải lúc nào cũng 4 ô; bỏ trống = chia đều từng 4 ô như trước
+   */
+  opts: { quality?: boolean; firstNumber?: number; tiles?: number[] } = {},
 ): { error: string } | { data: BuiltImage } {
   const quality = opts.quality === true && materials.length > 0;
   const grid = quality ? stitchedGrid(materials.length) : { cols: sheet.cols, rows: sheet.rows };
@@ -112,28 +139,29 @@ export function buildPartImage(
       name: m.name,
       groupName: m.groupName,
       printTech: m.printTech,
+      ...(m.variant ? { variant: m.variant } : {}),
     })),
   };
   let promptUsed: string;
   let tiles: ImageTile[] | null = null;
   try {
     if (quality) {
-      // mỗi mảnh có prompt riêng cho lưới 2 x 2 của nó: ảnh tham chiếu số 1 vẫn là logo, ô thứ k của MẢNH ứng với ảnh số k + 1
-      tiles = planTiles(materials.length).map((t) => ({
-        ...t,
-        prompt: renderPrompt(template.body, {
-          cols: TILE_COLS,
-          rows: TILE_ROWS,
-          materials_list: buildMaterialsList(materials.slice(t.from, t.from + t.count), { cols: TILE_COLS, rows: TILE_ROWS }, { badge: logoIsBadge }),
-        }),
-      }));
+      // mỗi mảnh có prompt riêng cho lưới 2 x 2 của nó, đánh số ô và ảnh tham chiếu lại từ đầu: ảnh số 1 vẫn là logo, các ảnh sau
+      // là chất liệu của mảnh (biến thể của một chất liệu dùng chung một ảnh)
+      const sizes = opts.tiles && opts.tiles.reduce((n, k) => n + k, 0) === materials.length ? opts.tiles : planTiles(materials.length).map((t) => t.count);
+      let from = 0;
+      tiles = sizes.map((count) => {
+        const tile = {
+          from,
+          count,
+          prompt: renderCatalogPrompt(template.body, { cols: TILE_COLS, rows: TILE_ROWS }, materials.slice(from, from + count), { badge: logoIsBadge }),
+        };
+        from += count;
+        return tile;
+      });
       promptUsed = combinedPrompt(tiles);
     } else {
-      promptUsed = renderPrompt(template.body, {
-        cols: sheet.cols,
-        rows: sheet.rows,
-        materials_list: buildMaterialsList(materials, { cols: sheet.cols, rows: sheet.rows }, { badge: logoIsBadge }),
-      });
+      promptUsed = renderCatalogPrompt(template.body, { cols: sheet.cols, rows: sheet.rows }, materials, { badge: logoIsBadge });
     }
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Không sinh được prompt." };
@@ -186,11 +214,15 @@ export async function createCatalogSession(
 
   const sheets = await db.sheet.findMany({ where: { id: { in: sheetIds } }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] });
   if (sheets.length === 0) return { error: "Không tìm thấy trang mẫu nào để tạo." };
-  const loaded: { sheet: SheetRow; parts: UsableMaterial[][] }[] = [];
+  const settings = await getSettings();
+  const quality = input.quality ?? settings.qualityDefault;
+  const loaded: { sheet: SheetRow; parts: PlannedImage<UsableMaterial>[] }[] = [];
   for (const s of sheets) {
-    const r = await loadSheetParts(s.id);
+    const r = await loadSheetMaterials(s.id);
     if ("error" in r) return { error: r.error };
-    loaded.push(r);
+    const planned = planSheet(r.sheet, r.usable, quality);
+    if ("error" in planned) return { error: planned.error };
+    loaded.push({ sheet: r.sheet, parts: planned.parts });
   }
 
   const totalImages = loaded.reduce((n, l) => n + l.parts.length, 0);
@@ -199,8 +231,6 @@ export async function createCatalogSession(
       error: `Các trang mẫu đã chọn sẽ tạo ${totalImages} ảnh, một phiên tối đa ${MAX_IMAGES_PER_SESSION} ảnh. Hãy chọn ít trang hơn.`,
     };
   }
-  const settings = await getSettings();
-  const quality = input.quality ?? settings.qualityDefault;
   let template: Template;
   try {
     template = await getActiveTemplate("CATALOG");
@@ -209,15 +239,16 @@ export async function createCatalogSession(
   }
 
   const built: BuiltImage[] = [];
-  // số của mẫu chạy liên tục qua mọi ảnh của phiên (D155): ảnh 1 là 1-8, ảnh 2 là 9-16...
+  // số của mẫu chạy liên tục qua mọi ảnh của phiên (D155): ảnh 1 là 1-8, ảnh 2 là 9-16...; mỗi chất liệu một số dù có nhiều biến thể (D170)
   let firstNumber = 1;
   for (const { sheet, parts } of loaded) {
-    for (const [i, materials] of parts.entries()) {
+    for (const [i, part] of parts.entries()) {
+      const cells = partCells(part);
       // số thứ tự ảnh trong phiên chạy liên tục qua các trang mẫu: Ảnh 1, Ảnh 2...
-      const r = buildPartImage(sheetLayout(sheet), materials, template, settings.imageModel, built.length + 1, { index: i + 1, total: parts.length }, logo.isBadge, undefined, { quality, firstNumber });
+      const r = buildPartImage(sheetLayout(sheet), cells, template, settings.imageModel, built.length + 1, { index: i + 1, total: parts.length }, logo.isBadge, undefined, { quality, firstNumber, tiles: part.tiles });
       if ("error" in r) return { error: r.error };
       built.push(r.data);
-      firstNumber += materials.length;
+      firstNumber += numberCount(cells);
     }
   }
   // hạn mức tính theo số tác vụ AI: ảnh chất lượng cao tốn mỗi mảnh một lượt
@@ -254,13 +285,12 @@ export async function createAllMaterialsSession(
 
   const materials = await db.material.findMany({ where: { isActive: true, referencePath: { not: null } }, orderBy: [{ sortOrder: "asc" }, { code: "asc" }] });
   if (materials.length === 0) return { error: "Chưa có chất liệu nào đang bật và có ảnh tham chiếu." };
-  const parts = splitIntoImages(materials, AUTO_SHEET_LAYOUT.cols, AUTO_SHEET_LAYOUT.rows);
+  const settings = await getSettings();
+  const quality = input.quality ?? settings.qualityDefault;
+  const parts = planImages(materials, { cols: AUTO_SHEET_LAYOUT.cols, rows: AUTO_SHEET_LAYOUT.rows, quality });
   if (parts.length > MAX_IMAGES_PER_SESSION) {
     return { error: `Tất cả ${materials.length} chất liệu sẽ tạo ${parts.length} ảnh, một phiên tối đa ${MAX_IMAGES_PER_SESSION} ảnh. Hãy dùng "Chọn bộ chất liệu" để tạo từng phần.` };
   }
-
-  const settings = await getSettings();
-  const quality = input.quality ?? settings.qualityDefault;
   let template: Template;
   try {
     template = await getActiveTemplate("CATALOG");
@@ -272,20 +302,21 @@ export async function createAllMaterialsSession(
   const built: BuiltImage[] = [];
   let firstNumber = 1;
   for (const [i, part] of parts.entries()) {
+    const cells = partCells(part);
     const r = buildPartImage(
       { sheetId: null, name: ALL_MATERIALS_SHEET_NAME, cols: layout.cols, rows: layout.rows, resolution: settings.defaultResolution, aspectRatio: layout.aspectRatio },
-      part,
+      cells,
       template,
       settings.imageModel,
       i + 1,
       { index: i + 1, total: parts.length },
       logo.isBadge,
       undefined,
-      { quality, firstNumber },
+      { quality, firstNumber, tiles: part.tiles },
     );
     if ("error" in r) return { error: r.error };
     built.push(r.data);
-    firstNumber += part.length;
+    firstNumber += numberCount(cells);
   }
   // hạn mức tính theo số tác vụ AI: ảnh chất lượng cao tốn mỗi mảnh một lượt
   const quotaError = await assertQuota(user, totalTasks(built));
@@ -328,22 +359,29 @@ export async function retryImage(user: SessionUser, imageId: string): Promise<{ 
     const oldSnap = old.layoutSnapshot as unknown as LayoutSnapshot;
     const oldIds = oldSnap.cells.map((c) => c.materialId);
     // ảnh thuộc trang dài (chia nhiều ảnh) thì chỉ tạo lại đúng đoạn chất liệu của ảnh đó; ảnh của trang ngắn dựng lại từ cả trang như cũ
-    let loaded = await loadSheetParts(old.sheetId, oldSnap.part ? oldIds : undefined);
-    // trang vừa được sửa dài ra: giữ đúng các chất liệu của ảnh cũ thay vì tạo thêm ảnh ngoài ý muốn
-    if (!("error" in loaded) && loaded.parts.length > 1) loaded = await loadSheetParts(old.sheetId, oldIds);
+    let loaded = await loadSheetMaterials(old.sheetId, oldSnap.part ? oldIds : undefined);
     if ("error" in loaded) return { error: loaded.error };
-    if (loaded.parts.length !== 1) return { error: "Trang mẫu đã đổi bố cục, hãy tạo phiên mới thay vì tạo lại ảnh này." };
+    let planned = planSheet(loaded.sheet, loaded.usable, quality);
+    if ("error" in planned) return { error: planned.error };
+    // trang vừa được sửa dài ra: giữ đúng các chất liệu của ảnh cũ thay vì tạo thêm ảnh ngoài ý muốn
+    if (planned.parts.length > 1) {
+      loaded = await loadSheetMaterials(old.sheetId, oldIds);
+      if ("error" in loaded) return { error: loaded.error };
+      planned = planSheet(loaded.sheet, loaded.usable, quality);
+      if ("error" in planned) return { error: planned.error };
+    }
+    if (planned.parts.length !== 1) return { error: "Trang mẫu đã đổi bố cục (hoặc có chất liệu vừa được đổi số biến thể), hãy tạo phiên mới thay vì tạo lại ảnh này." };
     const session = await db.consultSession.findUnique({ where: { id: old.sessionId }, select: { logo: { select: { isBadge: true } } } });
     const r = buildPartImage(
       sheetLayout(loaded.sheet),
-      loaded.parts[0],
+      partCells(planned.parts[0]),
       template,
       settings.imageModel,
       oldNumber,
       oldSnap.part ?? { index: 1, total: 1 },
       session?.logo.isBadge ?? false,
       { pos: oldSnap.labelPos, style: oldSnap.labelStyle },
-      { quality, firstNumber: oldSnap.firstNumber },
+      { quality, firstNumber: oldSnap.firstNumber, tiles: planned.parts[0].tiles },
     );
     if ("error" in r) return { error: r.error };
     built = r.data;
@@ -357,7 +395,8 @@ export async function retryImage(user: SessionUser, imageId: string): Promise<{ 
       return { error: e instanceof Error ? e.message : "Thiếu prompt." };
     }
     const oldSnap = old.layoutSnapshot as unknown as LayoutSnapshot;
-    const oldIds = oldSnap.cells.map((c) => c.materialId);
+    // chất liệu có biến thể chiếm nhiều ô cùng materialId: mỗi chất liệu chỉ lấy một lần
+    const oldIds = [...new Set(oldSnap.cells.map((c) => c.materialId))];
     const [rows, session] = await Promise.all([
       db.material.findMany({ where: { id: { in: oldIds }, isActive: true, referencePath: { not: null } } }),
       db.consultSession.findUnique({ where: { id: old.sessionId }, select: { logo: { select: { isBadge: true } } } }),
@@ -365,16 +404,19 @@ export async function retryImage(user: SessionUser, imageId: string): Promise<{ 
     const byId = new Map(rows.map((m) => [m.id, m]));
     const materials = oldIds.map((id) => byId.get(id)).filter((m): m is NonNullable<typeof m> => !!m);
     if (materials.length === 0) return { error: "Các chất liệu của ảnh này không còn dùng được, hãy tạo phiên mới." };
+    // sức chứa lấy theo lưới của ảnh cũ (ảnh chất lượng cao: lưới đã ghép, vừa đủ số ô của nó)
+    const planned = planImages(materials, { cols: oldSnap.cols, rows: oldSnap.rows, quality });
+    if (planned.length !== 1) return { error: "Có chất liệu vừa được đổi số biến thể nên ảnh này không còn vừa một ảnh, hãy tạo phiên mới." };
     const r = buildPartImage(
       { sheetId: null, name: AUTO_SHEET_NAME, cols: oldSnap.cols, rows: oldSnap.rows, resolution: old.resolution, aspectRatio: old.aspectRatio },
-      materials,
+      partCells(planned[0]),
       template,
       settings.imageModel,
       oldSnap.imageNumber ?? (await fallbackImageNumber(old.sessionId, old.id)),
       oldSnap.part ?? { index: 1, total: 1 },
       session?.logo.isBadge ?? false,
       { pos: oldSnap.labelPos, style: oldSnap.labelStyle },
-      { quality, firstNumber: oldSnap.firstNumber },
+      { quality, firstNumber: oldSnap.firstNumber, tiles: planned[0].tiles },
     );
     if ("error" in r) return { error: r.error };
     built = r.data;

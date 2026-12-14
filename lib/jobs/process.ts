@@ -103,6 +103,14 @@ async function submitGate(): Promise<number> {
   return reserveSubmitSlot(shared().throttle);
 }
 
+/**
+ * Ảnh tham chiếu chất liệu của các ô [from, from + count): mỗi CHẤT LIỆU một ảnh. Ô biến thể b, c, d (D170) dùng chung ảnh của ô a
+ * nên trong `urls` là null và không gửi thêm lần nữa.
+ */
+function refUrls(urls: (string | null)[], from: number, count: number): string[] {
+  return urls.slice(from, from + count).filter((u): u is string => u !== null);
+}
+
 /** Lưu trạng thái các mảnh của một ảnh chất lượng cao (mã tác vụ, ảnh đã tải về). */
 async function saveTiles(imageId: string, tiles: ImageTile[]): Promise<void> {
   await db.generatedImage.update({ where: { id: imageId }, data: { tiles: tiles as unknown as Prisma.InputJsonValue } });
@@ -114,7 +122,7 @@ async function saveTiles(imageId: string, tiles: ImageTile[]): Promise<void> {
  * gửi trùng mảnh đã gửi (không tốn tiền hai lần). Mảnh đã có ảnh (path) hoặc đang chạy (taskId) được giữ nguyên.
  * Trả false nếu phải dừng giữa chừng để chờ tới lượt (ảnh đã được hẹn giờ gửi lại).
  */
-async function submitTiles(img: { id: string; model: string; resolution: string }, tiles: ImageTile[], logoUrl: string, materialUrls: string[]): Promise<boolean> {
+async function submitTiles(img: { id: string; model: string; resolution: string }, tiles: ImageTile[], logoUrl: string, materialUrls: (string | null)[]): Promise<boolean> {
   let first = true; // suất gửi của mảnh đầu đã được giữ ở cổng giữ nhịp chung của submitImage
   for (const tile of tiles) {
     if (tile.path || tile.taskId) continue;
@@ -129,7 +137,7 @@ async function submitTiles(img: { id: string; model: string; resolution: string 
     const { taskId } = await getProvider().createTask({
       model: img.model,
       prompt: tile.prompt,
-      inputUrls: [logoUrl, ...materialUrls.slice(tile.from, tile.from + tile.count)], // ảnh 1 là logo, sau đó đúng các chất liệu của mảnh
+      inputUrls: [logoUrl, ...refUrls(materialUrls, tile.from, tile.count)], // ảnh 1 là logo, sau đó đúng các chất liệu của mảnh
       aspectRatio: TILE_ASPECT,
       resolution: img.resolution,
       callbackUrl: callbackUrl(),
@@ -211,7 +219,8 @@ export async function submitImage(imageId: string): Promise<void> {
     const pinterestPinIds = img.kind === "DESIGN" ? getStyleRefPinIds(snapshot) : [];
     // Logo theo mẫu tham chiếu (D146): ảnh mẫu người dùng tải lên là ảnh tham chiếu số 2, ngay sau logo
     const sampleRef = img.kind === "DESIGN" ? snapshot.design?.refLogo : undefined;
-    if (1 + (sampleRef ? 1 : 0) + snapshot.cells.length + pinterestPinIds.length > MAX_REFERENCE_IMAGES) {
+    const distinctMaterials = new Set(snapshot.cells.map((c) => c.materialId)).size; // biến thể của một chất liệu dùng chung một ảnh
+    if (1 + (sampleRef ? 1 : 0) + distinctMaterials + pinterestPinIds.length > MAX_REFERENCE_IMAGES) {
       throw new NoReferenceError(`(quá giới hạn ${MAX_REFERENCE_IMAGES} ảnh tham chiếu)`);
     }
     const materials = await db.material.findMany({ where: { id: { in: snapshot.cells.map((c) => c.materialId) } } });
@@ -226,12 +235,20 @@ export async function submitImage(imageId: string): Promise<void> {
     };
     // Chờ MỌI ảnh tham chiếu rồi mới xét lỗi: chất liệu nào mất file trong kho thì gom hết vào một câu báo, để quản trị viên
     // sửa một lượt thay vì mỗi lần bấm Tạo lại chỉ biết thêm một chất liệu (D128).
+    // Ô biến thể b, c, d (D170) nối tiếp ô a của cùng chất liệu: dùng chung ảnh tham chiếu của ô a (dải nhãn ghi "CELLS n-m"), không có ảnh riêng.
+    const continuesPrev = (i: number) => i > 0 && !!snapshot.cells[i].variant && snapshot.cells[i].variant !== "a";
+    const spanOf = (i: number) => {
+      let n = 1;
+      while (i + n < snapshot.cells.length && continuesPrev(i + n)) n++;
+      return n;
+    };
     const prepared = await Promise.allSettled([
       ensureLogoUrl(img.session.logo),
-      ...snapshot.cells.map(async (c, i) => {
+      ...snapshot.cells.map(async (c, i): Promise<string | null> => {
+        if (continuesPrev(i)) return null;
         const m = byId.get(c.materialId);
         if (!m) throw new NoReferenceError(c.code);
-        return img.kind === "SHEET" ? ensureTaggedMaterialUrl(m, cellNumber(i), finishKindOf(m)) : ensureMaterialUrl(m);
+        return img.kind === "SHEET" ? ensureTaggedMaterialUrl(m, cellNumber(i), finishKindOf(m), spanOf(i)) : ensureMaterialUrl(m);
       }),
     ]);
     const lostFiles = prepared.flatMap((p) => (p.status === "rejected" && p.reason instanceof MissingReferenceFileError ? [p.reason.code] : []));
@@ -239,7 +256,7 @@ export async function submitImage(imageId: string): Promise<void> {
     const [logoUrl, ...materialUrls] = prepared.map((p) => {
       if (p.status === "rejected") throw p.reason;
       return p.value;
-    });
+    }) as [string, ...(string | null)[]];
 
     // Ảnh thiết kế có chọn (các) ảnh phong cách tham khảo (Pinterest): thêm làm ảnh tham chiếu cuối cùng, đúng thứ
     // tự đã chọn. Không được âm thầm bỏ qua vì prompt đang trỏ đúng tới các ảnh này; thiếu ảnh thì kết quả sẽ sai
@@ -268,7 +285,7 @@ export async function submitImage(imageId: string): Promise<void> {
 
     const sampleUrls = sampleRef ? [await ensureStoredImageUrl(sampleRef.samplePath, "Ảnh mẫu tham chiếu")] : [];
     // ảnh 1 là logo, (ảnh mẫu tham chiếu nếu là logo theo mẫu), sau đó theo đúng thứ tự ô, cuối cùng (các) ảnh phong cách tham khảo nếu có
-    await send([logoUrl, ...sampleUrls, ...materialUrls, ...styleRefUrls]);
+    await send([logoUrl, ...sampleUrls, ...refUrls(materialUrls, 0, materialUrls.length), ...styleRefUrls]);
   } catch (e) {
     if (e instanceof ProviderRateLimitError) {
       // kie.ai báo gửi quá nhanh: cả hệ thống nghỉ một lúc, ảnh này chờ lâu dần rồi gửi lại (không tính lần thử lại)

@@ -245,6 +245,23 @@ describe("finishImage", () => {
     expect((await draw(5)).equals(await draw(1))).toBe(false);
     expect((await draw(1)).equals(await draw(undefined))).toBe(true);
   });
+  it("ô biến thể mang nhãn 1a, 1b... (D170): ảnh khác ảnh không biến thể ở cả huy hiệu số lẫn chú giải", async () => {
+    const src = await original(800, 1200);
+    const variantCells = cells.map((c, i) => ({ ...c, variant: "abcd"[i] }));
+    const plainNumber = await finishImage({ ...common, original: src, labelMode: "number" });
+    const variantNumber = await finishImage({ ...common, cells: variantCells, original: src, labelMode: "number" });
+    const header = Math.round(800 * HEADER_RATIO);
+    // ô thứ hai: "2" đổi thành "1b"
+    expect(await diffCount(plainNumber, variantNumber, { left: 400, top: header, width: 120, height: 70 })).toBeGreaterThan(20);
+    // chế độ chú giải: vẫn ra ảnh đúng bề rộng, và khác bản không biến thể
+    const plainLegend = await finishImage({ ...common, original: src, labelMode: "legend" });
+    const variantLegend = await finishImage({ ...common, cells: variantCells, original: src, labelMode: "legend" });
+    expect((await sharp(variantLegend).metadata()).width).toBe(800);
+    expect(plainLegend.equals(variantLegend)).toBe(false);
+    // số bắt đầu từ firstNumber vẫn đúng với ô biến thể: 9a, 9b...
+    const from9 = await finishImage({ ...common, cells: variantCells, original: src, labelMode: "number", firstNumber: 9 });
+    expect(variantNumber.equals(from9)).toBe(false);
+  });
   it("số trên ô chạy tiếp từ firstNumber: ảnh thứ hai của phiên bắt đầu từ 9 thay vì 1", async () => {
     const src = await original(800, 1200);
     const from1 = await finishImage({ ...common, original: src, labelMode: "number" });

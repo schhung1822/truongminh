@@ -42,6 +42,7 @@ export default async function EditMaterialPage({ params }: { params: Promise<{ i
           surfaceFinish: m.surfaceFinish,
           surfacePattern: m.surfacePattern,
           colorCount: m.colorCount,
+          variantCount: m.variantCount,
           frontColorName: m.frontColorName,
           frontColorFamily: m.frontColorFamily,
           frontColorConfidence: m.frontColorConfidence,

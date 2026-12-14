@@ -1,0 +1,38 @@
+import "server-only";
+import type { TQuote } from "zca-js";
+import { db } from "@/lib/db";
+import { personalMessageId } from "./classify";
+import { describeQuoted, pickQuotedRow, readQuoteRef, type QuotedContext } from "./quote-ref";
+
+/**
+ * Tìm tin mà người ra lệnh đang trả lời (reply) trong một nhóm của tài khoản cá nhân và mô tả cho trợ lý (D168).
+ * Tin gốc tìm theo mã tin, không thấy thì theo giờ gửi và người gửi; trong CSDL còn cả ảnh đã tải về nên dùng được luôn.
+ * Mọi lỗi (CSDL, dữ liệu lạ) đều thành null: lệnh vẫn chạy như không có tin được trả lời, không bao giờ vì thế mà hỏng.
+ */
+export async function resolveQuoted(opts: { groupId: string; accountId: string; ownUid: string; askerUid: string; quote: TQuote | undefined }): Promise<QuotedContext | null> {
+  const ref = readQuoteRef(opts.quote);
+  if (!ref) return null;
+  try {
+    const byTime = ref.ts
+      ? [{ createdAt: new Date(ref.ts), ...(ref.ownerId && ref.ownerId !== opts.ownUid ? { senderId: ref.ownerId } : { direction: "OUT" as const }) }]
+      : [];
+    const byId = ref.msgId ? [{ zaloMessageId: personalMessageId(opts.accountId, ref.msgId) }] : [];
+    const where = [...byId, ...byTime];
+    const row =
+      where.length > 0
+        ? pickQuotedRow(
+            await db.zaloMessage.findMany({
+              where: { contactId: opts.groupId, OR: where },
+              select: { id: true, direction: true, author: true, kind: true, text: true, mediaPath: true, senderName: true, senderId: true, createdAt: true, zaloMessageId: true },
+              take: 5,
+            }),
+            ref,
+            opts.accountId,
+          )
+        : null;
+    return describeQuoted(ref, row, opts.askerUid);
+  } catch (e) {
+    console.error("Zalo cá nhân: không đọc được tin được trả lời:", e instanceof Error ? e.message : e);
+    return null;
+  }
+}

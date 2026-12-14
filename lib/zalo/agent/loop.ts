@@ -50,6 +50,8 @@ export const MAX_STEPS = 6;
 export type TurnUsage = { promptTokens: number; completionTokens: number; steps: number };
 
 const NOT_UNDERSTOOD = 'Em chưa hiểu ý anh/chị. Nói rõ hơn giúp em, ví dụ "tạo ảnh cho khách Minh theo mẫu khách từng ưng" hoặc "làm catalog cho logo này". Chưa chắc gõ sao thì nhắn "mẫu lệnh", em gửi sẵn tin để chép.';
+/** Nhiều lệnh cùng lúc làm lượt hỏi AI phải xếp hàng lâu (D167): báo một lần để người ra lệnh biết bot không bỏ quên. */
+const QUEUED_NOTICE = "Em đang nhận nhiều việc cùng lúc nên lệnh của anh/chị đã vào hàng chờ, em làm ngay khi tới lượt ạ.";
 const TOO_LONG = "Việc này em xử lý chưa xong trong một lượt. Anh/chị nhắn lại ngắn gọn từng bước giúp em nhé.";
 const OLD_RESULT = "(dữ liệu cũ đã lược bỏ; cần số liệu thì gọi lại công cụ)";
 
@@ -185,7 +187,7 @@ export async function runAssistantTurn(input: {
     const planned = quickCall(quick, {
       freshImage: !!newestAt && !isStaleImage(newestAt),
       anyImage: !!ctx.logoMsg || !!ctx.lostImageAt,
-      recentImages: quick.kind === "theo_mau" ? await recentImageCount(ctx.chat.id) : 0,
+      recentImages: quick.kind === "theo_mau" ? await recentImageCount(ctx.chat, ctx.staff, ctx.pinnedImage) : 0,
       pending: !!thread.pending,
     });
     if (planned) {
@@ -197,6 +199,7 @@ export async function runAssistantTurn(input: {
     }
   }
 
+  let queuedNoticeSent = false;
   let formatRemindersLeft = 1;
   let nudgesLeft = 1;
   for (let step = 0; step < MAX_STEPS; step++) {
@@ -205,7 +208,15 @@ export async function runAssistantTurn(input: {
     let raw: string;
     try {
       await input.typing?.();
-      const r = await chat.complete({ model, messages: [{ role: "system", content: [textPart(system)] }, ...toChat([...trimThread(history), ...turn])] });
+      const r = await chat.complete({
+        model,
+        messages: [{ role: "system", content: [textPart(system)] }, ...toChat([...trimThread(history), ...turn])],
+        onQueued: () => {
+          if (queuedNoticeSent) return;
+          queuedNoticeSent = true;
+          void ctx.say(QUEUED_NOTICE).catch(() => {});
+        },
+      });
       usage.promptTokens += r.promptTokens;
       usage.completionTokens += r.completionTokens;
       usage.steps++;

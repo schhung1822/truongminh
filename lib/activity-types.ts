@@ -37,6 +37,8 @@ export const ACTIVITY = {
   ZALO_BOT_OWNER: { label: "Đổi chủ bot Zalo", group: "connection", tone: "normal" },
   ZALO_BOT_REMOVE: { label: "Gỡ bot Zalo", group: "connection", tone: "warn" },
   ZALO_ACCOUNT_REMOVE: { label: "Xóa tài khoản Zalo cá nhân", group: "connection", tone: "warn" },
+  ZALO_GROUP_AGENT: { label: "Bật / tắt trợ lý trong một nhóm Zalo cá nhân", group: "connection", tone: "warn" },
+  ZALO_ACCOUNT_AGENT: { label: "Bật / tắt trợ lý trên Zalo cá nhân", group: "connection", tone: "warn" },
   ZALO_PAIR: { label: "Ghép nối Zalo với tài khoản", group: "connection", tone: "normal" },
   ZALO_UNPAIR: { label: "Gỡ ghép nối Zalo", group: "connection", tone: "normal" },
   ZALO_BOT_ACCESS: { label: "Đổi quyền dùng bot Zalo", group: "connection", tone: "warn" },

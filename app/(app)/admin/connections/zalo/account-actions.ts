@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { logActivity } from "@/lib/activity";
 import { requireAdmin } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
+import { BOT_ROLE_LABEL, isBotRole, type BotRole } from "@/lib/zalo/bot-roles";
+import { ensureGroupFolder } from "@/lib/zalo/personal/folder";
 import { connectAccount, disconnectAccount } from "@/lib/zalo/personal/manager";
 
 type Result = { error?: string; ok?: string };
@@ -38,6 +40,66 @@ export async function removeAccountAction(id: string): Promise<Result> {
   if (removed) await logActivity({ actor: admin, action: "ZALO_ACCOUNT_REMOVE", target: removed.phone ? `${removed.name} (${removed.phone})` : removed.name });
   refresh();
   return { ok: "Đã xóa tài khoản và các hội thoại của nó." };
+}
+
+/**
+ * Bật, đổi vai trò hoặc tắt trợ lý Zalo trên một tài khoản cá nhân (D165). `role` trống = tắt (mặc định của mọi tài khoản).
+ * Có hiệu lực từ tin kế tiếp. Bật thì nhân viên đã ghép nối nhắn riêng, hoặc @tag tài khoản trong nhóm, là ra lệnh được.
+ */
+export async function setAccountAgentAction(id: string, role: string | null): Promise<Result> {
+  const admin = await requireAdmin();
+  if (role !== null && !isBotRole(role)) return { error: "Vai trò không hợp lệ." };
+  let name: string;
+  try {
+    name = (await db.zaloAccount.update({ where: { id }, data: { agentRole: role }, select: { name: true } })).name;
+  } catch {
+    return { error: "Không tìm thấy tài khoản." };
+  }
+  await logActivity({ actor: admin, action: "ZALO_ACCOUNT_AGENT", target: name, detail: role ? BOT_ROLE_LABEL[role as BotRole] : "Tắt" });
+  refresh();
+  return { ok: role ? `Đã bật trợ lý trên "${name}" với vai trò "${BOT_ROLE_LABEL[role as BotRole]}".` : `Đã tắt trợ lý trên "${name}". Tin vẫn về Hộp thư như trước.` };
+}
+
+/** `folder`: tên thư mục khách của nhóm (D171), null = chưa có */
+export type GroupRow = { id: string; name: string; mode: "CUSTOMER" | "INTERNAL" | null; lastMessageAt: string | null; folder: string | null };
+
+/** Các nhóm mà tài khoản đã nhận tin (nhóm chưa có tin nào từ lúc kết nối thì chưa hiện), nhóm đang bật xếp trước. */
+export async function listAccountGroupsAction(accountId: string): Promise<{ error?: string; groups?: GroupRow[] }> {
+  await requireAdmin();
+  const rows = await db.zaloContact.findMany({
+    where: { accountId, chatType: "GROUP" },
+    orderBy: [{ lastMessageAt: { sort: "desc", nulls: "last" } }],
+    take: 1000,
+    select: { id: true, displayName: true, agentMode: true, lastMessageAt: true, customer: { select: { name: true } } },
+  });
+  const groups: GroupRow[] = rows
+    .map((r) => ({ id: r.id, name: r.displayName, mode: r.agentMode === "CUSTOMER" || r.agentMode === "INTERNAL" ? r.agentMode : null, lastMessageAt: r.lastMessageAt ? r.lastMessageAt.toISOString() : null, folder: r.customer?.name ?? null }) satisfies GroupRow)
+    .sort((a, b) => Number(!!b.mode) - Number(!!a.mode));
+  return { groups };
+}
+
+/**
+ * Bật, đổi loại hoặc tắt trợ lý trong MỘT nhóm của tài khoản cá nhân (D166). `mode` trống = tắt (mặc định của mọi nhóm).
+ * CUSTOMER = nhóm có khách (trợ lý giấu thông tin nội bộ); INTERNAL = nhóm nội bộ của xưởng. Có hiệu lực từ tin kế tiếp.
+ * Bật kiểu CUSTOMER thì nhóm có luôn thư mục khách mang tên nhóm (D171): lập mới, hoặc nhận khách có sẵn trùng đúng tên.
+ */
+export async function setGroupAgentModeAction(contactId: string, mode: string | null): Promise<Result> {
+  const admin = await requireAdmin();
+  if (mode !== null && mode !== "CUSTOMER" && mode !== "INTERNAL") return { error: "Loại nhóm không hợp lệ." };
+  const group = await db.zaloContact.findFirst({ where: { id: contactId, accountId: { not: null }, chatType: "GROUP" }, select: { displayName: true, account: { select: { name: true } } } });
+  if (!group) return { error: "Không tìm thấy nhóm này." };
+  await db.zaloContact.update({ where: { id: contactId }, data: { agentMode: mode } });
+  const folder = mode === "CUSTOMER" ? await ensureGroupFolder(contactId, admin).catch(() => null) : null;
+  const folderNote = folder ? (folder.created ? `Thư mục khách "${folder.name}" đã được lập.` : `Nhóm dùng thư mục khách có sẵn "${folder.name}".`) : "";
+  await logActivity({
+    actor: admin,
+    action: "ZALO_GROUP_AGENT",
+    target: `${group.displayName} (${group.account?.name ?? "Zalo cá nhân"})`,
+    detail: `${mode === "CUSTOMER" ? "Bật: nhóm có khách" : mode === "INTERNAL" ? "Bật: nhóm nội bộ" : "Tắt"}${folder ? `. ${folderNote}` : ""}`,
+  });
+  refresh();
+  const warn = mode === "CUSTOMER" && !folder ? " Nhóm chưa có tên thật nên chưa lập thư mục khách; có tin kế tiếp hệ thống sẽ tra tên rồi lập." : "";
+  return { ok: mode ? `Đã bật trợ lý trong nhóm "${group.displayName}". ${folderNote}${warn}`.trim() : `Đã tắt trợ lý trong nhóm "${group.displayName}".` };
 }
 
 export async function renameAccountAction(id: string, name: string): Promise<Result> {

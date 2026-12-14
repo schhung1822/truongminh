@@ -1,3 +1,4 @@
+import { parseVariantCount } from "./variants";
 import {
   CONFIDENCE_LEVELS,
   foldKey,
@@ -19,6 +20,8 @@ export type ClassifyPatch = {
   surfaceFinish?: string | null;
   surfacePattern?: string | null;
   colorCount?: string | null;
+  /** Số biến thể ảnh mẫu 1-4 (D170); trống = 1. */
+  variantCount?: string | number | null;
   frontColorName?: string | null;
   frontColorFamily?: string | null;
   frontColorConfidence?: string | null;
@@ -36,12 +39,12 @@ export type ClassifyPatch = {
 
 /** Giá trị hiện có của chất liệu đang sửa: giá trị đã bị tắt trong danh mục vẫn được giữ nguyên. */
 export type ClassifyCurrent = {
-  [K in Exclude<keyof ClassifyPatch, "styleTags" | "photoIssue" | "needsReview">]?: string | null;
+  [K in Exclude<keyof ClassifyPatch, "styleTags" | "photoIssue" | "needsReview" | "variantCount">]?: string | null;
 } & { styleTags?: string[] };
 
 export type ClassifyResult = {
   /** các cột của bảng materials cần ghi (chỉ những trường có trong patch), gồm cả groupName/printTech ghi song song */
-  scalar: Record<string, string | boolean | null>;
+  scalar: Record<string, string | number | boolean | null>;
   /** danh sách tag phong cách mới (undefined = không đổi) */
   styleTags?: string[];
   errors: string[];
@@ -117,6 +120,13 @@ export function normalizeClassification(patch: ClassifyPatch, options: OptionRow
       if (!c) errors.push(`Số màu: "${patch.colorCount}" không hợp lệ (chọn 1 màu hoặc 2 màu).`);
       else scalar.colorCount = c;
     }
+  }
+
+  if (patch.variantCount !== undefined) {
+    // cột không cho null: trống = 1 (không có biến thể)
+    const n = parseVariantCount(patch.variantCount);
+    if (n === null) errors.push(`Số biến thể: "${patch.variantCount}" không hợp lệ (chọn 1 đến 4).`);
+    else scalar.variantCount = n;
   }
 
   for (const [field, label] of [["frontColorName", "Tên màu mặt trước"], ["backColorName", "Tên màu mặt sau"]] as const) {

@@ -34,6 +34,8 @@ export type MaterialFormInitial = {
   surfaceFinish: string | null;
   surfacePattern: string | null;
   colorCount: string | null;
+  /** số biến thể ảnh mẫu 1-4 (D170) */
+  variantCount: number;
   frontColorName: string | null;
   frontColorFamily: string | null;
   frontColorConfidence: string | null;
@@ -430,6 +432,18 @@ export function MaterialForm({
                     <option value="TWO">2 màu (hai mặt khác màu)</option>
                   </NativeSelect>
                 </div>
+              </div>
+              <div className="flex flex-col gap-1.5 rounded-lg bg-muted/30 p-3 sm:max-w-md">
+                <Label htmlFor="variantCount">Số biến thể ảnh mẫu</Label>
+                <NativeSelect id="variantCount" name="variantCount" defaultValue={String(initial?.variantCount ?? 1)}>
+                  <option value="1">1 (không có biến thể)</option>
+                  <option value="2">2 biến thể (a, b)</option>
+                  <option value="3">3 biến thể (a, b, c)</option>
+                  <option value="4">4 biến thể (a, b, c, d)</option>
+                </NativeSelect>
+                <p className="text-xs text-muted-foreground">
+                  Dùng cho decal có dải màu hoặc hiệu ứng đổi màu theo chỗ cắt: ảnh mẫu sẽ vẽ chất liệu này nhiều ô, mỗi ô cắt ở một vị trí khác nhau (14a, 14b, 14c, 14d) để khách thấy các kiểu có thể ra.
+                </p>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="flex flex-col gap-3 rounded-lg bg-muted/30 p-3">

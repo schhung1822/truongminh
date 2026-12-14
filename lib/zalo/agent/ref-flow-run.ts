@@ -19,6 +19,7 @@ import {
   startText,
   type RefFlow,
 } from "./ref-flow";
+import { senderIdOf } from "./sender";
 import { runTool, showLogoCheck, type ToolCtx } from "./tools";
 
 /**
@@ -36,7 +37,7 @@ const HINT_GAP_MS = 60_000;
 export type FlowStep = { reply: string } | { call: string; error: string };
 
 /** Tin của đúng người này trong cuộc chat (trong nhóm có nhiều người cùng nhắn). */
-const fromSender = (ctx: ToolCtx) => ({ contactId: ctx.chat.id, direction: "IN" as const, ...(ctx.isGroup ? { senderId: ctx.staff.chatId } : {}) });
+const fromSender = (ctx: ToolCtx) => ({ contactId: ctx.chat.id, direction: "IN" as const, ...(ctx.isGroup ? { senderId: senderIdOf(ctx.staff) } : {}) });
 
 /** Các ảnh (tối đa 2, cũ trước) người này vừa gửi liền ngay trước câu lệnh mà chưa dùng vào việc nào. */
 async function imagesJustSent(ctx: ToolCtx): Promise<string[]> {

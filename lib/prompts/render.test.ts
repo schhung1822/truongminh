@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { finishRule } from "./finish";
-import { buildMaterialsList, extractVariables, FACES_NOTE, REFERENCE_STRIP_NOTE, renderDesignPrompt, renderPrompt, styleReferenceNote, validateTemplate } from "./render";
+import { DEFAULT_CATALOG_PROMPT, FLAT_ENGRAVE_SENTENCE } from "./defaults";
+import { variantRules } from "./groups";
+import { buildMaterialsList, extractVariables, FACES_NOTE, REFERENCE_STRIP_NOTE, renderCatalogPrompt, renderDesignPrompt, renderPrompt, styleReferenceNote, validateTemplate } from "./render";
 
 describe("styleReferenceNote", () => {
   it("nhắc đúng số thứ tự ảnh tham chiếu và dặn không chép nội dung (một ảnh)", () => {
@@ -136,6 +138,112 @@ describe("buildMaterialsList", () => {
   it("gộp khoảng trắng và xuống dòng trong tên công nghệ in", () => {
     const lines = cellLines(buildMaterialsList([m("  Khắc\n  laser ")], { cols: 1, rows: 1 }));
     expect(lines).toEqual(["Cell 1 (row 1, column 1) = reference image 2, type ENGRAVED (technique: Khắc laser)"]);
+  });
+});
+
+describe("buildMaterialsList: nhóm prompt và biến thể (D170)", () => {
+  const cut = { printTech: "Cắt laser", technique: "cat-laser" };
+  const engrave = { printTech: "Khắc laser", technique: "khac-laser" };
+  const v = (letter: "a" | "b" | "c" | "d", base = cut) => ({ ...base, variant: letter });
+  const cellLines = (list: string) => list.split("\n").filter((l) => /^Cells? \d/.test(l));
+
+  it("ô biến thể dùng chung một ảnh tham chiếu, ô sau đó lấy ảnh kế tiếp (số ảnh không còn là số ô + 1)", () => {
+    const list = buildMaterialsList([v("a"), v("b"), v("c"), v("d"), cut, v("a"), v("b")], { cols: 2, rows: 4 });
+    const refs = cellLines(list).map((l) => /reference image (\d+)/.exec(l)?.[1]);
+    expect(refs).toEqual(["2", "2", "2", "2", "3", "4", "4", undefined]);
+  });
+
+  it("dòng biến thể đầu ghi đủ kiểu hàng, các dòng sau chỉ ghi vị trí cắt và trỏ về ô đầu", () => {
+    const lines = cellLines(buildMaterialsList([cut, v("a"), v("b")], { cols: 2, rows: 2 }));
+    expect(lines[1]).toBe("Cell 2 (row 1, column 2) = reference image 3, variant a (cut position A), type CUT-ONLY (technique: Cắt laser)");
+    expect(lines[2]).toBe("Cell 3 (row 2, column 1) = reference image 3, variant b (cut position B), same material and type as cell 2");
+  });
+
+  it("đoạn Variants chỉ có khi có ô biến thể, và chỉ tả các vị trí cắt đang dùng", () => {
+    const none = buildMaterialsList([cut, cut], { cols: 2, rows: 1 });
+    expect(none).not.toContain("Variants:");
+    expect(none).not.toContain("Cut position");
+    const two = buildMaterialsList([v("a"), v("b")], { cols: 2, rows: 1 });
+    expect(two).toContain("Variants:");
+    expect(two).toContain("Cut position A:");
+    expect(two).toContain("Cut position B:");
+    expect(two).not.toContain("Cut position C:");
+    expect(two).not.toContain("Cut position D:");
+    const four = buildMaterialsList([v("a"), v("b"), v("c"), v("d")], { cols: 2, rows: 2 });
+    for (const l of ["A", "B", "C", "D"]) expect(four).toContain(`Cut position ${l}:`);
+  });
+
+  it("bốn vị trí cắt: vùng màu này, vùng màu kia, đoạn một màu, rồi xoay 90 độ", () => {
+    const rules = variantRules(["a", "b", "c", "d"]);
+    expect(rules).toMatch(/Cut position A: .*main colour transition/);
+    expect(rules).toMatch(/Cut position B: .*OTHER colour zone/);
+    expect(rules).toMatch(/Cut position C: .*ONE single colour zone/);
+    expect(rules).toMatch(/Cut position D: .*quarter turn \(90 degrees\)/);
+    expect(rules).toMatch(/ONLY the cut position differs/);
+  });
+
+  it("dòng của ô và định nghĩa kiểu hàng không lẫn với dòng của đoạn Variants", () => {
+    const list = buildMaterialsList([v("a"), v("b")], { cols: 2, rows: 1 });
+    expect(list.split("\n").filter((l) => l.startsWith("- "))).toEqual([`- CUT-ONLY = ${finishRule("CUT")}`]);
+    expect(cellLines(list)).toHaveLength(2);
+  });
+
+  it("ảnh không có hàng khắc: lời dặn mặt khắc và kiểu ENGRAVED không có trong prompt", () => {
+    const list = buildMaterialsList([v("a"), v("b"), cut], { cols: 2, rows: 2 });
+    expect(list).not.toContain("ENGRAVED");
+    expect(list).not.toContain("never swap the two faces");
+    expect(list).toMatch(/Faces: where a cell's line names colours/);
+    expect(list).toMatch(/wrong reference image for that cell/);
+  });
+
+  it("ảnh có hàng khắc vẫn mang đủ FACES_NOTE; dải nhãn chỉ nhắc CELLS n-m khi có biến thể", () => {
+    const engraveList = buildMaterialsList([engrave, engrave], { cols: 2, rows: 1 });
+    expect(engraveList).toContain(FACES_NOTE);
+    expect(engraveList).toContain(REFERENCE_STRIP_NOTE);
+    expect(engraveList).not.toContain("CELLS n-m");
+    const variantList = buildMaterialsList([v("a", engrave), v("b", engrave)], { cols: 2, rows: 1 });
+    expect(variantList).toContain(FACES_NOTE);
+    expect(variantList).toContain("CELLS n-m");
+  });
+
+  it("hai nhóm khắc + biến thể: định nghĩa ENGRAVED một lần, đoạn Variants một lần", () => {
+    const list = buildMaterialsList([v("a", engrave), v("b", engrave), v("c", engrave), engrave], { cols: 2, rows: 2 });
+    expect(list.split("- ENGRAVED = ")).toHaveLength(2);
+    expect(list.split("Variants:")).toHaveLength(2);
+    expect(list).not.toContain("CUT-ONLY");
+  });
+});
+
+describe("renderCatalogPrompt (D170)", () => {
+  const cut = { printTech: "Cắt laser", technique: "cat-laser" };
+  const engrave = { printTech: "Khắc laser", technique: "khac-laser" };
+
+  it("ảnh toàn hàng cắt bỏ câu của FLAT_LOOK chỉ nói về hàng khắc, phần còn lại giữ nguyên", () => {
+    const out = renderCatalogPrompt(DEFAULT_CATALOG_PROMPT, { cols: 2, rows: 2 }, [cut, cut]);
+    expect(out).not.toContain(FLAT_ENGRAVE_SENTENCE.trim());
+    expect(out).not.toMatch(/Engraved areas sit only a hair below/);
+    expect(out).toMatch(/Any border is thin, even and flat/);
+    expect(out).toMatch(/Cut edges are hairlines/);
+    expect(out).not.toContain("{{");
+  });
+
+  it("ảnh có ít nhất một ô khắc giữ nguyên câu đó", () => {
+    const out = renderCatalogPrompt(DEFAULT_CATALOG_PROMPT, { cols: 2, rows: 2 }, [cut, engrave]);
+    expect(out).toContain(FLAT_ENGRAVE_SENTENCE.trim());
+  });
+
+  it("ảnh toàn hàng cắt ngắn hơn ảnh khắc tương đương, và có biến thể vẫn nằm trong giới hạn của mọi model", () => {
+    const four = ["a", "b", "c", "d"] as const;
+    const cutOnly = renderCatalogPrompt(DEFAULT_CATALOG_PROMPT, { cols: 2, rows: 4 }, Array.from({ length: 8 }, () => cut)).length;
+    const engraveOnly = renderCatalogPrompt(DEFAULT_CATALOG_PROMPT, { cols: 2, rows: 4 }, Array.from({ length: 8 }, () => engrave)).length;
+    expect(cutOnly).toBeLessThan(engraveOnly);
+    const withVariants = renderCatalogPrompt(DEFAULT_CATALOG_PROMPT, { cols: 2, rows: 4 }, [...four.map((l) => ({ ...cut, variant: l })), ...four.map((l) => ({ ...cut, variant: l }))], { badge: true }).length;
+    expect(withVariants).toBeLessThan(9000);
+  });
+
+  it("mẫu cũ chưa sửa chữ: vẫn sinh được prompt có biến thể", () => {
+    const out = renderCatalogPrompt("{{cols}}x{{rows}}\n{{materials_list}}", { cols: 2, rows: 1 }, [{ ...cut, variant: "a" }, { ...cut, variant: "b" }]);
+    expect(out).toContain("Variants:");
   });
 });
 

@@ -21,6 +21,13 @@ describe("buildSyncPlan: chất liệu", () => {
     expect(p.unchanged).toEqual([]);
   });
 
+  it("số biến thể ảnh mẫu (D170) đi theo file; file cũ không có cột này thì giữ nguyên giá trị ở máy đích", () => {
+    const p = plan(file([mat("A1", { variantCount: 3 })]), [here("x", mat("A1", { variantCount: 1 }))]);
+    expect(p.materialOps[0]).toMatchObject({ kind: "update", changed: ["variantCount"], data: { variantCount: 3 }, imagesChanged: false });
+    // file xuất từ bản cũ: cột trống, không được đè máy đích về 1
+    expect(plan(file([mat("A1", { variantCount: null })]), [here("x", mat("A1", { variantCount: 4 }))])).toMatchObject({ materialOps: [], unchanged: ["A1"] });
+  });
+
   it("giống hệt thì không làm gì; chỉ đổi mô tả thì không tính là đổi ảnh", () => {
     expect(plan(file([mat("A1")]), [here("x", mat("A1"))])).toMatchObject({ materialOps: [], unchanged: ["A1"] });
     const p = plan(file([mat("A1", { descHuman: "mới" })]), [here("x", mat("A1"))]);

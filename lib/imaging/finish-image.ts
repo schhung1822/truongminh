@@ -1,6 +1,7 @@
 import sharp, { type OverlayOptions } from "sharp";
 import { WEBP_QUALITY } from "./webp";
 import { badgeRect, computeCells, computeLegend } from "@/lib/grid/layout";
+import { cellLabels } from "./cell-labels";
 import { HEADER_RATIO } from "./geometry";
 import { DEFAULT_LABEL_POS, labelCardOrigin, type LabelPos, type LabelStyle } from "./label-pos";
 import path from "node:path";
@@ -14,7 +15,12 @@ export type FinishCell = {
   groupName?: string;
   /** công nghệ in */
   printTech?: string;
+  /** chữ cái biến thể (D170): ô thuộc chất liệu được vẽ nhiều biến thể, in số mẫu kèm chữ ("14b") và ghi chữ trên thẻ nhãn */
+  variant?: string;
 };
+
+/** Chữ trên chip mã của thẻ nhãn: mã chất liệu, kèm chữ cái biến thể nếu có. */
+const chipText = (f: FinishCell) => (f.variant ? `${f.code} ${f.variant}` : f.code);
 
 export type FinishInput = {
   /** ảnh gốc AI trả về */
@@ -28,7 +34,10 @@ export type FinishInput = {
   cells: FinishCell[];
   /** kiểu nhãn: chỉ đánh số, thẻ đầy đủ, thẻ gọn, đánh số + chú giải dưới ảnh, hoặc không nhãn */
   labelMode: LabelStyle;
-  /** số in trên ô đầu tiên khi đánh số (mặc định 1); các mẫu của một phiên đánh số liên tục qua các ảnh (D155) */
+  /**
+   * số in trên ô đầu tiên khi đánh số (mặc định 1); các mẫu của một phiên đánh số liên tục qua các ảnh (D155). Mỗi chất liệu
+   * một số: ô biến thể (cells[].variant) dùng chung số của chất liệu, kèm chữ a, b, c, d (D170).
+   */
   firstNumber?: number;
   /** vị trí thẻ nhãn trong mỗi ô khi labelMode là "overlay" hoặc "compact" (mặc định góc dưới phải) */
   labelPos?: LabelPos;
@@ -112,7 +121,7 @@ async function buildLabelCard(
   const maxInner = cell.w - 2 * m - accent - 2 * padX;
 
   // dòng 1: chip mã + tên
-  const codeImg = await renderTextFit({ text: f.code, size: smallSize, weight: "semibold", color: "#ffffff", maxWidth: Math.round(maxInner * 0.4) });
+  const codeImg = await renderTextFit({ text: chipText(f), size: smallSize, weight: "semibold", color: "#ffffff", maxWidth: Math.round(maxInner * 0.4) });
   const chipPadX = Math.round(smallSize * 0.55);
   const chipPadY = Math.round(smallSize * 0.28);
   const chipW = codeImg.width + 2 * chipPadX;
@@ -180,7 +189,7 @@ async function buildCompactLabelCard(
 
   const chipPadX = Math.round(smallSize * 0.55);
   const chipPadY = Math.round(smallSize * 0.28);
-  const codeImg = await renderTextFit({ text: f.code, size: smallSize, weight: "semibold", color: "#ffffff", maxWidth: maxInner - 2 * chipPadX });
+  const codeImg = await renderTextFit({ text: chipText(f), size: smallSize, weight: "semibold", color: "#ffffff", maxWidth: maxInner - 2 * chipPadX });
   const chipW = codeImg.width + 2 * chipPadX;
   const chipH = codeImg.height + 2 * chipPadY;
   const nameImg = await renderTextWrap({ text: f.name, size: nameSize, weight: "semibold", color: "#141414", maxWidth: maxInner, maxLines: 2 });
@@ -274,18 +283,31 @@ export async function finishImage(input: FinishInput): Promise<Buffer> {
     }
   }
 
-  const firstNumber = input.firstNumber && input.firstNumber > 0 ? Math.round(input.firstNumber) : 1;
+  // số mẫu của từng ô: mỗi chất liệu một số, ô biến thể kèm chữ cái (14a, 14b...)
+  const labels = cellLabels(input.cells, input.firstNumber);
   if (!panels && (input.labelMode === "legend" || input.labelMode === "number")) {
     const badge = Math.max(16, Math.round(W * BADGE_RATIO));
     for (const cell of cells) {
       const b = badgeRect(cell, badge, Math.round(badge * 0.3));
+      const { text: label, suffix } = labels[cell.index];
+      if (suffix) {
+        // số kèm chữ cái biến thể: huy hiệu dài ra thành viên thuốc cho vừa chữ, không thu nhỏ chữ
+        const num = await renderText({ text: label, size: b.h * 0.46, weight: "bold", color: "#ffffff" });
+        const w = Math.max(b.w, num.width + Math.round(b.h * 0.55));
+        overlays.push({
+          input: svg(w, b.h, `<rect width="${w}" height="${b.h}" rx="${b.h / 2}" fill="#000" fill-opacity="0.75"/>`),
+          left: b.x,
+          top: imageTop + b.y,
+        });
+        overlays.push({ input: num.input, left: b.x + Math.round((w - num.width) / 2), top: imageTop + b.y + Math.round((b.h - num.height) / 2) });
+        continue;
+      }
       overlays.push({
         input: svg(b.w, b.h, `<circle cx="${b.w / 2}" cy="${b.h / 2}" r="${b.w / 2}" fill="#000" fill-opacity="0.75"/>`),
         left: b.x,
         top: imageTop + b.y,
       });
       // số từ ba chữ số trở lên thì chữ nhỏ lại cho vừa huy hiệu
-      const label = String(firstNumber + cell.index);
       const num = await renderText({ text: label, size: b.w * (label.length >= 3 ? 0.4 : 0.5), weight: "bold", color: "#ffffff" });
       overlays.push({
         input: num.input,
@@ -338,7 +360,7 @@ export async function finishImage(input: FinishInput): Promise<Buffer> {
     const size = W * 0.0172;
     for (const e of legend.entries) {
       const f = input.cells[e.index];
-      const num = await renderText({ text: `${firstNumber + e.index}.`, size: W * 0.02, weight: "bold", color: "#1a1a1a" });
+      const num = await renderText({ text: `${labels[e.index].text}.`, size: W * 0.02, weight: "bold", color: "#1a1a1a" });
       // mã và tên dài thì xuống dòng (tối đa 2 dòng) thay vì cắt mất tên
       const txt = await renderTextWrap({
         text: `${f.code} - ${f.name}${f.groupName ? ` (${f.groupName})` : ""}`,

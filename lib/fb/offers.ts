@@ -338,6 +338,7 @@ export async function runSupplierAi(input: { postId: string; commentIds: string[
             { role: "user", content: [textPart(user)] },
           ],
           signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+          priority: "background", // soạn lời mời nhà sản xuất chạy nền, không có ai đứng chờ (D167)
         });
         parsed = parseSupplierResponse(r.text);
         if (!parsed) console.error(`AI nhà sản xuất (bài ${post.id}, model ${zalo.chatModel}, lần ${attempt}/${MAX_AI_ATTEMPTS}): không đọc được câu trả lời:`, r.text.slice(0, 500));

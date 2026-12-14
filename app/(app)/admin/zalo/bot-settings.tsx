@@ -16,9 +16,9 @@ export function BotSettings({ initial, tokenSet }: { initial: ZaloSettings; toke
   const { v, set, toggle, save, saving, off } = useZaloSettings(initial);
   const [testing, startTesting] = useTransition();
 
-  function testAi() {
+  function testAi(model: string) {
     startTesting(async () => {
-      const r = await testChatAction(v.chatModel);
+      const r = await testChatAction(model);
       if (r.error) toast.error(r.error);
       else toast.success(r.ok ?? "AI trả lời được.");
     });
@@ -96,9 +96,25 @@ export function BotSettings({ initial, tokenSet }: { initial: ZaloSettings; toke
               </p>
             </div>
             <div className="flex items-end">
-              <Button type="button" variant="outline" className="h-10" onClick={testAi} disabled={testing}>
+              <Button type="button" variant="outline" className="h-10" onClick={() => testAi(v.chatModel)} disabled={testing}>
                 {testing ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />}
                 Thử AI
+              </Button>
+            </div>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="chatFallbackModel">Model dự phòng (không bắt buộc)</Label>
+              <Input id="chatFallbackModel" value={v.chatFallbackModel} onChange={(e) => set("chatFallbackModel", e.target.value)} maxLength={100} className="h-10" placeholder="Để trống = không dùng" />
+              <p className="text-xs text-muted-foreground">
+                Khi model chính quá tải hoặc kie.ai báo lỗi mà thử lại vẫn không được, bot thử model này thay vì báo lỗi ngay. Chỉ dùng được model đã bấm Thử AI báo chạy được, và nên là model biết trả lời đúng kiểu JSON như model chính, nếu
+                không bot có thể trả lời lạc. Không đổi được lỗi hết token hay sai khóa: những lỗi đó model nào cũng gặp.
+              </p>
+            </div>
+            <div className="flex items-end">
+              <Button type="button" variant="outline" className="h-10" onClick={() => testAi(v.chatFallbackModel)} disabled={testing || !v.chatFallbackModel.trim()}>
+                {testing ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />}
+                Thử dự phòng
               </Button>
             </div>
           </div>
@@ -107,7 +123,7 @@ export function BotSettings({ initial, tokenSet }: { initial: ZaloSettings; toke
             <Input id="contextMessages" type="number" min={1} max={40} value={v.contextMessages} onChange={numberChange(set, "contextMessages")} className="h-10" />
             <p className="text-xs text-muted-foreground">Nhiều hơn thì AI hiểu ngữ cảnh rõ hơn nhưng tốn token hơn.</p>
           </div>
-          <SaveButton onClick={() => save(["chatModel", "contextMessages"])} saving={saving}>
+          <SaveButton onClick={() => save(["chatModel", "chatFallbackModel", "contextMessages"])} saving={saving}>
             Lưu cài đặt model
           </SaveButton>
         </CardContent>

@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import { getQuotaInfo } from "@/lib/jobs/limits";
 import { headerRatioOf } from "@/lib/imaging/geometry";
-import { cellNumber, type LayoutSnapshot } from "@/lib/jobs/snapshot";
+import { cellLabels, type LayoutSnapshot } from "@/lib/jobs/snapshot";
 import { getSettings } from "@/lib/settings";
 import { fileUrl } from "@/lib/storage";
 import { MAX_DESIGN_MATERIALS } from "@/lib/design/assign";
@@ -85,8 +85,10 @@ export default async function DesignPage({
         continuous: !!snap.firstNumber,
         cells: snap.cells.map((c, n) => {
           const m = byId.get(c.materialId);
+          const label = cellLabels(snap.cells, snap.firstNumber)[n];
           return {
-            number: cellNumber(snap, n),
+            number: label.number,
+            suffix: label.suffix,
             materialId: c.materialId,
             code: c.code,
             name: c.name,

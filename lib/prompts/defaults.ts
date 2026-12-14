@@ -25,11 +25,18 @@
  */
 export const LOGO_REF = `Reference image 1 is the customer's logo (a clean graphic, or a photo of a physical sample). Use only its shapes: reproduce the symbol, letterforms, proportions and spacing exactly, without redrawing, restyling, adding or replacing anything. Never copy its colours, its plain background or the surface it lies on, its perspective or its lighting. If it shows a raised, embossed or cast sample, leave that thickness and relief behind as well and take its outlines only.`;
 
+/**
+ * Câu của FLAT_LOOK chỉ có nghĩa với hàng KHẮC (D170). Ảnh catalog không có hàng khắc nào thì câu này được bỏ khỏi prompt
+ * (renderCatalogPrompt ở lib/prompts/render.ts) để không nạp lời dặn thừa. Mẫu nào người quản trị đã sửa câu này thì
+ * không còn khớp chữ và được giữ nguyên, không hại gì.
+ */
+export const FLAT_ENGRAVE_SENTENCE = "Engraved areas sit only a hair below the top surface (about a tenth of a millimetre): they read as a change of colour and finish, not as grooves with depth. ";
+
 export const FLAT_LOOK = `Look and realism (very important): every piece is THIN and FLAT: a flexible decal film only about 0.3-0.5 mm thick, as thin as a vinyl sticker or a sheet of card, like a die-cut sticker, decal or thin plastic or fabric patch lying flat. It is never a rigid plate, plaque, metal nameplate, coin or moulded emblem, even when the material is mirror-like or metallic (that is a thin metallised film, not a piece of metal). It must look like a real photographed product, NOT a 3D render:
 - Shot perfectly top-down (flat lay, orthographic, no perspective, no tilt, no depth of field blur).
 - Every face is completely flat. The pattern, colour and texture lie flat in the surface and run continuously across the letters and symbol. No extrusion, no bevel, no rounded or puffy letters, no raised or chunky 3D lettering, no visible side walls, no inner or outer glow, no strong 3D highlights or reflections (only the material's own natural sheen, e.g. flat metallic foil or mirror gloss where the material is glossy).
 - The piece shows no thickness: seen from above, its outer edge is a single crisp cut line where the material simply ends, without a chamfer, a rim or a raised lip.
-- Engraved areas sit only a hair below the top surface (about a tenth of a millimetre): they read as a change of colour and finish, not as grooves with depth. Any border is thin, even and flat. Lines, hatching, rope or beaded borders and other ornaments of the logo are flat line art in the surface, never raised ridges or embossing. Cut edges are hairlines, not thick walls.
+- ${FLAT_ENGRAVE_SENTENCE}Any border is thin, even and flat. Lines, hatching, rope or beaded borders and other ornaments of the logo are flat line art in the surface, never raised ridges or embossing. Cut edges are hairlines, not thick walls.
 - Lighting is even, soft and diffused from above. The piece lies in full contact with the surface beneath it, like a sticker pressed flat onto it: that surface stays evenly lit right up to the edge of the piece, with at most a very small, tight, faint contact shadow.`;
 
 export const DEFAULT_CATALOG_PROMPT = `Create one product-sample sheet as a strict grid of {{cols}} columns and {{rows}} rows, equal cells, thin white gutters, plain white background.
@@ -38,7 +45,7 @@ Each cell shows ONE finished logo piece photographed top-down: a thin flat piece
 
 ${LOGO_REF}
 
-Reference images 2 onward are material samples from our workshop, one per cell, each a two-panel photo: LEFT panel = FRONT material, RIGHT panel = BACK material. Take only texture, colour, pattern and gloss from the panels and reproduce them faithfully (a mirror material stays mirror-bright, glitter stays glittery, fabric keeps its weave). Never copy the shape, holes, labels, rulers, tables or backgrounds visible in the sample photos.
+Reference images 2 onward are material samples from our workshop, one per material (a material drawn in several cells as variants uses one image for all of them; the cell lines below say which), each a two-panel photo: LEFT panel = FRONT material, RIGHT panel = BACK material. Take only texture, colour, pattern and gloss from the panels and reproduce them faithfully (a mirror material stays mirror-bright, glitter stays glittery, fabric keeps its weave). Never copy the shape, holes, labels, rulers, tables or backgrounds visible in the sample photos.
 
 {{materials_list}}
 

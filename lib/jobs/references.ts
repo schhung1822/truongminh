@@ -107,16 +107,18 @@ export async function ensureTaggedMaterialUrl(
   material: { id: string; code: string; referencePath: string | null },
   cell: number,
   kind: "ENGRAVE" | "CUT",
+  /** số ô liền nhau chất liệu chiếm khi được vẽ nhiều biến thể (D170); 1 = ô đơn */
+  span = 1,
 ): Promise<string> {
   if (!material.referencePath) throw new NoReferenceError(material.code);
   const referencePath = material.referencePath;
-  const key = refTagKey(referencePath, cell, kind, REFERENCE_TAG_VERSION);
+  const key = refTagKey(referencePath, cell, kind, REFERENCE_TAG_VERSION, span);
 
   if (usesPublicStorage()) {
     return once(`reftag:${key}`, async () => {
       const storage = getStorage();
       if (!(await storage.exists(key))) {
-        await storage.put(key, await tagReference(await readReference(material.code, referencePath), { cell, kind }), { contentType: "image/jpeg" });
+        await storage.put(key, await tagReference(await readReference(material.code, referencePath), { cell, kind, span }), { contentType: "image/jpeg" });
       }
       return getPublicUrl(key);
     });
@@ -124,8 +126,8 @@ export async function ensureTaggedMaterialUrl(
 
   const provider = getProvider();
   return shared().uploadLimit(async () => {
-    const buffer = await tagReference(await readReference(material.code, referencePath), { cell, kind });
-    const up = await provider.uploadReference({ buffer, fileName: `material-${material.id}-c${cell}.jpg`, contentType: "image/jpeg" });
+    const buffer = await tagReference(await readReference(material.code, referencePath), { cell, kind, span });
+    const up = await provider.uploadReference({ buffer, fileName: `material-${material.id}-c${cell}${span > 1 ? `x${span}` : ""}.jpg`, contentType: "image/jpeg" });
     return up.url;
   });
 }

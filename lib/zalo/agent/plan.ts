@@ -58,7 +58,7 @@ export type PlanExec =
   | { kind: "catalog_sheets"; logoId: string; sheetIds: string[] }
   | { kind: "catalog_all"; logoId: string }
   /** logo chưa có trong hệ thống: lấy ảnh vừa gửi trong cuộc chat, tạo khách/thương hiệu/logo lúc chạy */
-  | { kind: "catalog_new_logo"; imageMessageId: string; customerName: string; brandName: string; mode: "ai" | "sheets" | "all"; sheetIds: string[] }
+  | { kind: "catalog_new_logo"; imageMessageId: string; customerName: string; brandName: string; /** thư mục khách của nhóm (D171): có thì dùng đúng khách này, không tìm theo tên */ customerId?: string; mode: "ai" | "sheets" | "all"; sheetIds: string[] }
   /**
    * `productIdeas` (D153): người ra lệnh xin ý tưởng thay vì nêu sản phẩm. Khóa là id chất liệu, giá trị là các sản phẩm AI
    * đề xuất cho chất liệu đó, mỗi sản phẩm một ảnh (thay cho các phương án của cùng một sản phẩm). Chốt sẵn ở đây để lúc người
@@ -78,7 +78,7 @@ export type PlanExec =
   | {
       kind: "ref_logo";
       logoId: string | null;
-      newLogo: { imageMessageId: string; customerName: string; brandName: string } | null;
+      newLogo: { imageMessageId: string; customerName: string; brandName: string; customerId?: string } | null;
       sampleMessageId: string;
       materialIds: string[];
       colorFrom: "sample" | "logo";
@@ -141,8 +141,9 @@ export function pendingAlive(p: PendingPlan | null | undefined, now = Date.now()
  * Hai trường hợp hỏi dù ít ảnh, vì làm nhầm là hỏng việc chứ không chỉ tốn lượt: ảnh định dùng đã gửi từ lâu (`oldImage`,
  * D158), hoặc bot tự suy ra mà kết quả gửi thẳng sang một nhóm khác (`toGroup`), đã gửi thì không rút lại được.
  */
-export function needsConfirm(input: { tasks: number; inferred: boolean; allMaterials?: boolean; oldImage?: boolean; toGroup?: boolean }): boolean {
-  if (input.oldImage || (input.toGroup && input.inferred)) return true;
+export function needsConfirm(input: { tasks: number; inferred: boolean; allMaterials?: boolean; oldImage?: boolean; toGroup?: boolean; brandGuess?: boolean }): boolean {
+  // tên thương hiệu do bot tự đọc từ ảnh và tin nhắn (D171): luôn cho người ra lệnh xem lại tên trước khi lưu logo
+  if (input.oldImage || input.brandGuess || (input.toGroup && input.inferred)) return true;
   if (input.tasks <= FEW_TASKS) return false;
   return input.inferred || !!input.allMaterials || input.tasks >= CONFIRM_FROM_TASKS;
 }

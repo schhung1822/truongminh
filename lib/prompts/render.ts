@@ -1,5 +1,8 @@
+import type { VariantLetter } from "@/lib/materials/variants";
+import { FLAT_ENGRAVE_SENTENCE } from "./defaults";
 import { faceClause, type FaceInfo } from "./face-words";
 import { FINISH_LABEL, finishKindOf, finishRule, type FinishKind } from "./finish";
+import { positionName, variantRules } from "./groups";
 
 /** Sinh prompt từ mẫu có biến {{ten_bien}}. Phép tính thuần, không phụ thuộc CSDL. */
 
@@ -60,8 +63,11 @@ export function styleReferenceNote(startIndex: number, count = 1): string {
   return `Reference images ${range} are style/mood reference photos chosen by the sales team: use ONLY their overall visual style (colour palette, mood, lighting, composition, background setting) as inspiration, blending cues from all of them. Do NOT copy their logo, text, specific object shape or any other content — the product and logo already described above always take priority over reference images ${range}.`;
 }
 
-/** Màu hai mặt (FaceInfo) không bắt buộc: có thì được ghi vào dòng của ô để AI đối chiếu, xem lib/prompts/face-words.ts. */
-export type MaterialForPrompt = { printTech: string; technique?: string | null } & FaceInfo;
+/**
+ * Màu hai mặt (FaceInfo) không bắt buộc: có thì được ghi vào dòng của ô để AI đối chiếu, xem lib/prompts/face-words.ts.
+ * `variant` (D170): ô này là biến thể a-d của chất liệu; các ô liền nhau cùng chất liệu dùng chung một ảnh tham chiếu.
+ */
+export type MaterialForPrompt = { printTech: string; technique?: string | null; variant?: VariantLetter | null } & FaceInfo;
 
 /**
  * Prompt thiết kế: thay biến, và dặn kiểu hoàn thiện (khắc / cắt) của chất liệu.
@@ -79,6 +85,31 @@ export function renderDesignPrompt(
 }
 
 /**
+ * Prompt của MỘT lần gửi AI (một ảnh catalog thường, hoặc một mảnh của ảnh chất lượng cao) từ mẫu prompt và các ô của nó
+ * (D170). Ngoài việc thay biến, bỏ câu của FLAT_LOOK chỉ nói về hàng khắc khi trong lần gửi này không có ô khắc nào.
+ */
+export function renderCatalogPrompt(template: string, grid: { cols: number; rows: number }, cells: MaterialForPrompt[], opts: { badge?: boolean } = {}): string {
+  const out = renderPrompt(template, { ...grid, materials_list: buildMaterialsList(cells, grid, opts) });
+  return cells.some((c) => finishKindOf(c) === "ENGRAVE") ? out : out.replace(FLAT_ENGRAVE_SENTENCE, "");
+}
+
+/** Cách dùng dải nhãn gắn trên từng ảnh tham chiếu chất liệu (lib/imaging/reference-tag.ts). */
+export const REFERENCE_STRIP_NOTE =
+  "Reference strips: every material reference image carries a white header strip above its two panels. `CELL n` on the strip is the number of the cell that material belongs to, and LEFT = FRONT / RIGHT = BACK name its two panels. Use the strip only to match each image to its cell and to tell the two faces apart. Never draw the strip, its number or its words.";
+
+/** Như REFERENCE_STRIP_NOTE, thêm cách đọc dải `CELLS n-m` của chất liệu được vẽ nhiều biến thể (D170). */
+const REFERENCE_STRIP_NOTE_VARIANTS =
+  "Reference strips: every material reference image carries a white header strip above its two panels. `CELL n` on the strip is the number of the cell that material belongs to (`CELLS n-m` when the material fills several cells as variants), and LEFT = FRONT / RIGHT = BACK name its two panels. Use the strip only to match each image to its cell and to tell the two faces apart. Never draw the strip, its number or its words.";
+
+/** Không tráo hai mặt, và dùng màu ghi trên dòng của ô để tự kiểm tra đã lấy đúng ảnh tham chiếu. */
+export const FACES_NOTE =
+  "Faces: where a cell's line names colours, they are a cross-check (the quoted Vietnamese names are our workshop's own labels). On an ENGRAVED piece the large untouched face is ALWAYS the FRONT panel's material and only the engraved marks show the BACK panel's material: never swap the two faces. If a reference image does not match the colours on its cell's line, it is the wrong reference image for that cell.";
+
+/** Bản của FACES_NOTE cho ảnh không có hàng khắc: chỉ còn việc đối chiếu màu, không nói tới mặt khắc (D170). */
+const FACES_NOTE_NO_ENGRAVE =
+  "Faces: where a cell's line names colours, they are a cross-check (the quoted Vietnamese names are our workshop's own labels). If a reference image does not match the colours on its cell's line, it is the wrong reference image for that cell.";
+
+/**
  * Sinh {{materials_list}} (D113). Gồm hai phần:
  * 1. Định nghĩa các KIỂU HÀNG có mặt trong ảnh (ENGRAVED / CUT-ONLY), mỗi kiểu đúng MỘT lần. Trước đây câu dặn kiểu
  *    hàng bị chép lại cho từng ô nên prompt dài tới 15.000-23.000 ký tự: AI dễ bỏ qua chỉ dẫn, vượt giới hạn 20.000 ký
@@ -94,27 +125,39 @@ export function renderDesignPrompt(
  * 3. Dòng của ô ghi thêm màu mặt trước / mặt sau bằng chữ (khi chất liệu có dữ liệu), để AI có điểm đối chiếu ngoài thứ tự ảnh.
  * 4. Hai đoạn dặn ở cuối: cách đọc dải nhãn "CELL n / FRONT / BACK" gắn trên từng ảnh tham chiếu (lib/imaging/reference-tag.ts),
  *    và quy tắc không tráo hai mặt. Không bắt đầu dòng nào bằng "- " hay "Cell " để không lẫn với hai phần trên.
+ *
+ * D170, tách prompt theo NHÓM (lib/prompts/groups.ts): danh sách chỉ mang lời dặn của các nhóm có mặt trong ảnh này.
+ * 5. Chỉ định nghĩa kiểu hàng có mặt (ENGRAVED và/hoặc CUT-ONLY), chỉ thêm đoạn "Variants" khi có ô biến thể, và đoạn FACES_NOTE
+ *    chỉ nhắc mặt khắc khi có hàng khắc. Bộ chia ảnh (lib/sheets/plan.ts) bảo đảm mỗi lần gửi AI có tối đa 2 nhóm.
+ * 6. Ô biến thể (`variant` a-d, liền nhau, cùng chất liệu) dùng chung MỘT ảnh tham chiếu nên số ảnh tham chiếu của ô không còn
+ *    là số ô + 1: dòng của ô luôn ghi số ảnh tham chiếu thật. Dòng biến thể đầu ghi đủ kiểu hàng và màu, các dòng sau chỉ
+ *    ghi vị trí cắt để prompt không phình theo số biến thể.
  */
-/** Cách dùng dải nhãn gắn trên từng ảnh tham chiếu chất liệu (lib/imaging/reference-tag.ts). */
-export const REFERENCE_STRIP_NOTE =
-  "Reference strips: every material reference image carries a white header strip above its two panels. `CELL n` on the strip is the number of the cell that material belongs to, and LEFT = FRONT / RIGHT = BACK name its two panels. Use the strip only to match each image to its cell and to tell the two faces apart. Never draw the strip, its number or its words.";
-
-/** Không tráo hai mặt, và dùng màu ghi trên dòng của ô để tự kiểm tra đã lấy đúng ảnh tham chiếu. */
-export const FACES_NOTE =
-  "Faces: where a cell's line names colours, they are a cross-check (the quoted Vietnamese names are our workshop's own labels). On an ENGRAVED piece the large untouched face is ALWAYS the FRONT panel's material and only the engraved marks show the BACK panel's material: never swap the two faces. If a reference image does not match the colours on its cell's line, it is the wrong reference image for that cell.";
-
 export function buildMaterialsList(materials: MaterialForPrompt[], grid: { cols: number; rows: number }, opts: { badge?: boolean } = {}): string {
   const clean = (s: string) => s.replace(/\s+/g, " ").trim();
   const kinds = materials.map((m) => finishKindOf(m));
   const types = (["ENGRAVE", "CUT"] as FinishKind[])
     .filter((k) => kinds.includes(k))
     .map((k) => `- ${FINISH_LABEL[k]} = ${finishRule(k, opts.badge)}`);
+  const letters = materials.flatMap((m) => (m.variant ? [m.variant] : []));
 
+  // Ảnh tham chiếu theo CHẤT LIỆU, không theo ô: các biến thể liền nhau của một chất liệu dùng chung một ảnh (D170).
+  // Mỗi ô ghi số ảnh tham chiếu của nó; ảnh đầu (số 1) là logo nên chất liệu đầu tiên là ảnh số 2.
+  let ref = 1;
+  let groupFirst = 0; // ô đầu của nhóm biến thể đang xét (tính từ 0)
   const cells = materials.map((m, i) => {
+    const continues = !!m.variant && m.variant !== "a" && i > 0;
+    if (!continues) {
+      ref++;
+      groupFirst = i;
+    }
     const row = Math.floor(i / grid.cols) + 1;
     const col = (i % grid.cols) + 1;
+    const where = `Cell ${i + 1} (row ${row}, column ${col}) = reference image ${ref}`;
+    if (continues) return `${where}, variant ${m.variant} (${positionName(m.variant!)}), same material and type as cell ${groupFirst + 1}`;
     const faces = faceClause(kinds[i], m);
-    return `Cell ${i + 1} (row ${row}, column ${col}) = reference image ${i + 2}, type ${FINISH_LABEL[kinds[i]]} (technique: ${clean(m.printTech)})${faces ? `; ${faces}` : ""}`;
+    const variant = m.variant ? `, variant ${m.variant} (${positionName(m.variant)})` : "";
+    return `${where}${variant}, type ${FINISH_LABEL[kinds[i]]} (technique: ${clean(m.printTech)})${faces ? `; ${faces}` : ""}`;
   });
 
   const total = grid.cols * grid.rows;
@@ -129,11 +172,12 @@ export function buildMaterialsList(materials: MaterialForPrompt[], grid: { cols:
   return [
     "Product types. Each cell's type is fixed by our workshop from its material's production technique: follow the type written on the cell's line, never choose it from how the material looks or from the cell's position.",
     ...types,
+    ...(letters.length > 0 ? ["", variantRules(letters)] : []),
     "",
     "Cells, in reading order (left to right, top to bottom):",
     ...cells,
     "",
-    REFERENCE_STRIP_NOTE,
-    FACES_NOTE,
+    letters.length > 0 ? REFERENCE_STRIP_NOTE_VARIANTS : REFERENCE_STRIP_NOTE,
+    kinds.includes("ENGRAVE") ? FACES_NOTE : FACES_NOTE_NO_ENGRAVE,
   ].join("\n");
 }

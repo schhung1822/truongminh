@@ -21,6 +21,7 @@ import { handleAgentMessage } from "./agent";
 import { tagNames } from "./agent/parse";
 import { resetThreads } from "./agent/thread";
 import { buildChatMessages } from "./bot-prompt";
+import type { ChatClient } from "./chat-client";
 import { ZaloError, type ZaloClient } from "./client";
 import { parseCommand, PUBLIC_COMMANDS, type CommandName } from "./commands";
 import { helpText } from "./help";
@@ -151,7 +152,7 @@ async function handleIncoming(client: ZaloClient, s: ZaloSettings, ev: ZaloEvent
 
   // Lệnh gõ nhanh / ghép nối (chỉ chat riêng)
   const cmd = kind === "TEXT" && !isGroup ? parseCommand(text) : null;
-  const cmdEnabled = cmd && (cmd.name === "pair" ? s.pairing : s.commands && isCommandOn(s, cmd.name));
+  const cmdEnabled = cmd && commandEnabled(s, cmd.name);
 
   /** tin có ảnh mà tải hỏng: lý do, để trợ lý nói thẳng thay vì làm tiếp bằng ảnh cũ */
   let imageError: string | null = null;
@@ -198,6 +199,11 @@ async function staffAllowed(contact: Pick<ZaloContact, "role" | "userId">): Prom
 
 function isCommandOn(s: ZaloSettings, name: CommandName): boolean {
   return (s.enabledCommands as string[]).includes(name);
+}
+
+/** Lệnh gõ nhanh này đang bật không: ghép nối theo công tắc "ghép nối", các lệnh còn lại theo công tắc lệnh và danh sách lệnh đã bật. */
+export function commandEnabled(s: ZaloSettings, name: CommandName): boolean {
+  return name === "pair" ? s.pairing : s.commands && isCommandOn(s, name);
 }
 
 function kindLabel(kind: Kind): string {
@@ -271,7 +277,7 @@ function linkShape(url: string): string {
 type SendMeta = { author: "BOT" | "SYSTEM" | "HUMAN"; userId?: string; promptTokens?: number; completionTokens?: number };
 
 /** Gửi lần lượt các đoạn chữ cho một cuộc chat và (nếu `record`) lưu từng đoạn vào hội thoại. Trả về lỗi đầu tiên nếu có. */
-async function sendChunks(client: ZaloClient, contactId: string, chatId: string, chunks: string[], meta: SendMeta, record: boolean): Promise<string | null> {
+async function sendChunks(client: ChatClient, contactId: string, chatId: string, chunks: string[], meta: SendMeta, record: boolean): Promise<string | null> {
   let firstError: string | null = null;
   for (const [i, chunk] of chunks.entries()) {
     let error: string | null = null;
@@ -283,20 +289,26 @@ async function sendChunks(client: ZaloClient, contactId: string, chatId: string,
       firstError ??= error;
     }
     if (record) {
-      await db.zaloMessage.create({
-        data: {
-          contactId,
-          direction: "OUT",
-          author: meta.author,
-          kind: "TEXT",
-          text: chunk,
-          zaloMessageId: zaloId ?? null,
-          failed: !!error,
-          error,
-          promptTokens: i === 0 ? (meta.promptTokens ?? null) : null,
-          completionTokens: i === 0 ? (meta.completionTokens ?? null) : null,
-        },
-      });
+      const data = {
+        contactId,
+        direction: "OUT" as const,
+        author: meta.author,
+        kind: "TEXT" as const,
+        text: chunk,
+        zaloMessageId: zaloId ?? null,
+        failed: !!error,
+        error,
+        promptTokens: i === 0 ? (meta.promptTokens ?? null) : null,
+        completionTokens: i === 0 ? (meta.completionTokens ?? null) : null,
+      };
+      try {
+        await db.zaloMessage.create({ data });
+      } catch (e) {
+        // Zalo cá nhân dội lại tin vừa gửi (selfListen) và bộ nghe có thể lưu nó trước: chỉ bổ sung người gửi và số token
+        if (zaloId && e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+          await db.zaloMessage.updateMany({ where: { zaloMessageId: zaloId }, data: { author: data.author, promptTokens: data.promptTokens, completionTokens: data.completionTokens } });
+        } else throw e;
+      }
     }
     if (error) break; // các đoạn sau chắc chắn lỗi y hệt
     if (i < chunks.length - 1) await sleep(GAP_BETWEEN_CHUNKS_MS);
@@ -309,7 +321,7 @@ async function touch(contactId: string, lastText: string) {
   await db.zaloContact.update({ where: { id: contactId }, data: { lastMessageAt: new Date(), lastMessageText: preview(lastText, 200) } });
 }
 
-async function replySystem(client: ZaloClient, contact: { id: string; chatId: string }, text: string, record: boolean) {
+async function replySystem(client: ChatClient, contact: { id: string; chatId: string }, text: string, record: boolean) {
   await sendChunks(client, contact.id, contact.chatId, splitMessage(text), { author: "SYSTEM" }, record);
 }
 
@@ -319,7 +331,8 @@ async function dayStart(): Promise<Date> {
 
 /* ---------- Lệnh gõ nhanh và ghép nối ---------- */
 
-async function runCommand(client: ZaloClient, s: ZaloSettings, contact: ZaloContact, name: CommandName, args: string, record: boolean) {
+/** Chạy một lệnh gõ nhanh. Dùng cả cho chat riêng với bot lẫn chat riêng với tài khoản Zalo cá nhân có bật trợ lý (D165). */
+export async function runCommand(client: ChatClient, s: ZaloSettings, contact: ZaloContact, name: CommandName, args: string, record: boolean) {
   const say = (t: string) => replySystem(client, contact, t, record);
 
   if (name === "pair") return runPair(s, contact, args, say);
@@ -601,6 +614,7 @@ export async function testChat(model: string): Promise<{ ok: true; text: string;
     const r = await getChatProvider().complete({
       model,
       messages: [{ role: "user", content: [{ type: "text", text: "Trả lời đúng một từ: OK" }] }],
+      direct: true, // thử đúng model này, không được lặng lẽ đổi sang model dự phòng rồi báo "chạy được" (D167)
     });
     return { ok: true, text: r.text.slice(0, 80), tokens: r.promptTokens + r.completionTokens };
   } catch (e) {

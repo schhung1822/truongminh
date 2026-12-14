@@ -8,7 +8,13 @@ export const metadata: Metadata = { title: "Zalo: tài khoản cá nhân" };
 /** Kết nối > Zalo > Zalo cá nhân (chỉ quản lý): các tài khoản Zalo cá nhân đăng nhập bằng mã QR, dùng cho Hộp thư Zalo. */
 export default async function ZaloAccountsPage() {
   await requireAdmin();
-  const rows = await db.zaloAccount.findMany({ orderBy: { createdAt: "asc" }, include: { _count: { select: { contacts: true } } } });
+  const [rows, groupTotals, groupsOn] = await Promise.all([
+    db.zaloAccount.findMany({ orderBy: { createdAt: "asc" }, include: { _count: { select: { contacts: true } } } }),
+    db.zaloContact.groupBy({ by: ["accountId"], where: { accountId: { not: null }, chatType: "GROUP" }, _count: { _all: true } }),
+    db.zaloContact.groupBy({ by: ["accountId"], where: { accountId: { not: null }, chatType: "GROUP", agentMode: { not: null } }, _count: { _all: true } }),
+  ]);
+  const totalOf = new Map(groupTotals.map((g) => [g.accountId, g._count._all]));
+  const onOf = new Map(groupsOn.map((g) => [g.accountId, g._count._all]));
   const accounts: AccountRow[] = rows.map((a) => ({
     id: a.id,
     name: a.name,
@@ -19,6 +25,9 @@ export default async function ZaloAccountsPage() {
     lastConnectedAt: a.lastConnectedAt ? a.lastConnectedAt.toISOString() : null,
     autoConnect: a.autoConnect,
     contacts: a._count.contacts,
+    agentRole: a.agentRole,
+    groupsOn: onOf.get(a.id) ?? 0,
+    groupsTotal: totalOf.get(a.id) ?? 0,
   }));
   return <AccountsBoard accounts={accounts} />;
 }

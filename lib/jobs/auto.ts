@@ -10,11 +10,13 @@ import { buildPickMessages, parsePickResponse, type CatalogMaterial, type LogoAn
 import { formatThickness, thicknessClass } from "@/lib/materials/thickness";
 import { canEditOwned } from "@/lib/permissions";
 import { getSettings } from "@/lib/settings";
-import { countSheetTasks, splitIntoImages } from "@/lib/sheets/split";
+import { numberCount } from "@/lib/imaging/cell-labels";
+import { planImages } from "@/lib/sheets/plan";
+import { countSheetTasks } from "@/lib/sheets/split";
 import { getZaloSettings } from "@/lib/zalo/settings";
 import { readAiState, type SessionAiAnalysis, type SessionAiFailed, type SessionAiPending } from "./ai-state";
 import type { BuiltImage } from "./built";
-import { buildPartImage, totalTasks, usageRows } from "./create";
+import { buildPartImage, partCells, totalTasks, usageRows } from "./create";
 import { assertQuota, todayKey } from "./limits";
 import { kickSession } from "./process";
 import { ensureLogoUrl } from "./references";
@@ -242,7 +244,8 @@ async function analyseAndBuild(sessionId: string): Promise<{ error?: string; cre
   const isBadge = state.decideBadge && !logo.isBadge ? analysis.isBadge : logo.isBadge;
   const byId = new Map(rows.map((m) => [m.id, m]));
   const picked = analysis.picks.map((p) => byId.get(p.materialId)).filter((m): m is NonNullable<typeof m> => !!m);
-  const parts = splitIntoImages(picked, AUTO_SHEET_LAYOUT.cols, AUTO_SHEET_LAYOUT.rows);
+  // chia ảnh theo nhóm prompt và biến thể (D170): chất liệu có biến thể chiếm nhiều ô, mỗi lần gửi AI tối đa 2 nhóm
+  const parts = planImages(picked, { cols: AUTO_SHEET_LAYOUT.cols, rows: AUTO_SHEET_LAYOUT.rows, quality: state.quality });
   // Ảnh thường: 8 ô chia theo hình dạng logo (logo gần vuông dùng ô cao, logo ngang dùng ô dẹt) để logo to nhất có thể.
   // Ảnh chất lượng cao bỏ qua bố cục này (luôn là các mảnh 2 x 2 ghép thành 2 cột).
   const layout = autoSheetLayout(logo.width, logo.height);
@@ -250,21 +253,22 @@ async function analyseAndBuild(sessionId: string): Promise<{ error?: string; cre
   const built: BuiltImage[] = [];
   // số của mẫu chạy liên tục qua mọi ảnh của phiên (D155)
   let firstNumber = 1;
-  for (const [i, materials] of parts.entries()) {
+  for (const [i, part] of parts.entries()) {
+    const cells = partCells(part);
     const r = buildPartImage(
       { sheetId: null, name: AUTO_SHEET_NAME, cols: layout.cols, rows: layout.rows, resolution: settings.defaultResolution, aspectRatio: layout.aspectRatio },
-      materials,
+      cells,
       template,
       settings.imageModel,
       i + 1,
       { index: i + 1, total: parts.length },
       isBadge,
       undefined,
-      { quality: state.quality, firstNumber },
+      { quality: state.quality, firstNumber, tiles: part.tiles },
     );
     if ("error" in r) return { error: r.error };
     built.push(r.data);
-    firstNumber += materials.length;
+    firstNumber += numberCount(cells);
   }
   if (built.length === 0) return { error: `${FAIL} (AI không chọn được chất liệu nào)` };
 

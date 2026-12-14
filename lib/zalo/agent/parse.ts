@@ -2,6 +2,7 @@
  * Phần thuần (không đụng CSDL/mạng) dùng chung của trợ lý Zalo: nhận ra @tag, lấy khối JSON trong câu trả lời của AI,
  * đổi "ảnh 2 số 3, 5" thành chất liệu thật. Có test. Quy ước nói chuyện với AI nằm ở protocol.ts.
  */
+import { cellLabels, numberCount } from "@/lib/imaging/cell-labels";
 import { fold } from "../text";
 
 /* ---------- @tag ---------- */
@@ -113,12 +114,20 @@ export type CatalogPick = { image?: number | null; cells: number[] };
  * Một ảnh catalog và các ô của nó. `firstNumber` = số in trên ô đầu tiên khi catalog đánh số mẫu LIÊN TỤC qua mọi ảnh (D155);
  * không có = catalog cũ, mỗi ảnh đánh số riêng từ 1.
  */
-export type CatalogImageCells = { imageNumber: number; firstNumber?: number; cells: { materialId: string; code: string; name: string }[] };
+export type CatalogImageCells = { imageNumber: number; firstNumber?: number; cells: { materialId: string; code: string; name: string; variant?: string }[] };
 
 /** Một mẫu đã chọn; `number` là số in trên ảnh (chỉ có khi chọn theo số, không có khi chọn theo mã). */
 export type PickedMaterial = { materialId: string; code: string; name: string; number?: number };
 
 export const MAX_DESIGN_MATERIALS = 10;
+
+/**
+ * Chất liệu vẽ nhiều biến thể (D170) chiếm nhiều ô nhưng chỉ một số mẫu (14a, 14b -> mẫu 14): số mẫu của ảnh là số chất liệu,
+ * không phải số ô.
+ */
+function sampleCount(img: CatalogImageCells): number {
+  return numberCount(img.cells);
+}
 
 /** Catalog đánh số mẫu liên tục cả phiên (D155): mọi ảnh đều có firstNumber. */
 export function isContinuous(images: CatalogImageCells[]): boolean {
@@ -129,7 +138,7 @@ export function isContinuous(images: CatalogImageCells[]): boolean {
 export function sampleRanges(images: CatalogImageCells[]): string {
   return images
     .filter((i) => i.cells.length > 0)
-    .map((i) => (i.cells.length === 1 ? `${i.firstNumber}` : `${i.firstNumber}-${i.firstNumber! + i.cells.length - 1}`))
+    .map((i) => (sampleCount(i) === 1 ? `${i.firstNumber}` : `${i.firstNumber}-${i.firstNumber! + sampleCount(i) - 1}`))
     .join(", ");
 }
 
@@ -149,7 +158,13 @@ export function resolvePicks(
 
   if (isContinuous(images)) {
     const byNumber = new Map<number, PickedMaterial>();
-    for (const img of images) img.cells.forEach((c, k) => byNumber.set(img.firstNumber! + k, { ...c, number: img.firstNumber! + k }));
+    // "mẫu 14" và "14b" đều là chất liệu số 14: lấy ô đầu tiên mang số đó
+    for (const img of images) {
+      const labels = cellLabels(img.cells, img.firstNumber);
+      img.cells.forEach((c, k) => {
+        if (!byNumber.has(labels[k].number)) byNumber.set(labels[k].number, { materialId: c.materialId, code: c.code, name: c.name, number: labels[k].number });
+      });
+    }
     for (const p of picks) {
       const numbers = p.cells.length > 0 ? p.cells : p.image != null ? [p.image] : [];
       for (const n of numbers) {
