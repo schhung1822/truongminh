@@ -34,6 +34,8 @@ export type KieModel = {
   sizes: KieModelSize[];
   /** độ dài prompt tối đa (ký tự) model nhận; vượt thì kie.ai trả 422 "The text length cannot exceed the maximum limit" */
   maxPromptChars: number;
+  /** số ảnh tham chiếu tối đa model nhận mỗi lượt; bỏ trống = mức chung 16 của KieProvider */
+  maxRefImages?: number;
   /** true = tạm ẩn khỏi ô chọn model ở Quản trị > Cấu hình (vẫn giữ thông số để bật lại sau: xóa dòng `hidden`) */
   hidden?: boolean;
   /** true = đã đọc được tài liệu API chính thức (docs.kie.ai) hoặc đang chạy thật; false = chỉ có trang giới thiệu */
@@ -56,6 +58,23 @@ export const KIE_MODELS: KieModel[] = [
       { resolution: "4K", value: "4K", credits: 16 },
     ],
     verified: true,
+  },
+  {
+    // Nano Banana 3: đọc OpenAPI chính thức docs.kie.ai/market/google/nano-banana-3 ngày 2026-12-14. Model còn có mức 8K
+    // (18 credit) và đầu ra nền trong suốt, nhưng hệ thống chỉ dùng 1K/2K/4K (lib/image-options.ts) nên không liệt kê 8K.
+    id: "nano-banana-3",
+    label: "Nano Banana 3",
+    maxPromptChars: 20_000,
+    maxRefImages: 14,
+    refField: "image_input",
+    sizeField: "resolution",
+    sizes: [
+      { resolution: "1K", value: "1K", credits: 4 },
+      { resolution: "2K", value: "2K", credits: 6 },
+      { resolution: "4K", value: "4K", credits: 9 },
+    ],
+    verified: true,
+    note: "Mới thêm để thử với decal nhiều chi tiết, chưa chạy thật trong hệ thống: tạo vài ảnh rồi so với GPT Image 2.5 Sunburst trước khi đổi hẳn. Nhận tối đa 14 ảnh tham chiếu mỗi lượt.",
   },
   {
     id: "gpt-image-2-5-flare-image-to-image",
@@ -190,7 +209,8 @@ export const KIE_MODELS: KieModel[] = [
 
 /**
  * Các model đang cho chọn ở Quản trị > Cấu hình. Từ 2026-11-25 chủ dự án tạm ẩn hết, chỉ giữ GPT Image 2.5 Sunburst
- * (model cho ảnh tốt nhất khi thử thực tế); các model ẩn vẫn nằm trong KIE_MODELS để tra giá/tên trường cho ảnh cũ.
+ * (model cho ảnh tốt nhất khi thử thực tế); từ 2026-12-14 thêm Nano Banana 3 để thử với decal nhiều chi tiết (D173). Các
+ * model ẩn vẫn nằm trong KIE_MODELS để tra giá/tên trường cho ảnh cũ.
  */
 export const SELECTABLE_KIE_MODELS: KieModel[] = KIE_MODELS.filter((m) => !m.hidden);
 

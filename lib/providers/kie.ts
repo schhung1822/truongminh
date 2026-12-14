@@ -86,8 +86,9 @@ export class KieProvider implements ImageProvider {
         `Prompt dài ${input.prompt.length} ký tự, vượt giới hạn ${maxPrompt} của ${model?.label ?? "kie.ai"}. Rút gọn prompt ở Quản trị > Prompt hoặc chọn model khác.`,
       );
     }
-    if (input.inputUrls.length > 16) {
-      throw new ProviderFatalError("kie.ai chỉ nhận tối đa 16 ảnh tham chiếu mỗi lượt.");
+    const maxRefs = model?.maxRefImages ?? 16;
+    if (input.inputUrls.length > maxRefs) {
+      throw new ProviderFatalError(`${model?.label ?? "kie.ai"} chỉ nhận tối đa ${maxRefs} ảnh tham chiếu mỗi lượt (đang gửi ${input.inputUrls.length}).`);
     }
     const refField = model?.refField ?? "input_urls";
     const sizeField = model?.sizeField ?? "resolution";

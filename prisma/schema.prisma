@@ -712,6 +712,9 @@ model ZaloContact {
   learnedAt       DateTime?
   learnedMsgs     Int             @default(0)
   nameCheckedAt   DateTime? // lần cuối đối chiếu tên nhóm với Zalo (đổi tên nhóm thì tên thư mục đổi theo)
+  // Nhóm nhận "mẫu mới" (D172): pin mới ở board bật groupFeed được dùng để vẽ lại logo trong thư mục khách của nhóm rồi gửi vào nhóm.
+  // Mặc định bật; chỉ có tác dụng với nhóm đang bật trợ lý "Có khách" và đã có thư mục khách.
+  sampleFeed      Boolean         @default(true)
   avatarUrl       String?         @db.VarChar(500)
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
@@ -723,6 +726,7 @@ model ZaloContact {
   user     User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
   customer Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
   messages ZaloMessage[]
+  feedDeliveries PinterestGroupDelivery[]
 
   @@index([accountId, lastMessageAt])
   @@index([customerId])
@@ -858,6 +862,8 @@ model ZaloBotTask {
   // Ra lệnh ở chat riêng nhưng nhờ gửi kết quả vào một nhóm (D151): chatId là nhóm nhận ảnh, còn đây là chat riêng đã ra lệnh,
   // nơi bot báo lại "đã gửi vào nhóm" hoặc lý do chưa làm được. Trống = kết quả về đúng cuộc chat đã ra lệnh.
   notifyChatId   String?           @db.VarChar(100)
+  // Việc sinh ra từ "mẫu mới" (D172): không ai ra lệnh, kết quả chỉ đi vào nhóm với câu "Bên em có mẫu mới..." (không tag ai, không báo lỗi vào nhóm).
+  feedId         String?
   summary        String?           @db.Text
   error          String?           @db.Text
   createdAt      DateTime          @default(now())
@@ -865,9 +871,11 @@ model ZaloBotTask {
 
   session ConsultSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   user    User           @relation(fields: [userId], references: [id])
+  feed    PinterestGroupDelivery? @relation(fields: [feedId], references: [id], onDelete: SetNull)
 
   @@index([chatId, createdAt])
   @@index([status])
+  @@index([feedId])
   @@map("zalo_bot_tasks")
 }
 
@@ -1745,6 +1753,9 @@ model PinterestBoard {
   useForDesign     Boolean   @default(true)
   // Pin của board được AI lấy làm ảnh đính kèm khi lên kịch bản chăm sóc nhóm Zalo (lib/zalo/care.ts).
   useForCare       Boolean   @default(true)
+  // Làm lại logo của khách theo pin mới (D172, lib/pinterest/group-feed.ts): pin vừa lưu vào board này được AI vẽ lại các logo trong
+  // thư mục của các nhóm Zalo cá nhân đang được quản lý, rồi gửi vào nhóm. Độc lập với zaloFeed (gửi nguyên ảnh pin vào nhóm của bot).
+  groupFeed        Boolean   @default(false)
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -1776,6 +1787,7 @@ model PinterestPin {
   favoritedByLogos LogoFavoritePin[]
   referenceUses    GeneratedImageStyleRefPin[]
   zaloDeliveries   PinterestPinDelivery[]
+  groupDeliveries  PinterestGroupDelivery[]
   carePosts        ZaloPost[]
   stylizeStyle     StylizeStyle?
 
@@ -1839,6 +1851,33 @@ model PinterestPinDelivery {
   @@index([updatedAt])
   @@index([groupId])
   @@map("pinterest_pin_deliveries")
+}
+
+// Mỗi pin mới ở board bật groupFeed, với mỗi nhóm Zalo cá nhân đang nhận mẫu, đúng một dòng (D172): vừa là hàng đợi (PENDING), vừa chống
+// làm trùng một pin cho một nhóm, vừa là lịch sử để xem lý do khi lỗi. Một dòng sinh ra vài việc của bot (zalo_bot_tasks.feedId), mỗi
+// việc là một logo trong thư mục khách của nhóm.
+model PinterestGroupDelivery {
+  id          String    @id @default(cuid())
+  pinId       String
+  contactId   String
+  status      String    @default("PENDING") @db.VarChar(20) // PENDING | RUNNING | SENT | FAILED | SKIPPED
+  error       String?   @db.Text
+  logos       Int       @default(0) // số logo đã giao việc vẽ lại
+  introSentAt DateTime? // lúc câu "Bên em có mẫu mới..." đã vào nhóm (mỗi dòng chỉ một lần dù có nhiều việc)
+  queuedAt    DateTime  @default(now())
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  pin     PinterestPin  @relation(fields: [pinId], references: [id], onDelete: Cascade)
+  contact ZaloContact   @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  tasks   ZaloBotTask[]
+
+  @@unique([pinId, contactId])
+  @@index([status, queuedAt])
+  @@index([contactId])
+  @@map("pinterest_group_deliveries")
 }
 
 // Tag phong cách gắn cho pin (dùng CHUNG danh sách MaterialOption loại STYLE_TAG với Chất liệu, không có danh mục

@@ -60,8 +60,8 @@ export async function setAccountAgentAction(id: string, role: string | null): Pr
   return { ok: role ? `Đã bật trợ lý trên "${name}" với vai trò "${BOT_ROLE_LABEL[role as BotRole]}".` : `Đã tắt trợ lý trên "${name}". Tin vẫn về Hộp thư như trước.` };
 }
 
-/** `folder`: tên thư mục khách của nhóm (D171), null = chưa có */
-export type GroupRow = { id: string; name: string; mode: "CUSTOMER" | "INTERNAL" | null; lastMessageAt: string | null; folder: string | null };
+/** `folder`: tên thư mục khách của nhóm (D171), null = chưa có. `sampleFeed`: nhóm nhận "mẫu mới" từ Pinterest (D172). */
+export type GroupRow = { id: string; name: string; mode: "CUSTOMER" | "INTERNAL" | null; lastMessageAt: string | null; folder: string | null; sampleFeed: boolean };
 
 /** Các nhóm mà tài khoản đã nhận tin (nhóm chưa có tin nào từ lúc kết nối thì chưa hiện), nhóm đang bật xếp trước. */
 export async function listAccountGroupsAction(accountId: string): Promise<{ error?: string; groups?: GroupRow[] }> {
@@ -70,10 +70,10 @@ export async function listAccountGroupsAction(accountId: string): Promise<{ erro
     where: { accountId, chatType: "GROUP" },
     orderBy: [{ lastMessageAt: { sort: "desc", nulls: "last" } }],
     take: 1000,
-    select: { id: true, displayName: true, agentMode: true, lastMessageAt: true, customer: { select: { name: true } } },
+    select: { id: true, displayName: true, agentMode: true, lastMessageAt: true, sampleFeed: true, customer: { select: { name: true } } },
   });
   const groups: GroupRow[] = rows
-    .map((r) => ({ id: r.id, name: r.displayName, mode: r.agentMode === "CUSTOMER" || r.agentMode === "INTERNAL" ? r.agentMode : null, lastMessageAt: r.lastMessageAt ? r.lastMessageAt.toISOString() : null, folder: r.customer?.name ?? null }) satisfies GroupRow)
+    .map((r) => ({ id: r.id, name: r.displayName, mode: r.agentMode === "CUSTOMER" || r.agentMode === "INTERNAL" ? r.agentMode : null, lastMessageAt: r.lastMessageAt ? r.lastMessageAt.toISOString() : null, folder: r.customer?.name ?? null, sampleFeed: r.sampleFeed }) satisfies GroupRow)
     .sort((a, b) => Number(!!b.mode) - Number(!!a.mode));
   return { groups };
 }
@@ -100,6 +100,29 @@ export async function setGroupAgentModeAction(contactId: string, mode: string | 
   refresh();
   const warn = mode === "CUSTOMER" && !folder ? " Nhóm chưa có tên thật nên chưa lập thư mục khách; có tin kế tiếp hệ thống sẽ tra tên rồi lập." : "";
   return { ok: mode ? `Đã bật trợ lý trong nhóm "${group.displayName}". ${folderNote}${warn}`.trim() : `Đã tắt trợ lý trong nhóm "${group.displayName}".` };
+}
+
+/**
+ * Bật/tắt nhận "mẫu mới" cho MỘT nhóm (D172): pin mới ở board bật "Vẽ lại logo khách theo mẫu mới" (Kết nối > Pinterest) được AI vẽ lại logo
+ * trong thư mục khách của nhóm rồi gửi vào nhóm. Chỉ có tác dụng khi nhóm đang bật trợ lý "Có khách" và đã có thư mục khách. Tắt thì các
+ * lượt đang chờ của nhóm bị bỏ.
+ */
+export async function setGroupSampleFeedAction(contactId: string, on: boolean): Promise<Result> {
+  const admin = await requireAdmin();
+  const group = await db.zaloContact.findFirst({ where: { id: contactId, accountId: { not: null }, chatType: "GROUP" }, select: { displayName: true, account: { select: { name: true } } } });
+  if (!group) return { error: "Không tìm thấy nhóm này." };
+  await db.zaloContact.update({ where: { id: contactId }, data: { sampleFeed: on } });
+  if (!on) {
+    await db.pinterestGroupDelivery.updateMany({ where: { contactId, status: "PENDING" }, data: { status: "SKIPPED", error: "Nhóm đã tắt nhận mẫu mới.", finishedAt: new Date() } });
+  }
+  await logActivity({
+    actor: admin,
+    action: "ZALO_GROUP_AGENT",
+    target: `${group.displayName} (${group.account?.name ?? "Zalo cá nhân"})`,
+    detail: on ? "Bật nhận mẫu mới từ Pinterest" : "Tắt nhận mẫu mới từ Pinterest",
+  });
+  refresh();
+  return { ok: on ? `Nhóm "${group.displayName}" sẽ nhận mẫu mới.` : `Nhóm "${group.displayName}" không nhận mẫu mới nữa.` };
 }
 
 export async function renameAccountAction(id: string, name: string): Promise<Result> {

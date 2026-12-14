@@ -3,6 +3,7 @@ import { BOT_ROLES } from "./bot-roles";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { DEFAULT_PIN_FEED_CAPTION, DEFAULT_PIN_FEED_INTERVAL_SEC, PIN_FEED_INTERVAL_MAX_SEC, PIN_FEED_INTERVAL_MIN_SEC } from "@/lib/pinterest/feed";
+import { DEFAULT_GROUP_FEED_DAILY, DEFAULT_GROUP_FEED_TEXT, GROUP_FEED_DAILY_MAX, GROUP_FEED_DAILY_MIN, GROUP_FEED_TEXT_MAX } from "@/lib/pinterest/group-feed-plan";
 import { isZaloConfigured } from "./index";
 
 /**
@@ -78,6 +79,20 @@ export const zaloSettingsSchema = z.object({
     .int("Phải là số nguyên.")
     .min(PIN_FEED_INTERVAL_MIN_SEC, `Tối thiểu ${PIN_FEED_INTERVAL_MIN_SEC} giây.`)
     .max(PIN_FEED_INTERVAL_MAX_SEC, `Tối đa ${PIN_FEED_INTERVAL_MAX_SEC} giây.`),
+
+  /**
+   * "Mẫu mới → vẽ lại logo của khách" (D172): pin mới ở board bật "Làm lại logo của khách" (Kết nối > Pinterest) được AI vẽ lại các logo
+   * trong thư mục khách của các nhóm Zalo cá nhân đang nhận mẫu, rồi gửi vào nhóm. Câu mở đầu gửi vào nhóm trước ảnh.
+   */
+  groupFeedText: z.string().trim().min(1, "Câu mở đầu không được để trống.").max(GROUP_FEED_TEXT_MAX, `Tối đa ${GROUP_FEED_TEXT_MAX} ký tự.`),
+  /** Số ảnh tối đa tự vẽ lại trong 24 giờ cho mọi nhóm cộng lại (mỗi logo một ảnh, tốn tiền AI): chặn lưu hàng loạt pin. */
+  groupFeedDailyMax: z.coerce
+    .number()
+    .int("Phải là số nguyên.")
+    .min(GROUP_FEED_DAILY_MIN, `Tối thiểu ${GROUP_FEED_DAILY_MIN}.`)
+    .max(GROUP_FEED_DAILY_MAX, `Tối đa ${GROUP_FEED_DAILY_MAX}.`),
+  /** Màu của logo thành phẩm: "logo" = giữ màu logo của khách, "sample" = lấy màu của ảnh mẫu. */
+  groupFeedColorFrom: z.enum(["logo", "sample"]),
 });
 
 export type ZaloSettings = z.infer<typeof zaloSettingsSchema>;
@@ -108,6 +123,9 @@ export const ZALO_SETTING_DEFAULTS: ZaloSettings = {
   pinFeed: true, // không có board và nhóm nào được đánh dấu thì bật cũng không làm gì
   pinFeedCaption: DEFAULT_PIN_FEED_CAPTION,
   pinFeedIntervalSec: DEFAULT_PIN_FEED_INTERVAL_SEC,
+  groupFeedText: DEFAULT_GROUP_FEED_TEXT,
+  groupFeedDailyMax: DEFAULT_GROUP_FEED_DAILY,
+  groupFeedColorFrom: "logo",
 };
 
 const KEY_PREFIX = "zalo.";

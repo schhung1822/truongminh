@@ -8,6 +8,7 @@ import { getZaloSettings, type ZaloSettings } from "@/lib/zalo/settings";
 import { isPinterestRateLimit } from "./client";
 import { boardStamp, buildPinCaption, canAnnounce, CATCH_UP_MAX_MS } from "./feed";
 import { queuePinsForZalo } from "./feed-queue";
+import { queuePinsForGroups, runGroupFeed } from "./group-feed";
 import { fetchPinJpeg } from "./pin-image";
 import { fetchBoards, importBoardPins, pinterestLock } from "./sync";
 
@@ -58,8 +59,14 @@ function state(): WatchState {
 
 export type PollResult = { boards: number; changed: number; queued: number };
 
-/** Một lần hỏi Pinterest: board đang theo dõi nào có pin mới thì nhập pin và xếp hàng gửi. Không ném lỗi (lỗi ghi vào tài khoản). */
-export async function pollWatchedBoards(): Promise<PollResult> {
+/**
+ * Một lần hỏi Pinterest: board đang theo dõi nào có pin mới thì nhập pin và xếp hàng. Board theo dõi cho hai chức năng độc lập: gửi nguyên
+ * pin vào nhóm của bot (zaloFeed, D127, chỉ khi `zalo` = công tắc "Gửi mẫu Pinterest mới vào nhóm" đang bật) và vẽ lại logo của khách
+ * rồi gửi vào nhóm Zalo cá nhân (groupFeed, D172). Không ném lỗi (lỗi ghi vào tài khoản).
+ */
+export async function pollWatchedBoards(opts: { zalo?: boolean } = {}): Promise<PollResult> {
+  const zaloOn = opts.zalo ?? true;
+  const flagged = (zaloOn ? [{ zaloFeed: true }, { groupFeed: true }] : [{ groupFeed: true }]) as ({ zaloFeed: true } | { groupFeed: true })[];
   const out: PollResult = { boards: 0, changed: 0, queued: 0 };
   const config = getPinterestConfig();
   if (!config) return out;
@@ -67,7 +74,7 @@ export async function pollWatchedBoards(): Promise<PollResult> {
 
   // tài khoản đã tắt "Đồng bộ tự động" thì không hỏi Pinterest; board bị ẩn thì không theo dõi
   const owners = await db.pinterestBoard.findMany({
-    where: { zaloFeed: true, isHidden: false, account: { autoSync: true } },
+    where: { OR: flagged, isHidden: false, account: { autoSync: true } },
     distinct: ["accountId"],
     select: { accountId: true },
   });
@@ -78,8 +85,8 @@ export async function pollWatchedBoards(): Promise<PollResult> {
       await pinterestLock()(async () => {
         // đọc trong khóa: lượt đồng bộ vừa chạy xong có thể đã nhập pin và đổi dấu của board
         const watched = await db.pinterestBoard.findMany({
-          where: { accountId, zaloFeed: true, isHidden: false },
-          select: { id: true, pinterestBoardId: true, pinsStamp: true, feedCheckedAt: true },
+          where: { accountId, OR: flagged, isHidden: false },
+          select: { id: true, pinterestBoardId: true, pinsStamp: true, feedCheckedAt: true, zaloFeed: true, groupFeed: true },
         });
         if (watched.length === 0) return;
         const onPinterest = new Map((await fetchBoards(account, config)).map((b) => [b.id, b]));
@@ -103,7 +110,10 @@ export async function pollWatchedBoards(): Promise<PollResult> {
 
           const r = await importBoardPins(account, config, board, api, { onlyNew: true });
           // việc theo dõi bị ngắt quãng (vừa bật lại, máy chủ nghỉ lâu) thì lần này chỉ nhập pin, không gửi
-          if (canAnnounce(board.feedCheckedAt)) out.queued += await queuePinsForZalo(r.fresh);
+          if (canAnnounce(board.feedCheckedAt)) {
+            if (board.zaloFeed && zaloOn) out.queued += await queuePinsForZalo(r.fresh);
+            if (board.groupFeed) out.queued += await queuePinsForGroups(r.fresh);
+          }
         }
         if (unchanged.length > 0) await db.pinterestBoard.updateMany({ where: { id: { in: unchanged } }, data: { feedCheckedAt: new Date() } });
       });
@@ -251,19 +261,20 @@ function logProblem(e: unknown): void {
   console.error("[pin-feed]", text);
 }
 
-async function tick(): Promise<void> {
+/** Một nhịp của vòng theo dõi (`now` để kiểm thử). Không ném lỗi. */
+export async function runFeedTick(now: number = Date.now()): Promise<void> {
   const st = state();
   if (st.busy) return;
   st.busy = true;
   try {
     const settings = await getZaloSettings();
-    if (!settings.enabled || !settings.pinFeed) return;
-    const now = Date.now();
+    if (!settings.enabled) return;
     if (now >= st.pausedUntil && now - st.lastPollAt >= settings.pinFeedIntervalSec * 1000) {
       st.lastPollAt = now;
-      await pollWatchedBoards();
+      await pollWatchedBoards({ zalo: settings.pinFeed });
     }
-    await deliverPendingPins();
+    if (settings.pinFeed) await deliverPendingPins();
+    await runGroupFeed(settings); // vẽ lại logo cho các nhóm đang chờ mẫu mới (D172)
   } catch (e) {
     logProblem(e);
   } finally {
@@ -275,6 +286,6 @@ async function tick(): Promise<void> {
 export function startPinFeedWatcher(): void {
   const st = state();
   if (st.timer) return;
-  st.timer = setInterval(() => void tick(), TICK_MS);
+  st.timer = setInterval(() => void runFeedTick(), TICK_MS);
   st.timer.unref?.(); // không giữ tiến trình sống khi máy chủ đang tắt
 }

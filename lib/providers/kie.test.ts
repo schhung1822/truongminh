@@ -57,6 +57,33 @@ describe("KieProvider.createTask", () => {
     expect(body.input.resolution).toBe("2K");
   });
 
+  it("Nano Banana 3 gửi image_input + resolution, không thêm trường lạ", async () => {
+    const calls = mockFetch(() => ({ code: 200, data: { taskId: "t" } }));
+    await provider().createTask({ model: "nano-banana-3", prompt: "p", inputUrls: ["https://x/logo.png", "https://x/m.jpg"], aspectRatio: "2:3", resolution: "4K" });
+    const body = JSON.parse(calls[0].init!.body as string);
+    expect(body.model).toBe("nano-banana-3");
+    expect(body.input).toEqual({ prompt: "p", image_input: ["https://x/logo.png", "https://x/m.jpg"], aspect_ratio: "2:3", resolution: "4K" });
+  });
+
+  it("Nano Banana 3 nhận đủ 14 ảnh tham chiếu, quá 14 thì báo lỗi rõ và không gọi kie.ai", async () => {
+    const calls = mockFetch(() => ({ code: 200, data: { taskId: "t" } }));
+    const urls = (n: number) => Array.from({ length: n }, (_, i) => `https://x/${i}.jpg`);
+    await provider().createTask({ model: "nano-banana-3", prompt: "p", inputUrls: urls(14), aspectRatio: "1:1", resolution: "1K" });
+    expect(calls).toHaveLength(1);
+    await expect(
+      provider().createTask({ model: "nano-banana-3", prompt: "p", inputUrls: urls(15), aspectRatio: "1:1", resolution: "1K" }),
+    ).rejects.toThrow(/tối đa 14 ảnh/);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("model chưa khai giới hạn ảnh vẫn dùng mức chung 16", async () => {
+    mockFetch(() => ({ code: 200, data: { taskId: "t" } }));
+    const urls = Array.from({ length: 17 }, (_, i) => `https://x/${i}.jpg`);
+    await expect(
+      provider().createTask({ model: "gpt-image-2-5-sunburst-image-to-image", prompt: "p", inputUrls: urls, aspectRatio: "1:1", resolution: "1K" }),
+    ).rejects.toThrow(/tối đa 16 ảnh/);
+  });
+
   it("model Seedream 5 Pro gửi image_urls và quality (basic/high) thay vì resolution", async () => {
     const calls = mockFetch(() => ({ code: 200, data: { taskId: "t" } }));
     await provider().createTask({ model: "seedream/5-pro-image-to-image", prompt: "p", inputUrls: ["https://x/a.png"], aspectRatio: "1:1", resolution: "2K" });

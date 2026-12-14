@@ -6,13 +6,15 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PinThumb } from "@/components/pinterest/pin-thumb";
+import { feedBudget } from "@/lib/pinterest/group-feed-plan";
+import { feedImagesLast24h } from "@/lib/pinterest/group-feed-settle";
 import { requireAdmin } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { getPinterestConfig } from "@/lib/env";
 import { fmtAgo, fmtDateTime } from "@/lib/fb/format";
 import { cn } from "@/lib/utils";
 import { getZaloSettings } from "@/lib/zalo/settings";
-import { AutoSyncSwitch, BoardFlagSwitch, BoardTechniqueSelect, BoardZaloFeedSwitch, DisconnectButton, SyncButton } from "./pinterest-client";
+import { AutoSyncSwitch, BoardFlagSwitch, BoardGroupFeedSwitch, BoardTechniqueSelect, BoardZaloFeedSwitch, DisconnectButton, SyncButton } from "./pinterest-client";
 
 export const metadata: Metadata = { title: "Kết nối: Pinterest" };
 
@@ -28,7 +30,7 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
   const params = await searchParams;
   const configured = !!getPinterestConfig();
 
-  const [account, techniqueOptions, zalo, feedGroups] = await Promise.all([
+  const [account, techniqueOptions, zalo, feedGroups, sampleGroups, sampleUsed, sampleRecent] = await Promise.all([
     db.pinterestAccount.findFirst({
       include: {
         connectedBy: { select: { name: true } },
@@ -38,12 +40,28 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
     db.materialOption.findMany({ where: { type: "TECHNIQUE", isActive: true }, orderBy: { sortOrder: "asc" }, select: { value: true, label: true } }),
     getZaloSettings(),
     db.zaloGroup.findMany({ where: { isActive: true, pinFeed: true }, orderBy: { createdAt: "asc" }, select: { name: true } }),
+    // "Làm lại logo theo mẫu mới" (D172): nhóm Zalo cá nhân đang nhận, số ảnh đã làm trong 24 giờ, và các lượt gần đây
+    db.zaloContact.findMany({
+      where: { chatType: "GROUP", accountId: { not: null }, agentMode: "CUSTOMER", sampleFeed: true, customerId: { not: null } },
+      orderBy: { displayName: "asc" },
+      select: { displayName: true },
+    }),
+    feedImagesLast24h(),
+    db.pinterestGroupDelivery.findMany({
+      orderBy: [{ queuedAt: "desc" }, { id: "desc" }],
+      take: 8,
+      select: { id: true, status: true, error: true, logos: true, queuedAt: true, contact: { select: { displayName: true } }, pin: { select: { title: true, altText: true, board: { select: { name: true } } } } },
+    }),
   ]);
 
   // Gửi pin mới vào nhóm Zalo (D127): board nào đang theo dõi, đã đủ điều kiện chạy chưa, lần hỏi Pinterest gần nhất.
   const watchedBoards = account?.boards.filter((b) => b.zaloFeed && !b.isHidden) ?? [];
   const feedOn = zalo.enabled && zalo.pinFeed && !!account?.autoSync;
   const feedLabel = !feedOn ? "Đang tắt" : watchedBoards.length === 0 ? "Chưa chọn board" : feedGroups.length === 0 ? "Chưa có nhóm nhận" : "Đang chạy";
+  const sampleBoards = account?.boards.filter((b) => b.groupFeed && !b.isHidden) ?? [];
+  const sampleOn = zalo.enabled && !!account?.autoSync;
+  const sampleLabel = !sampleOn ? "Đang tắt" : sampleBoards.length === 0 ? "Chưa chọn board" : sampleGroups.length === 0 ? "Chưa có nhóm nhận" : "Đang chạy";
+  const sampleLeft = feedBudget(zalo.groupFeedDailyMax, sampleUsed);
   const feedLastCheck = watchedBoards.reduce<Date | null>((latest, b) => (b.feedCheckedAt && (!latest || b.feedCheckedAt > latest) ? b.feedCheckedAt : latest), null);
 
   // Pin dùng làm ảnh phong cách tham khảo nhiều nhất (docs/DECISIONS.md D99), để chủ xưởng biết phong cách nào khách đang ưng.
@@ -226,6 +244,64 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
 
           <Card>
             <CardHeader>
+              <CardTitle className="flex flex-wrap items-center gap-2">
+                <ImagesIcon className="size-5" /> Vẽ lại logo của khách theo mẫu mới
+                <Badge variant={sampleLabel === "Đang chạy" ? "default" : "secondary"}>{sampleLabel}</Badge>
+              </CardTitle>
+              <CardDescription>
+                Bật công tắc &quot;Vẽ lại logo khách theo mẫu mới&quot; ở board bên dưới. Từ lúc đó, mỗi khi bạn lưu thêm ảnh mẫu vào board ấy, AI vẽ lại logo trong thư mục khách của
+                từng nhóm Zalo cá nhân đang nhận mẫu theo đúng kiểu của ảnh mẫu, rồi tài khoản Zalo gửi vào nhóm kèm câu &quot;{zalo.groupFeedText}&quot;. Mỗi lượt vẽ tốn lượt tạo ảnh
+                (tính cho tài khoản quản trị đã kết nối Pinterest), và ảnh được gửi thẳng vào nhóm khách, không qua bước duyệt. Pin có sẵn trong board lúc bật không bị làm.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3 text-sm">
+              <ul className="grid gap-2 sm:grid-cols-3">
+                <li className="rounded-lg border p-3">
+                  <p className="text-xs text-muted-foreground">Board đang theo dõi</p>
+                  <p className="font-medium">{sampleBoards.length === 0 ? "Chưa có" : sampleBoards.map((b) => b.name).join(", ")}</p>
+                </li>
+                <li className="rounded-lg border p-3">
+                  <p className="text-xs text-muted-foreground">Nhóm Zalo nhận mẫu mới</p>
+                  <p className="font-medium">{sampleGroups.length === 0 ? "Chưa có" : sampleGroups.map((g) => g.displayName).join(", ")}</p>
+                </li>
+                <li className="rounded-lg border p-3">
+                  <p className="text-xs text-muted-foreground">Ảnh tự vẽ trong 24 giờ qua</p>
+                  <p className="font-medium">
+                    {sampleUsed} / {zalo.groupFeedDailyMax} <span className="text-xs font-normal text-muted-foreground">(còn {sampleLeft})</span>
+                  </p>
+                </li>
+              </ul>
+              {!sampleOn && (
+                <p className="text-muted-foreground">
+                  {!account.autoSync ? "Đồng bộ tự động đang tắt (ở khung tài khoản phía trên)." : "Zalo đang tắt (công tắc tổng ở Kết nối > Zalo > Cài đặt chung)."} Việc theo dõi chỉ chạy khi cả hai đang bật.
+                </p>
+              )}
+              {sampleRecent.length > 0 && (
+                <ul className="flex flex-col divide-y rounded-lg border">
+                  {sampleRecent.map((r) => (
+                    <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                      <Badge variant={r.status === "SENT" ? "default" : r.status === "FAILED" ? "destructive" : "secondary"} className="shrink-0">
+                        {r.status === "SENT" ? "Đã gửi" : r.status === "FAILED" ? "Lỗi" : r.status === "SKIPPED" ? "Bỏ qua" : r.status === "RUNNING" ? "Đang vẽ" : "Đang chờ"}
+                      </Badge>
+                      <span className="min-w-0 flex-1 truncate">
+                        {r.contact.displayName} · {r.pin.title || r.pin.altText || r.pin.board.name}
+                        {r.logos > 0 ? " · " + r.logos + " logo" : ""}
+                      </span>
+                      <span className="text-xs text-muted-foreground">{fmtAgo(r.queuedAt)}</span>
+                      {r.error && <span className="w-full text-xs text-muted-foreground">{r.error}</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Nhóm nhận: nhóm đang bật trợ lý &quot;Có khách&quot;, đã có thư mục khách và chưa tắt &quot;Nhận mẫu mới&quot; (bật tắt từng nhóm ở Kết nối &gt; Zalo &gt; Tài khoản). Mỗi nhóm, mỗi
+                mẫu: tối đa 3 thương hiệu, mỗi thương hiệu một logo mới nhất. Câu mở đầu, hạn mức ảnh mỗi ngày và nguồn màu chỉnh ở Kết nối &gt; Zalo &gt; Cài đặt chung &gt; Nhóm.
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
               <CardTitle>Board đã đồng bộ ({account.boards.length})</CardTitle>
               <CardDescription>
                 Chọn board nào dùng cho việc gì. <b>Hiện trong thư viện</b>: tắt là ẩn board khỏi thư viện Mẫu Pinterest, không tải pin và không dùng cho việc gì.{" "}
@@ -278,6 +354,7 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
                             disabled={b.isHidden}
                           />
                           <BoardZaloFeedSwitch key={`${b.id}:${b.zaloFeed}`} boardId={b.id} boardName={b.name} checked={b.zaloFeed} disabled={b.isHidden} />
+                          <BoardGroupFeedSwitch key={`g:${b.id}:${b.groupFeed}`} boardId={b.id} boardName={b.name} checked={b.groupFeed} disabled={b.isHidden} />
                         </div>
                         {!b.isHidden && b.useForDesign && <BoardTechniqueSelect boardId={b.id} value={b.techniqueHint ?? ""} options={techniqueOptions} />}
                       </div>

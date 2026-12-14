@@ -12,9 +12,10 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Switch } from "@/components/ui/switch";
 import { BOT_ROLE_DESC, BOT_ROLE_LABEL, BOT_ROLES, isBotRole } from "@/lib/zalo/bot-roles";
 import { cn } from "@/lib/utils";
-import { connectAccountAction, disconnectAccountAction, listAccountGroupsAction, removeAccountAction, setAccountAgentAction, setGroupAgentModeAction, type GroupRow } from "./account-actions";
+import { connectAccountAction, disconnectAccountAction, listAccountGroupsAction, removeAccountAction, setAccountAgentAction, setGroupAgentModeAction, setGroupSampleFeedAction, type GroupRow } from "./account-actions";
 
 export type AccountRow = {
   id: string;
@@ -133,6 +134,19 @@ function GroupsBody({ accountId, onChanged, onClose }: { accountId: string; onCh
     onChanged();
   }
 
+  async function changeSampleFeed(id: string, on: boolean) {
+    setSavingId(id);
+    setGroups((cur) => cur?.map((g) => (g.id === id ? { ...g, sampleFeed: on } : g)) ?? cur);
+    const r = await setGroupSampleFeedAction(id, on);
+    setSavingId(null);
+    if (r.error) {
+      toast.error(r.error);
+      setGroups((cur) => cur?.map((g) => (g.id === id ? { ...g, sampleFeed: !on } : g)) ?? cur);
+      return;
+    }
+    toast.success(r.ok ?? "Đã lưu.");
+  }
+
   const shown = (groups ?? []).filter((g) => !q.trim() || g.name.toLowerCase().includes(q.trim().toLowerCase()));
   return (
     <>
@@ -160,6 +174,12 @@ function GroupsBody({ accountId, onChanged, onClose }: { accountId: string; onCh
                   {g.folder ? ` · Thư mục khách: ${g.folder}` : ""}
                 </p>
               </div>
+              {g.mode === "CUSTOMER" && g.folder && (
+                <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground" title={"Pin mới ở board bật «Vẽ lại logo khách theo mẫu mới» (Kết nối > Pinterest): AI vẽ lại logo của khách theo mẫu rồi gửi vào nhóm này"}>
+                  <Switch checked={g.sampleFeed} onCheckedChange={(v) => changeSampleFeed(g.id, v)} disabled={savingId === g.id} aria-label={`Nhận mẫu mới trong nhóm ${g.name}`} />
+                  Nhận mẫu mới
+                </label>
+              )}
               <NativeSelect value={g.mode ?? ""} disabled={savingId === g.id} onChange={(e) => change(g.id, e.target.value)} className="h-8 w-36 text-xs">
                 {GROUP_MODES.map((m) => (
                   <option key={m.value} value={m.value}>

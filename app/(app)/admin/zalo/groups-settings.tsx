@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import {
   buildPinCaption,
@@ -14,6 +15,7 @@ import {
   PIN_FEED_PLACEHOLDERS,
   PINTEREST_TRIAL_DAILY_CALLS,
 } from "@/lib/pinterest/feed";
+import { DEFAULT_GROUP_FEED_TEXT, GROUP_FEED_DAILY_MAX, GROUP_FEED_DAILY_MIN, GROUP_FEED_TEXT_MAX } from "@/lib/pinterest/group-feed-plan";
 import { buildCaption, CAPTION_PLACEHOLDERS, DEFAULT_CAPTION_TEMPLATE } from "@/lib/zalo/caption";
 import type { ZaloSettings } from "@/lib/zalo/settings";
 import { MasterOffNotice, numberChange, SaveButton, SwitchRow, useZaloSettings } from "./settings-kit";
@@ -170,6 +172,58 @@ export function GroupsSettings({ initial, tokenSet }: { initial: ZaloSettings; t
 
           <SaveButton onClick={() => save(["pinFeedCaption", "pinFeedIntervalSec"])} saving={saving}>
             Lưu cài đặt mẫu Pinterest
+          </SaveButton>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Vẽ lại logo của khách theo mẫu mới</CardTitle>
+          <CardDescription>
+            Pin mới lưu vào board bật &quot;Vẽ lại logo khách theo mẫu mới&quot; (bật ở{" "}
+            <Link href="/admin/connections/pinterest" className="underline underline-offset-4">
+              Hệ thống &gt; Kết nối &gt; Pinterest
+            </Link>
+            ) được AI vẽ lại các logo trong thư mục khách của từng nhóm Zalo cá nhân đang nhận mẫu, rồi tài khoản Zalo gửi vào nhóm. Ảnh đi thẳng vào nhóm khách, không qua bước duyệt.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-5">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="groupFeedText">Câu mở đầu gửi vào nhóm trước ảnh</Label>
+            <Input id="groupFeedText" value={v.groupFeedText} onChange={(e) => set("groupFeedText", e.target.value)} maxLength={GROUP_FEED_TEXT_MAX} className="h-10 sm:max-w-xl" />
+            <button type="button" className="self-start text-xs text-muted-foreground underline underline-offset-4" onClick={() => set("groupFeedText", DEFAULT_GROUP_FEED_TEXT)}>
+              Dùng lại câu mặc định
+            </button>
+          </div>
+
+          <div className="flex flex-col gap-1.5 sm:max-w-md">
+            <Label htmlFor="groupFeedDailyMax">Số ảnh tối đa tự vẽ trong 24 giờ</Label>
+            <Input
+              id="groupFeedDailyMax"
+              type="number"
+              min={GROUP_FEED_DAILY_MIN}
+              max={GROUP_FEED_DAILY_MAX}
+              value={v.groupFeedDailyMax}
+              onChange={numberChange(set, "groupFeedDailyMax")}
+              className="h-10 sm:max-w-xs"
+            />
+            <p className="text-xs text-muted-foreground">
+              Mỗi logo là một ảnh, mỗi nhóm tối đa 3 thương hiệu cho mỗi mẫu. Lưu hàng loạt pin cùng lúc thì lượt vượt mức chờ tới khi còn chỗ (quá 24 giờ thì bỏ). Mỗi ảnh tốn một lượt tạo ảnh của AI,
+              tính cho tài khoản quản trị đã kết nối Pinterest.
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="groupFeedColorFrom">Màu của logo thành phẩm</Label>
+            <NativeSelect id="groupFeedColorFrom" value={v.groupFeedColorFrom} onChange={(e) => set("groupFeedColorFrom", e.target.value === "sample" ? "sample" : "logo")} className="h-10 sm:max-w-xs">
+              <option value="logo">Giữ màu logo của khách</option>
+              <option value="sample">Lấy màu của ảnh mẫu</option>
+            </NativeSelect>
+            <p className="text-xs text-muted-foreground">Chất liệu và kiểu làm luôn theo ảnh mẫu. Giữ màu logo thì sản phẩm vẫn đúng nhận diện của khách.</p>
+          </div>
+
+          <SaveButton onClick={() => save(["groupFeedText", "groupFeedDailyMax", "groupFeedColorFrom"])} saving={saving}>
+            Lưu cài đặt vẽ lại logo
           </SaveButton>
         </CardContent>
       </Card>

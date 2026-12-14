@@ -21,6 +21,7 @@ import { splitMessage, stripMarkdown } from "../text";
 import { numberCount } from "@/lib/imaging/cell-labels";
 import { toJpeg } from "@/lib/imaging/webp";
 import { deliverPhotos } from "./photo-delivery";
+import { deliverFeed, type FeedDeliveryDeps } from "./feed-delivery";
 import { logIssue } from "./issues";
 
 const NL = "\n";
@@ -42,6 +43,18 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 500);
 
 const g = globalThis as unknown as { __zaloTaskWatching?: Set<string> };
+
+/** Đồ thật cho bộ giao ảnh của việc "mẫu mới" (D172, feed-delivery.ts). */
+const FEED_DEPS: FeedDeliveryDeps = {
+  say: (chatId, text) => sayToChat(chatId, text),
+  getClient: (chatId) => getChatClient(chatId),
+  settings: getZaloSettings,
+  loadJpeg: async (path) => toJpeg(await getStorage().get(path)), // ảnh lưu là WebP; gửi Zalo bằng JPEG
+  gate: (fn) => shared().zaloSend(fn),
+  sleep,
+  retryDelaysMs: RETRY_DELAYS_MS,
+  stopCodes: STOP_CODES,
+};
 
 /**
  * Gửi tin chữ vào một cuộc chat và lưu vào hội thoại (nếu cuộc chat đã có trong Hộp thư). Không bao giờ ném lỗi.
@@ -170,6 +183,9 @@ async function deliver(taskId: string, stillOpen: number): Promise<void> {
     where: { sessionId: task.sessionId, status: "FAILED", retries: { none: {} } },
     select: { errorMessage: true },
   });
+
+  // việc do "mẫu mới" sinh ra (D172): không ai ra lệnh, kết quả đi thẳng vào nhóm với câu mở đầu riêng, không tag ai, không báo lỗi vào nhóm
+  if (task.feedId) return deliverFeed({ id: task.id, chatId: task.chatId, feedId: task.feedId, brandName: task.session.logo.brand.name }, rows, finish, FEED_DEPS);
 
   const brand = task.session.logo.brand;
   const url = publicSessionUrl(getEnv().APP_URL, task.sessionId);

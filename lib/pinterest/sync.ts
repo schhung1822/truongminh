@@ -6,6 +6,8 @@ import { createLimiter, type Limiter } from "@/lib/jobs/async";
 import { getBoard, listBoardPins, listBoards } from "./client";
 import { boardStamp, canAnnounce } from "./feed";
 import { queuePinsForZalo } from "./feed-queue";
+import { queuePinsForGroups } from "./group-feed";
+import { BOARD_NAME_MAX, fitText, pinTextFields, urlFits } from "./pin-fields";
 import { withAutoRefresh } from "./tokens";
 import type { PinterestBoardApi, PinterestPinApi } from "./types";
 
@@ -79,16 +81,17 @@ export async function importBoardPins(
   const fresh: { id: string; savedAt: number }[] = [];
   for (const p of pins) {
     const sourceImageUrl = bestImageUrl(p.media);
-    if (!sourceImageUrl) continue; // pin video hoặc không có ảnh: bỏ qua, không dùng được làm ảnh tham khảo
+    if (!sourceImageUrl || !urlFits(sourceImageUrl)) continue; // pin video / không có ảnh / địa chỉ ảnh quá dài cho cột: bỏ qua, không dùng được làm ảnh tham khảo
     if (seen.has(p.id)) continue; // hai trang trả trùng một pin
     seen.add(p.id);
     imported++;
     const isNew = !known.has(p.id);
     if (opts.onlyNew && !isNew) continue;
+    const text = pinTextFields(p); // cắt cho vừa cột: một tiêu đề quá dài không được làm hỏng cả lần đồng bộ
     const row = await db.pinterestPin.upsert({
       where: { pinterestPinId: p.id },
-      create: { boardId: board.id, pinterestPinId: p.id, title: p.title ?? null, description: p.description ?? null, altText: p.alt_text ?? null, sourceImageUrl },
-      update: { boardId: board.id, title: p.title ?? null, description: p.description ?? null, altText: p.alt_text ?? null, sourceImageUrl },
+      create: { boardId: board.id, pinterestPinId: p.id, ...text, sourceImageUrl },
+      update: { boardId: board.id, ...text, sourceImageUrl },
       select: { id: true },
     });
     if (isNew) fresh.push({ id: row.id, savedAt: (p.created_at && Date.parse(p.created_at)) || 0 });
@@ -122,13 +125,14 @@ export async function syncPinterestAccount(accountId: string): Promise<SyncResul
 
       let pinTotal = 0;
       const toAnnounce: string[] = [];
+      const toAnnounceGroups: string[] = [];
       for (const b of boards) {
         const fields = {
           accountId,
-          name: b.name,
+          name: fitText(b.name, BOARD_NAME_MAX) ?? "Board không tên",
           description: b.description ?? null,
           privacy: b.privacy ?? "PUBLIC",
-          coverImageUrl: b.media?.image_cover_url ?? null,
+          coverImageUrl: b.media?.image_cover_url && urlFits(b.media.image_cover_url) ? b.media.image_cover_url : null,
         };
         // pinCount, pinsStamp, feedCheckedAt của board do importBoardPins ghi SAU khi nhập xong pin: lần nhập bị lỗi giữa
         // chừng thì dấu cũ còn nguyên, vòng theo dõi vẫn thấy board "có thay đổi" và nhập lại.
@@ -136,17 +140,19 @@ export async function syncPinterestAccount(accountId: string): Promise<SyncResul
           where: { pinterestBoardId: b.id },
           create: { ...fields, pinterestBoardId: b.id, pinCount: b.pin_count ?? 0 },
           update: fields,
-          select: { id: true, pinterestBoardId: true, zaloFeed: true, feedCheckedAt: true, isHidden: true },
+          select: { id: true, pinterestBoardId: true, zaloFeed: true, groupFeed: true, feedCheckedAt: true, isHidden: true },
         });
         if (board.isHidden) continue; // board quản trị viên đã ẩn: chỉ cập nhật tên/ảnh bìa, không tải pin
 
         const r = await importBoardPins(account, config, board, b, { onlyNew: false });
         pinTotal += r.imported;
         if (board.zaloFeed && canAnnounce(board.feedCheckedAt)) toAnnounce.push(...r.fresh);
+        if (board.groupFeed && canAnnounce(board.feedCheckedAt)) toAnnounceGroups.push(...r.fresh);
       }
 
       await db.pinterestAccount.update({ where: { id: accountId }, data: { lastSyncedAt: new Date(), lastSyncError: null } });
       await queuePinsForZalo(toAnnounce);
+      await queuePinsForGroups(toAnnounceGroups);
       return { boards: boards.length, pins: pinTotal };
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
@@ -160,7 +166,7 @@ export async function syncPinterestAccount(accountId: string): Promise<SyncResul
  * Bắt đầu theo dõi một board để gửi pin mới vào nhóm Zalo. Trước khi bật, nhập đủ pin hiện có của board (không gửi):
  * từ đó chỉ pin lưu SAU lúc bật mới được coi là mới. Không tải được pin thì không bật.
  */
-export async function watchBoard(boardId: string): Promise<void> {
+export async function watchBoard(boardId: string, flag: "zaloFeed" | "groupFeed" = "zaloFeed"): Promise<void> {
   const config = requirePinterestConfig();
   const board = await db.pinterestBoard.findUnique({ where: { id: boardId }, select: { id: true, pinterestBoardId: true, isHidden: true, account: true } });
   if (!board) throw new Error("Không tìm thấy board.");
@@ -168,6 +174,6 @@ export async function watchBoard(boardId: string): Promise<void> {
   await pinterestLock()(async () => {
     const api = await withAutoRefresh(board.account, config, (token) => getBoard(token, board.pinterestBoardId));
     await importBoardPins(board.account, config, board, api, { onlyNew: true });
-    await db.pinterestBoard.update({ where: { id: board.id }, data: { zaloFeed: true } });
+    await db.pinterestBoard.update({ where: { id: board.id }, data: { [flag]: true } });
   });
 }

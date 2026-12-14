@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import {
   disconnectPinterestAction,
   setBoardFlagAction,
+  setBoardGroupFeedAction,
   setBoardTechniqueHintAction,
   setBoardZaloFeedAction,
   setPinterestAutoSyncAction,
@@ -72,6 +73,28 @@ export function BoardZaloFeedSwitch({ boardId, boardName, checked, disabled = fa
     <label className="flex items-center gap-2 text-xs">
       <Switch checked={on} onCheckedChange={change} disabled={pending || disabled} aria-label={`Gửi pin mới của board ${boardName} vào nhóm Zalo`} />
       <span className={on && !disabled ? "font-medium" : "text-muted-foreground"}>{pending && on ? "Đang tải pin hiện có..." : "Gửi pin mới vào Zalo"}</span>
+    </label>
+  );
+}
+
+/** Pin mới lưu vào board → AI vẽ lại logo trong thư mục khách của các nhóm Zalo cá nhân rồi gửi vào nhóm (D172). */
+export function BoardGroupFeedSwitch({ boardId, boardName, checked, disabled = false }: { boardId: string; boardName: string; checked: boolean; disabled?: boolean }) {
+  const [on, setOn] = useState(checked);
+  const [pending, startTransition] = useTransition();
+
+  function change(value: boolean) {
+    setOn(value);
+    startTransition(async () => {
+      const r = await setBoardGroupFeedAction(boardId, value);
+      if (r.error) setOn(!value);
+      toastResult(r);
+    });
+  }
+
+  return (
+    <label className="flex items-center gap-2 text-xs">
+      <Switch checked={on} onCheckedChange={change} disabled={pending || disabled} aria-label={`Vẽ lại logo của khách theo pin mới của board ${boardName}`} />
+      <span className={on && !disabled ? "font-medium" : "text-muted-foreground"}>{pending && on ? "Đang tải pin hiện có..." : "Vẽ lại logo khách theo mẫu mới"}</span>
     </label>
   );
 }
