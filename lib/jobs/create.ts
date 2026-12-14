@@ -110,7 +110,7 @@ export function buildPartImage(
   model: string,
   imageNumber: number | undefined,
   part: { index: number; total: number },
-  /** logo dạng huy hiệu/bảng (Logo.isBadge): quyết định hình dạng tấm khắc, xem lib/prompts/finish.ts */
+  /** logo dạng huy hiệu/bảng (Logo.isBadge): quyết định hình dạng tấm (khắc và cắt đều giữ hình bảng, D175), xem lib/prompts/finish.ts */
   logoIsBadge: boolean,
   label?: { pos?: LabelPos; style?: LabelStyle },
   /** quality = chế độ chất lượng cao (D120): AI vẽ từng mảnh 2 x 2 rồi ghép thành ảnh 2 cột; bỏ qua cols/rows/tỉ lệ của trang mẫu */

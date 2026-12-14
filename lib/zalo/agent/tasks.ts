@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import { compareSessionImages } from "@/lib/jobs/order";
 import { readAiState } from "@/lib/jobs/ai-state";
+import { refinishSession } from "@/lib/jobs/refinish";
 import { hintForError } from "@/lib/jobs/error-hint";
 import { readSessionMode } from "@/lib/jobs/session-mode";
 import { stylesLine } from "@/lib/design/stylize";
@@ -145,6 +146,15 @@ async function watch(taskId: string): Promise<void> {
     const analysing = open === 0 && readAiState((await db.consultSession.findUnique({ where: { id: task.sessionId }, select: { aiAnalysis: true } }))?.aiAnalysis).kind === "analyzing";
     if ((open === 0 && !analysing) || Date.now() > deadline) break;
     await sleep(WATCH_INTERVAL_MS);
+  }
+
+  // tên thương hiệu bị sửa giữa chừng (D174, lệnh sua_thuong_hieu): ảnh đã qua bước hoàn thiện trước lúc sửa còn mang tên cũ,
+  // vẽ lại cả phiên từ ảnh gốc (không gọi AI) trước khi giao. Lỗi ở đây không được chặn việc giao ảnh.
+  try {
+    const owner = await db.consultSession.findUnique({ where: { id: task.sessionId }, select: { logo: { select: { brand: { select: { updatedAt: true } } } } } });
+    if (owner && owner.logo.brand.updatedAt > task.createdAt) await refinishSession(task.sessionId);
+  } catch (e) {
+    console.error(`Zalo agent: vẽ lại ảnh ${task.sessionId} sau khi đổi tên thương hiệu lỗi:`, errText(e));
   }
 
   // chiếm quyền giao kết quả (tránh hai bộ theo dõi cùng gửi)

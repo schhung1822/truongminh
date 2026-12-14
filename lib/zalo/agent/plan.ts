@@ -44,9 +44,7 @@ export function rankMaterials(signals: MaterialSignal[]): RankedMaterial[] {
 export const HISTORY_MAX_MATERIALS = 4;
 /** Khách chưa từng chọn chất liệu nào nhưng có mẫu Pinterest đã thích: nhờ AI chọn ngần này chất liệu hợp logo và mẫu. */
 export const HISTORY_AI_MATERIALS = 3;
-/** Từ ngần này lượt trở lên thì hỏi xác nhận trước khi tạo, kể cả khi lệnh nói rõ. */
-export const CONFIRM_FROM_TASKS = 12;
-/** Việc từ ngần này ảnh trở xuống thì làm luôn: bắt nhắn "ok" cho một hai tấm ảnh chỉ làm vướng (D163). */
+/** Câu hỏi xác nhận chỉ kể số lượt khi việc tốn hơn ngần này ảnh (D163); số lượt KHÔNG còn là lý do để hỏi (D174). */
 export const FEW_TASKS = 4;
 
 /**
@@ -136,16 +134,13 @@ export function pendingAlive(p: PendingPlan | null | undefined, now = Date.now()
 }
 
 /**
- * Có phải hỏi xác nhận trước khi chạy không. Việc ít ảnh (FEW_TASKS trở xuống) thì làm luôn. Nhiều hơn thì hỏi khi: kế hoạch
- * do bot tự suy ra, tạo với TẤT CẢ chất liệu, hoặc tốn từ CONFIRM_FROM_TASKS lượt trở lên.
- * Hai trường hợp hỏi dù ít ảnh, vì làm nhầm là hỏng việc chứ không chỉ tốn lượt: ảnh định dùng đã gửi từ lâu (`oldImage`,
- * D158), hoặc bot tự suy ra mà kết quả gửi thẳng sang một nhóm khác (`toGroup`), đã gửi thì không rút lại được.
+ * Có phải hỏi xác nhận trước khi chạy không (D174). Mặc định là KHÔNG: bot báo lại việc mình nhận rồi làm luôn, dù tạo bao
+ * nhiêu ảnh, dù tên thương hiệu do bot tự đọc từ ảnh (người ra lệnh trả lời vào tin báo để sửa tên). Số ảnh đã được chặn bằng hạn
+ * mức ngay khi lập kế hoạch. Chỉ còn hỏi khi làm nhầm là hỏng việc chứ không chỉ tốn lượt: ảnh định dùng đã gửi từ lâu
+ * (`oldImage`, D158), hoặc bot tự suy ra mà kết quả gửi thẳng sang một nhóm khác (`toGroup`), đã gửi thì không rút lại được.
  */
-export function needsConfirm(input: { tasks: number; inferred: boolean; allMaterials?: boolean; oldImage?: boolean; toGroup?: boolean; brandGuess?: boolean }): boolean {
-  // tên thương hiệu do bot tự đọc từ ảnh và tin nhắn (D171): luôn cho người ra lệnh xem lại tên trước khi lưu logo
-  if (input.oldImage || input.brandGuess || (input.toGroup && input.inferred)) return true;
-  if (input.tasks <= FEW_TASKS) return false;
-  return input.inferred || !!input.allMaterials || input.tasks >= CONFIRM_FROM_TASKS;
+export function needsConfirm(input: { tasks: number; inferred: boolean; oldImage?: boolean; toGroup?: boolean }): boolean {
+  return !!input.oldImage || (!!input.toGroup && input.inferred);
 }
 
 export type HistoryPlan =

@@ -14,7 +14,7 @@ export const GROUP_FEED_DAILY_MIN = 1;
 export const GROUP_FEED_DAILY_MAX = 500;
 export const DEFAULT_GROUP_FEED_DAILY = 30;
 
-/** Mỗi nhóm, mỗi pin: vẽ lại tối đa ngần này logo (mỗi thương hiệu một logo mới nhất). */
+/** Mỗi nhóm, mỗi pin: vẽ lại tối đa ngần này logo (các logo mới nhất của cả thư mục khách, D176). */
 export const FEED_MAX_LOGOS_PER_GROUP = 3;
 /** Dòng đang chạy quá lâu (việc vẽ ảnh bị kẹt, máy chủ khởi động lại) thì đóng lại là lỗi. */
 export const FEED_RUNNING_MAX_MS = 60 * 60_000;
@@ -45,17 +45,15 @@ export type FolderBrand = { id: string; name: string; logos: { id: string; creat
 export type FeedLogo = { brandId: string; brandName: string; logoId: string };
 
 /**
- * Các logo trong thư mục khách sẽ được vẽ lại theo pin mới: mỗi thương hiệu MỘT logo (logo mới nhất), tối đa `max` thương hiệu,
- * thương hiệu có logo mới thêm gần đây nhất đứng trước. Thương hiệu chưa có logo thì bỏ.
+ * Các logo trong thư mục khách sẽ được vẽ lại theo pin mới (D176): tối đa `max` logo MỚI NHẤT của cả thư mục, tính chung mọi thương hiệu
+ * (một thương hiệu có thể chiếm cả 3 chỗ). Có ít thì lấy ít, thư mục chưa có logo nào thì trả rỗng và nhóm đó không phải làm gì.
  */
 export function pickFeedLogos(brands: FolderBrand[], max: number = FEED_MAX_LOGOS_PER_GROUP): FeedLogo[] {
-  const newest = (b: FolderBrand) => [...b.logos].sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime() || y.id.localeCompare(x.id))[0];
   return brands
-    .map((b) => ({ b, logo: newest(b) }))
-    .filter((x): x is { b: FolderBrand; logo: { id: string; createdAt: Date } } => !!x.logo)
-    .sort((x, y) => y.logo.createdAt.getTime() - x.logo.createdAt.getTime() || x.b.id.localeCompare(y.b.id))
+    .flatMap((b) => b.logos.map((l) => ({ b, l })))
+    .sort((x, y) => y.l.createdAt.getTime() - x.l.createdAt.getTime() || x.b.id.localeCompare(y.b.id) || y.l.id.localeCompare(x.l.id))
     .slice(0, Math.max(0, max))
-    .map((x) => ({ brandId: x.b.id, brandName: x.b.name, logoId: x.logo.id }));
+    .map(({ b, l }) => ({ brandId: b.id, brandName: b.name, logoId: l.id }));
 }
 
 /** Còn bao nhiêu ảnh được phép làm: `cap` là mức của 24 giờ, `used` là số đã làm trong 24 giờ qua. */

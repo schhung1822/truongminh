@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { learnStylesFromBoard, type LearnResult } from "@/lib/jobs/stylize-learn";
+import { addSeedStyles } from "@/lib/jobs/stylize-seed";
 
 export type GuResult = { error?: string; ok?: string };
 
@@ -35,4 +36,12 @@ export async function removeGuAction(id: string): Promise<GuResult> {
   if (count === 0) return { error: "Không tìm thấy gu này." };
   refresh();
   return { ok: "Đã bỏ gu." };
+}
+
+/** Thêm các gu dựng sẵn của xưởng còn thiếu (D178). Không tốn credit AI, không đụng gu đã có, đã tắt hay đã bỏ. */
+export async function addSeedStylesAction(): Promise<GuResult> {
+  await requireAdmin();
+  const { added, total } = await addSeedStyles();
+  refresh();
+  return added > 0 ? { ok: `Đã thêm ${added} gu dựng sẵn (bộ có ${total} gu).` } : { ok: "Đã có đủ gu dựng sẵn, không thêm gì." };
 }

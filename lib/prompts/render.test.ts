@@ -91,10 +91,10 @@ describe("buildMaterialsList", () => {
     expect(typeLines(onlyEngrave)).toEqual([`- ENGRAVED = ${finishRule("ENGRAVE")}`]);
   });
 
-  it("logo dạng huy hiệu (D113): hàng khắc dùng câu giữ hình bảng, hàng cắt dùng câu bỏ nền và khung", () => {
+  it("logo dạng huy hiệu (D113, D175): cả hàng khắc lẫn hàng cắt đều giữ hình bảng", () => {
     const list = buildMaterialsList([m("Khắc laser", "khac-laser"), m("Cắt laser", "cat-laser")], { cols: 2, rows: 1 }, { badge: true });
     expect(typeLines(list)).toEqual([`- ENGRAVED = ${finishRule("ENGRAVE", true)}`, `- CUT-ONLY = ${finishRule("CUT", true)}`]);
-    expect(list).toMatch(/keeps the logo's badge shape/);
+    expect(list.match(/keeps the logo's badge shape/g)).toHaveLength(2);
   });
 
   it("8 ô lưới 2x4: ô 7 và 8 (hàng cuối) có đúng hàng/cột khác nhau để AI không tráo nhầm", () => {

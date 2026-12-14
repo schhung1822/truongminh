@@ -15,6 +15,7 @@ import { createDesignSession, createDirectDesignSession } from "@/lib/jobs/desig
 import { createDirectStylizeSession, createStylizeSession } from "@/lib/jobs/stylize";
 import { assertQuota, getQuotaInfo } from "@/lib/jobs/limits";
 import { createOnProductSession } from "@/lib/jobs/on-product";
+import { refinishSession } from "@/lib/jobs/refinish";
 import { suggestProducts } from "@/lib/jobs/product-ideas";
 import { compareSessionImages } from "@/lib/jobs/order";
 import { runPinDesignAnalysis, startPinDesignSession } from "@/lib/jobs/pin-design";
@@ -45,6 +46,7 @@ import { publishPost } from "../care";
 import { getChatClient } from "../index";
 import { groupSendEnabled, type ZaloSettings } from "../settings";
 import { fold, preview } from "../text";
+import { changeLogoBrand } from "./brand-change-run";
 import { inferBrandName } from "./brand-infer-run";
 import { matchFolderLogos } from "./folder-match";
 import { loadCustomerHistory, type CustomerHistory } from "./history";
@@ -628,16 +630,21 @@ const xemLichSu: ToolDef<{ khach?: string; logo?: string }> = {
 
 /* ---------- Xác nhận trước khi tốn lượt ---------- */
 
-/** Lập xong kế hoạch: cần xác nhận thì lưu lại rồi hỏi, không thì chạy luôn. Hạn mức được kiểm tra ngay để khỏi hỏi suông. */
-async function planOrRun(ctx: ToolCtx, plan: Omit<PendingPlan, "createdAt">, opts: { inferred: boolean; allMaterials?: boolean; oldImage?: boolean; brandGuess?: boolean }): Promise<ToolOutcome> {
+/**
+ * Lập xong kế hoạch: chạy luôn rồi báo lại (D174), chỉ lưu lại và hỏi khi needsConfirm đòi. Hạn mức được kiểm tra ngay, trước cả
+ * lúc làm. `notice` = điều cần báo kèm lời nhận việc khi chạy luôn, ví dụ tên thương hiệu bot tự đọc từ ảnh (D171): người ra
+ * lệnh thấy sai thì trả lời vào tin báo đó để sửa (lệnh sua_thuong_hieu), không phải xác nhận trước.
+ */
+async function planOrRun(ctx: ToolCtx, plan: Omit<PendingPlan, "createdAt">, opts: { inferred: boolean; oldImage?: boolean; notice?: string }): Promise<ToolOutcome> {
   const quotaError = await assertQuota(ctx.user, plan.tasks);
   if (quotaError) return { final: `${plan.summary}\nNhưng chưa làm được: ${quotaError}` };
   // nhờ gửi kết quả vào nhóm (D151): ghi luôn vào việc chờ xác nhận để lúc đồng ý vẫn gửi đúng nhóm đó, và nói rõ trong câu hỏi
   const target = ctx.target ?? null;
   const full: PendingPlan = { ...plan, summary: target ? `${plan.summary} Xong em gửi vào nhóm "${target.name}".` : plan.summary, target, createdAt: new Date().toISOString() };
-  if (!needsConfirm({ tasks: plan.tasks, toGroup: !!target, ...opts })) {
+  if (!needsConfirm({ tasks: plan.tasks, toGroup: !!target, inferred: opts.inferred, oldImage: opts.oldImage })) {
     ctx.thread.pending = null;
-    return { final: await executePlan(ctx, full.exec) };
+    const said = await executePlan(ctx, full.exec);
+    return { final: opts.notice ? `${opts.notice}\n${said}` : said };
   }
   ctx.thread.pending = full;
   const quota = await getQuotaInfo(ctx.user);
@@ -651,7 +658,7 @@ type HistoryArgs = { khach?: string; logo?: string; san_pham?: string; so_phuong
 const taoTheoLichSu: ToolDef<HistoryArgs> = {
   name: "tao_theo_lich_su",
   usage: "khach: mã K hoặc tên khách/thương hiệu | logo: mã L, san_pham, so_phuong_an=1, ghi_chu",
-  description: "Tạo ảnh thiết kế theo các mẫu khách TỪNG ƯNG: tự xem lịch sử, soạn kế hoạch rồi làm (việc nhiều ảnh thì tự hỏi xác nhận trước). san_pham (móc khóa, tem nhãn...) bỏ trống = lấy loại của lần trước.",
+  description: "Tạo ảnh thiết kế theo các mẫu khách TỪNG ƯNG: tự xem lịch sử, soạn kế hoạch rồi làm luôn và báo lại. san_pham (móc khóa, tem nhãn...) bỏ trống = lấy loại của lần trước.",
   schema: z.object({ khach: text(NAME_ARG_MAX).optional(), logo: text(NAME_ARG_MAX).optional(), san_pham: text(200).optional(), so_phuong_an: variantsArg, ghi_chu: text(1000).optional() }),
   async run(ctx, args) {
     const who = await resolveCustomer(ctx, args);
@@ -881,7 +888,7 @@ const taoCatalog: ToolDef<CatalogArgs> = {
         return ctx.logoMsg ? { error: `${l.error} Nếu đây là logo MỚI (ảnh vừa gửi trong cuộc chat) thì bỏ trống "logo", đưa "khach" và "thuong_hieu".` } : l;
       }
       const exec: PlanExec = mode === "ai" ? { kind: "catalog_ai", logoId: l.id } : mode === "all" ? { kind: "catalog_all", logoId: l.id } : { kind: "catalog_sheets", logoId: l.id, sheetIds };
-      return planOrRun(ctx, { exec, tasks, summary: `Em sẽ tạo catalog cho ${l.label}: ${what}.` }, { inferred: false, allMaterials: mode === "all" });
+      return planOrRun(ctx, { exec, tasks, summary: `Em sẽ tạo catalog cho ${l.label}: ${what}.` }, { inferred: false });
     }
 
     // logo mới: lấy ảnh vừa gửi trong cuộc chat
@@ -923,15 +930,16 @@ const taoCatalog: ToolDef<CatalogArgs> = {
     if (await db.zaloBotTask.findFirst({ where: { ...tasksOf(ctx.chat.chatId), kind: "CATALOG", status: "RUNNING", imageMessageId: ctx.logoMsg.id }, select: { id: true } })) {
       return { final: "Em đang làm catalog cho logo này rồi ạ, xong em gửi ngay." };
     }
+    const guess = brandGuess ? brandGuessNotice(brandName) : "";
     return planOrRun(
       ctx,
       {
         exec: { kind: "catalog_new_logo", imageMessageId: ctx.logoMsg.id, customerName, brandName, ...(folder ? { customerId: folder.customerId } : {}), mode, sheetIds },
         tasks,
-        summary: `${brandGuess ? `Em đọc tên thương hiệu từ ảnh và tin nhắn trong nhóm là "${brandName}" (sai thì anh/chị nhắn lại tên đúng). ` : ""}Em sẽ lưu ảnh ${imageWhen(ctx.logoMsg.createdAt)} làm logo của "${brandName}" (khách ${customerName}) rồi tạo catalog: ${what}.`,
+        summary: `${guess ? `${guess} ` : ""}Em sẽ lưu ảnh ${imageWhen(ctx.logoMsg.createdAt)} làm logo của "${brandName}" (khách ${customerName}) rồi tạo catalog: ${what}.`,
       },
       // ảnh gửi từ lâu thì chắc gì là ảnh họ đang nói tới: hỏi lại, câu hỏi ghi rõ giờ gửi (D158)
-      { inferred: false, oldImage: !!ctx.logoMsg.createdAt && isStaleImage(ctx.logoMsg.createdAt), allMaterials: mode === "all", brandGuess },
+      { inferred: false, oldImage: !!ctx.logoMsg.createdAt && isStaleImage(ctx.logoMsg.createdAt), notice: guess || undefined },
     );
   },
 };
@@ -1038,7 +1046,7 @@ async function logoFromChatImage(
   if (prev && (await db.logo.findFirst({ where: { id: prev, brandId: brand.id }, select: { id: true } }))) logoId = prev;
   if (!logoId) {
     try {
-      logoId = (await createLogoFromBuffer({ userId: user.id, brandId: brand.id, file: await getStorage().get(msg.mediaPath), note: "Nhận từ Zalo" })).logo.id;
+      logoId = (await createLogoFromBuffer({ userId: user.id, brandId: brand.id, file: await getStorage().get(msg.mediaPath), note: ZALO_LOGO_NOTE })).logo.id;
     } catch (e) {
       return e instanceof LogoError && e.userFault ? `Ảnh này em không dùng làm logo được (${e.message}) Anh/chị gửi lại file logo khác giúp em.` : "Em không lưu được logo, anh/chị thử lại sau nhé.";
     }
@@ -1072,6 +1080,12 @@ async function brandOf(logoId: string): Promise<string> {
 }
 
 const DONE_TAIL = "Xong em gửi lại ngay đây.";
+
+/** Ghi chú của logo do bot lưu từ ảnh gửi trong cuộc chat: dấu hiệu để sua_thuong_hieu chỉ sửa logo bot tự tạo (D174). */
+const ZALO_LOGO_NOTE = "Nhận từ Zalo";
+
+/** Câu báo tên thương hiệu do bot tự đọc từ ảnh và tin nhắn trong nhóm (D171). Không dặn cách sửa: họ trả lời vào tin này là được (D174). */
+const brandGuessNotice = (brandName: string) => `Em đọc tên thương hiệu từ ảnh và tin nhắn trong nhóm là "${brandName}".`;
 
 /** Tên việc thiết kế trong câu "đang thiết kế ...": một sản phẩm, hoặc các ý tưởng sản phẩm bot tự đề xuất (D153). */
 function designWhat(exec: { productType: string; productIdeas?: Record<string, string[]> }): string {
@@ -1218,6 +1232,40 @@ async function runPlan(ctx: ToolCtx, exec: PlanExec): Promise<string> {
     }
   }
 }
+
+/** Sáu giờ gần đây là khoảng một việc làm ảnh còn đang chạy hoặc vừa xong: sửa tên thì vẽ lại khung ảnh của các việc này. */
+const RECENT_TASK_MS = 6 * 3_600_000;
+
+const suaThuongHieu: ToolDef<{ ten_moi: string }> = {
+  name: "sua_thuong_hieu",
+  usage: "ten_moi*",
+  description:
+    'Sửa tên THƯƠNG HIỆU của logo mà bot vừa lưu từ ảnh trong cuộc chat này, khi người ra lệnh nói bot đọc SAI tên (thường họ trả lời vào tin báo "Em đọc tên thương hiệu từ ảnh... là ..." của bot: "tên đúng là X", "thương hiệu là X", "sửa lại thành X"). ten_moi = tên đúng họ nói. Không tạo lại ảnh và không tốn lượt: ảnh đang làm sẽ mang tên mới, ảnh đã xong được vẽ lại. Chỉ dùng khi họ sửa TÊN thương hiệu của việc vừa làm; muốn làm cho logo hay khách khác thì ra lệnh tạo ảnh.',
+  schema: z.object({ ten_moi: text(100) }),
+  async run(ctx, args) {
+    const name = clean(args.ten_moi, 100);
+    if (!name) return { error: "Thiếu tên thương hiệu đúng. Hỏi người ra lệnh tên đúng là gì." };
+    // logo của việc làm ảnh gần nhất trong cuộc chat này
+    const last = await db.zaloBotTask.findFirst({ where: { ...tasksOf(ctx.chat.chatId), logoId: { not: null } }, orderBy: { createdAt: "desc" }, select: { logoId: true } });
+    const logo = last?.logoId ? await db.logo.findUnique({ where: { id: last.logoId }, select: { id: true, note: true } }) : null;
+    if (!logo) return { final: "Em chưa làm việc nào cho logo trong cuộc chat này nên chưa có tên thương hiệu nào để sửa ạ." };
+    // chỉ sửa thương hiệu bot tự đặt từ ảnh: logo có sẵn của khách do người khác nhập, không tự đổi tên qua chat
+    if (logo.note !== ZALO_LOGO_NOTE) return { final: "Việc gần nhất em làm cho logo có sẵn trong hệ thống (không phải logo em tự lưu từ ảnh) nên em không tự đổi tên thương hiệu được ạ. Anh/chị sửa ở trang khách hàng giúp em." };
+    const r = await changeLogoBrand(logo.id, name, ctx.user.id);
+    if ("error" in r) return { final: r.error };
+    if (r.kind === "none") return { final: `Tên thương hiệu đã là "${r.brandName}" rồi ạ.` };
+    // ảnh đã xong trước lúc sửa còn mang tên cũ: vẽ lại khung từ ảnh gốc (không gọi AI). Ảnh còn đang làm lấy tên mới lúc hoàn thiện,
+    // và việc đang chạy tự vẽ lại một lượt nữa trước khi giao (tasks.ts) để không sót ảnh vừa chạy qua bước hoàn thiện.
+    const since = new Date(Date.now() - RECENT_TASK_MS);
+    const tasks = await db.zaloBotTask.findMany({ where: { ...tasksOf(ctx.chat.chatId), logoId: logo.id, createdAt: { gt: since } }, orderBy: { createdAt: "desc" }, take: 5, select: { sessionId: true, status: true } });
+    let redrawn = 0;
+    for (const sessionId of new Set(tasks.map((t) => t.sessionId))) redrawn += await refinishSession(sessionId).catch(() => 0);
+    const running = tasks.some((t) => t.status === "RUNNING");
+    const said = r.kind === "merge" ? `Dạ em đã sửa lại: logo này thuộc thương hiệu "${r.brandName}" (khách ${r.customerName}) ạ.` : `Dạ em đã sửa tên thương hiệu thành "${r.brandName}" (khách ${r.customerName}) ạ.`;
+    const tail = running ? " Ảnh đang làm sẽ mang tên mới." : redrawn > 0 ? " Ảnh đã gửi trước đó vẫn mang tên cũ, anh/chị cần thì nhắn em gửi lại bản mang tên mới." : "";
+    return { final: `${said}${tail}` };
+  },
+};
 
 const xacNhan: ToolDef<Record<string, never>> = {
   name: "xac_nhan",
@@ -1733,14 +1781,15 @@ const taoLogoTheoMau: ToolDef<RefLogoArgs> = {
       const isNew = "image" in logo;
       // đưa từng bước thì người ra lệnh đã biết ảnh nào là gì, khỏi nhắc lại
       const picked = stepped ? "" : isNew ? `Em lấy ${at(logo.image)} làm logo, ${at(sample)} làm mẫu.` : `Em lấy ${at(sample)} làm mẫu.`;
+      const guess = isNew && logo.brandGuess ? brandGuessNotice(logo.brandName) : "";
       const summary = isNew
-        ? `${logo.brandGuess ? `Em đọc tên thương hiệu từ ảnh và tin nhắn trong nhóm là "${logo.brandName}" (sai thì anh/chị nhắn lại tên đúng). ` : ""}Em sẽ lưu ${at(logo.image)} làm logo của "${logo.brandName}" (khách ${logo.customerName}), rồi làm logo đó theo mẫu là ${at(sample)}: ${how}.`
+        ? `${guess ? `${guess} ` : ""}Em sẽ lưu ${at(logo.image)} làm logo của "${logo.brandName}" (khách ${logo.customerName}), rồi làm logo đó theo mẫu là ${at(sample)}: ${how}.`
         : `Em sẽ làm ${logo.label}${logo.why ?? ""} theo mẫu là ${at(sample)}: ${how}.`;
       const base = { kind: "ref_logo" as const, sampleMessageId: sample.id, materialIds: materials.map((m) => m.id), colorFrom, variants, note, picked };
       const exec = isNew ? { ...base, logoId: null, newLogo: { imageMessageId: logo.image.id, customerName: logo.customerName, brandName: logo.brandName, ...(logo.customerId ? { customerId: logo.customerId } : {}) } } : { ...base, logoId: logo.id, newLogo: null };
       const oldImage = !stepped && (isStaleImage(sample.createdAt) || (isNew && isStaleImage(logo.image.createdAt)));
       ctx.thread.state.flow = null;
-      return planOrRun(ctx, { exec, tasks, summary }, { inferred: true, oldImage, brandGuess: isNew && !!logo.brandGuess });
+      return planOrRun(ctx, { exec, tasks, summary }, { inferred: true, oldImage, notice: guess || undefined });
     };
     const existing = async (logoId: string, sample: typeof newest, why?: string) => make(sample, { id: logoId, label: `logo ${await brandOf(logoId)}`, why });
 
@@ -1908,7 +1957,7 @@ const ganLogoLenSanPham: ToolDef<OnProductArgs> = {
 /* ---------- Danh sách công cụ ---------- */
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mỗi công cụ có kiểu tham số riêng; kiểu được kiểm bằng schema lúc chạy
-const TOOLS: ToolDef<any>[] = [timKhach, xemLichSu, taoTheoLichSu, taoThietKe, taoCatalog, taoThietKeTuCatalog, taoLogoTheoMau, ganLogoLenSanPham, xacNhan, huy, tinhGia, luuBaoGia, xemKichBan, lenKichBan, suaBai, themBai, boBai, dangBai, guiLaiAnh, guiMauPinterest, tienDo, hanMuc, xemChatLieu, hoiKienThuc];
+const TOOLS: ToolDef<any>[] = [timKhach, xemLichSu, taoTheoLichSu, taoThietKe, taoCatalog, taoThietKeTuCatalog, taoLogoTheoMau, ganLogoLenSanPham, suaThuongHieu, xacNhan, huy, tinhGia, luuBaoGia, xemKichBan, lenKichBan, suaBai, themBai, boBai, dangBai, guiLaiAnh, guiMauPinterest, tienDo, hanMuc, xemChatLieu, hoiKienThuc];
 
 export const TOOL_SPECS: ToolSpec[] = TOOLS.map(({ name, usage, description }) => ({ name, usage, description }));
 export const TOOL_NAMES: ReadonlySet<string> = new Set(TOOLS.map((t) => t.name));

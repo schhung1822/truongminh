@@ -15,7 +15,8 @@
  *   Như mẫu thật "adidas EQUIPMENT": nền vàng là mặt decal gốc, chữ và đường khung đen là nét khắc.
  *   (Trước D122 hệ thống hiểu NGƯỢC lại: khắc bỏ cả mảng nền, giữ chữ. Chủ xưởng xác nhận như vậy là sai thực tế.)
  * Nguyên tắc chung của hàng khắc (D122): phần bị khắc luôn NHỎ hơn phần mặt gốc còn giữ lại. Khắc mảng lớn sẽ cháy, sinh muội đen.
- * Hàng cắt thì luôn chỉ cắt biểu tượng + chữ, kể cả với logo dạng huy hiệu.
+ * Hàng cắt, logo thường: một lớp cắt theo hình biểu tượng + chữ (die-cut). Hàng cắt, logo dạng huy hiệu (D175, thay D113):
+ * giữ nguyên hình bảng, biểu tượng + chữ bị cắt THỦNG thành ô trống, nền bảng còn nguyên, mặt tấm không in gì.
  *
  * Không có kiểu riêng cho "In UV" (D101). Nhãn công nghệ tự thêm (ngoài hai mã mặc định) được đoán theo chữ, không rõ thì coi là khắc.
  */
@@ -76,7 +77,14 @@ const ENGRAVE_BADGE = `two-layer laser-engraved decal that keeps the logo's badg
 const CUT_SILHOUETTE =
   "single-layer cut decal: ONE thin flat layer of the FRONT material (LEFT panel only), cut out along the logo's own silhouette (symbol and letters, same spacing), like a die-cut sticker, in one continuous flat colour and pattern. No border or rim of a second material, no engraving, no recessed areas. The RIGHT (back) panel is not used.";
 
-const CUT_BADGE = `${CUT_SILHOUETTE} Only the symbol, wordmark and tagline are cut out: the badge's background plate and border line are dropped.`;
+/**
+ * Hàng cắt của logo dạng huy hiệu/bảng (D175). TẤM NỀN ĐƯỢC GIỮ, chữ và biểu tượng bị cắt thủng thành các ô trống.
+ * Bản trước D175 bỏ tấm nền và khung rồi cắt theo hình chữ (die-cut), nên AI lúc ra tấm nền có chữ in đen, lúc ra hình
+ * chữ trần, lúc cắt chằng chịt cầu nối. Nay mỗi nét của logo hoặc là ô trống hoặc không có, mặt tấm không in gì,
+ * phần lõi kín của chữ (A, O, R, 4...) nằm yên như phần nền của logo gốc và không thêm cầu nối nào.
+ * Hình bám theo hình chữ (die-cut) chỉ còn cho logo thường (CUT_SILHOUETTE) và cho ảnh cách điệu.
+ */
+const CUT_BADGE = `single-layer cut decal that keeps the logo's badge shape: ONE continuous thin flat sheet of the FRONT material (LEFT panel only), cut to the badge's outer shape (same proportions, corner rounding and any notched or cut corners), never the bare letters alone, in one continuous flat colour and pattern. The sheet's face, i.e. the badge's background, stays whole and is the dominant area of the sheet. The logo's artwork is cut clean through it as see-through openings: the symbol and every letter of the wordmark and tagline, even the small ones, is an opening in its exact letterform, and nothing at all is printed, painted, engraved or coloured on the face. The badge's border line is neither cut nor drawn: the sheet simply ends at its outer edge. Keep the cutting clean: a closed part inside a letter (as in A, O, R, 4) stays in place as plain face, as the logo's own background does there, with no bridges, ties, decorative cuts or stray slivers added. No rim of a second material, no engraving, no recessed areas. The RIGHT (back) panel is not used.`;
 
 /**
  * Câu mô tả một kiểu hàng cho AI (tiếng Anh). `badge` = logo dạng huy hiệu/bảng do người dùng đánh dấu trên logo (D113).

@@ -10,7 +10,7 @@ import { getChatClient } from "@/lib/zalo";
 import { logIssue } from "@/lib/zalo/agent/issues";
 import { startTaskWatch } from "@/lib/zalo/agent/tasks";
 import { getZaloSettings, type ZaloSettings } from "@/lib/zalo/settings";
-import { feedBudget, feedSkipReason, pickFeedLogos, staleReason } from "./group-feed-plan";
+import { FEED_MAX_LOGOS_PER_GROUP, feedBudget, feedSkipReason, pickFeedLogos, staleReason } from "./group-feed-plan";
 import { feedImagesLast24h, settleFeed } from "./group-feed-settle";
 import { fetchPinJpeg } from "./pin-image";
 
@@ -19,7 +19,7 @@ import { fetchPinJpeg } from "./pin-image";
  *
  * Pin mới lưu vào board bật "Làm lại logo của khách" (cùng vòng theo dõi Pinterest của zalo-feed.ts) được xếp hàng cho từng nhóm Zalo
  * cá nhân đang nhận mẫu: nhóm đang bật trợ lý "Có khách", đã có thư mục khách, chưa tắt "nhận mẫu mới". Với mỗi nhóm, hệ thống lấy
- * logo mới nhất của vài thương hiệu trong thư mục, cho AI vẽ lại theo ảnh pin (đúng cách "làm logo theo mẫu" của trợ lý và trang web),
+ * 3 logo mới nhất của thư mục (tính chung mọi thương hiệu), cho AI vẽ lại theo ảnh pin (đúng cách "làm logo theo mẫu" của trợ lý và trang web),
  * rồi bộ giao việc của bot (agent/tasks.ts) gửi câu "Bên em có mẫu mới anh tham khảo" kèm ảnh vào nhóm. Không ai ra lệnh nên bộ giao
  * việc không tag ai và không bao giờ báo lỗi vào nhóm (khách đọc): lỗi chỉ ghi vào nhật ký sự cố của trợ lý.
  */
@@ -111,7 +111,7 @@ async function startRow(row: Row, ctx: RunContext): Promise<number> {
 
   const brands = await db.brand.findMany({
     where: { customerId: contact.customerId! },
-    select: { id: true, name: true, logos: { orderBy: { createdAt: "desc" }, take: 1, select: { id: true, createdAt: true } } },
+    select: { id: true, name: true, logos: { orderBy: { createdAt: "desc" }, take: FEED_MAX_LOGOS_PER_GROUP, select: { id: true, createdAt: true } } },
   });
   const picked = pickFeedLogos(brands).slice(0, ctx.budget);
   if (picked.length === 0) {
@@ -145,11 +145,16 @@ async function startRow(row: Row, ctx: RunContext): Promise<number> {
 
   let made = 0;
   let lastError = "";
+  const keys = new Map<string, string>(); // thương hiệu -> khóa ảnh mẫu đã lưu
   for (const logo of picked) {
     try {
-      // mỗi thương hiệu một bản ảnh mẫu riêng (kho ảnh mẫu của hệ thống gắn theo thương hiệu)
-      const key = refImageKey(logo.brandId);
-      await getStorage().put(key, sample, { contentType: "image/jpeg" });
+      // mỗi thương hiệu một bản ảnh mẫu riêng (kho ảnh mẫu của hệ thống gắn theo thương hiệu); nhiều logo cùng thương hiệu dùng chung một bản
+      let key = keys.get(logo.brandId);
+      if (!key) {
+        key = refImageKey(logo.brandId);
+        await getStorage().put(key, sample, { contentType: "image/jpeg" });
+        keys.set(logo.brandId, key);
+      }
       const r = await createRefLogoSessions(actor, { logoIds: [logo.logoId], samplePath: key, materialIds: [], variants: 1, colorFrom: ctx.settings.groupFeedColorFrom, note: "" });
       const sessionId = r.sessionIds?.[0];
       if (!sessionId) {

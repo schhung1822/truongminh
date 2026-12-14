@@ -105,7 +105,7 @@ describe("queuePinsForGroups", () => {
 });
 
 describe("runGroupFeed", () => {
-  it("vẽ lại logo mới nhất của tối đa 3 thương hiệu (mới thêm gần đây trước), mỗi việc một ảnh, rồi theo dõi việc", async () => {
+  it("vẽ lại tối đa 3 logo mới nhất của thư mục (mới thêm gần đây trước), mỗi việc một ảnh, rồi theo dõi việc", async () => {
     pending([row]);
     const r = await runGroupFeed(settingsOf() as never);
     expect(r.started).toBe(3);
@@ -119,6 +119,26 @@ describe("runGroupFeed", () => {
     expect(startTaskWatch).toHaveBeenCalledTimes(3);
     expect(m.pinterestGroupDelivery.update).toHaveBeenCalledWith({ where: { id: "r1" }, data: { logos: 3 } });
     expect(put).toHaveBeenCalledTimes(3);
+  });
+
+  it("một thương hiệu nhiều logo: lấy 3 logo mới nhất của cả thư mục, ảnh mẫu của thương hiệu chỉ lưu một lần (D176)", async () => {
+    m.brand.findMany.mockResolvedValue([
+      { id: "b1", name: "Gió Biển", logos: [{ id: "l1", createdAt: new Date("2026-12-14T10:00:00Z") }, { id: "l2", createdAt: new Date("2026-12-14T09:00:00Z") }, { id: "l3", createdAt: new Date("2026-12-14T08:00:00Z") }] },
+      { id: "b2", name: "Mưa Núi", logos: [{ id: "l4", createdAt: new Date("2026-12-12") }] },
+    ]);
+    pending([row]);
+    const r = await runGroupFeed(settingsOf() as never);
+    expect(r.started).toBe(3);
+    expect(vi.mocked(createRefLogoSessions).mock.calls.map((c) => c[1].logoIds[0])).toEqual(["l1", "l2", "l3"]);
+    expect(put).toHaveBeenCalledTimes(1);
+  });
+
+  it("thư mục chỉ có một logo thì chỉ làm một ảnh", async () => {
+    m.brand.findMany.mockResolvedValue([{ id: "b1", name: "Emporio Armani", logos: [{ id: "l1", createdAt: new Date("2026-12-14") }] }]);
+    pending([row]);
+    const r = await runGroupFeed(settingsOf() as never);
+    expect(r.started).toBe(1);
+    expect(createRefLogoSessions).toHaveBeenCalledTimes(1);
   });
 
   it("dùng nguồn màu trong cài đặt", async () => {

@@ -117,7 +117,7 @@ const FACES_NOTE_NO_ENGRAVE =
  * 2. Mỗi ô một dòng ngắn: "Cell 3 (row 2, column 1) = reference image 4, type ENGRAVED (technique: Khắc laser)".
  *    Kiểu của ô lấy từ công nghệ của chính chất liệu đó (lib/prompts/finish.ts), không theo vị trí. Nêu cả hàng/cột để
  *    AI có điểm neo không gian, bớt tráo nhầm nội dung giữa các ô (D105).
- * `badge` = logo dạng huy hiệu/bảng do người dùng đánh dấu trên logo: quyết định hình dạng tấm khắc.
+ * `badge` = logo dạng huy hiệu/bảng do người dùng đánh dấu trên logo: quyết định hình dạng tấm (khắc và cắt đều giữ hình bảng, D175).
  * Ảnh tham chiếu số 1 là logo nên ô thứ k (tính từ 1) ứng với ảnh tham chiếu số k + 1.
  * Nếu trang chưa đầy ô thì thêm dòng dặn AI để trống các ô còn lại.
  *

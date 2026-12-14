@@ -2,7 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { GraduationCapIcon, Loader2Icon, PowerIcon, SquareIcon, Trash2Icon } from "lucide-react";
+import { GraduationCapIcon, LibraryIcon, Loader2Icon, PowerIcon, SquareIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { PinThumb } from "@/components/pinterest/pin-thumb";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -11,8 +11,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { isSeedStyle } from "@/lib/design/stylize-seed";
 import { cn } from "@/lib/utils";
-import { learnStylesAction, removeGuAction, setGuActiveAction } from "./actions";
+import { addSeedStylesAction, learnStylesAction, removeGuAction, setGuActiveAction } from "./actions";
 
 export type BoardChoice = { id: string; name: string; total: number; unseen: number };
 export type GuItem = {
@@ -29,13 +30,14 @@ export type GuItem = {
 /** Một lần bấm xem tối đa ngần này ảnh, để lỡ chọn bảng lớn không tốn credit ngoài ý muốn. */
 const MAX_PER_CLICK = 30;
 
-export function GuBoard({ boards, items, skipped }: { boards: BoardChoice[]; items: GuItem[]; skipped: number }) {
+export function GuBoard({ boards, items, skipped, seedMissing, seedTotal }: { boards: BoardChoice[]; items: GuItem[]; skipped: number; seedMissing: number; seedTotal: number }) {
   return (
     <div className="flex flex-col gap-6">
+      <SeedCard missing={seedMissing} total={seedTotal} />
       <LearnCard boards={boards} />
       {items.length === 0 ? (
         <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-          Chưa học được gu nào. Chọn một bảng có mẫu mác, patch ở trên rồi bấm Học.
+          Chưa có gu nào. Bấm thêm gu dựng sẵn ở trên, hoặc chọn một bảng có mẫu mác, patch rồi bấm Học.
         </p>
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -48,6 +50,40 @@ export function GuBoard({ boards, items, skipped }: { boards: BoardChoice[]; ite
       )}
       {skipped > 0 && <p className="text-sm text-muted-foreground">Có {skipped} ảnh không được dùng (không phải mẫu mác, trùng ảnh, hoặc bạn đã bỏ).</p>}
     </div>
+  );
+}
+
+/** Bộ gu dựng sẵn của xưởng (D178): thêm một lần là có, không tốn credit AI. */
+function SeedCard({ missing, total }: { missing: number; total: number }) {
+  const [pending, startTransition] = useTransition();
+
+  function add() {
+    startTransition(async () => {
+      const r = await addSeedStylesAction();
+      if (r.error) toast.error(r.error);
+      else toast.success(r.ok);
+    });
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Gu dựng sẵn của xưởng</CardTitle>
+        <CardDescription>
+          Bộ {total} gu viết sẵn theo kiểu mác, patch may lên quần áo, mũ, túi (mác quần jean, thẻ treo, tem tròn, tem bưu chính…), nằm chung với gu học từ Pinterest, bật, tắt hoặc bỏ từng gu được. Thêm gu
+          dựng sẵn không tốn credit AI.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-wrap items-center gap-3">
+        {missing > 0 ? (
+          <Button type="button" className="h-10 px-5" onClick={add} disabled={pending}>
+            {pending ? <Loader2Icon className="animate-spin" /> : <LibraryIcon />} Thêm {missing} gu dựng sẵn
+          </Button>
+        ) : (
+          <p className="text-sm text-muted-foreground">Đã thêm đủ {total} gu dựng sẵn. Gu nào bạn đã bỏ sẽ không tự thêm lại.</p>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -147,6 +183,7 @@ function LearnCard({ boards }: { boards: BoardChoice[] }) {
 
 function GuCard({ item }: { item: GuItem }) {
   const [pending, startTransition] = useTransition();
+  const builtin = isSeedStyle(item.imageUrl);
 
   function run(fn: () => Promise<{ error?: string; ok?: string }>) {
     startTransition(async () => {
@@ -159,9 +196,15 @@ function GuCard({ item }: { item: GuItem }) {
   return (
     <Card className={cn("h-full", !item.isActive && "opacity-70")}>
       <CardContent className="flex h-full flex-col gap-3">
-        <a href={item.imageUrl} target="_blank" rel="noreferrer" title="Xem ảnh mẫu gốc" className="block overflow-hidden rounded-lg bg-muted">
-          <PinThumb src={item.imageUrl} alt={`Ảnh mẫu của gu ${item.name}`} loading="lazy" sizes="(min-width: 1280px) 300px, 50vw" className="aspect-square w-full object-contain" />
-        </a>
+        {builtin ? (
+          <div className="flex aspect-square w-full items-center justify-center rounded-lg bg-muted text-muted-foreground" title="Gu dựng sẵn, không có ảnh mẫu">
+            <LibraryIcon className="size-10" />
+          </div>
+        ) : (
+          <a href={item.imageUrl} target="_blank" rel="noreferrer" title="Xem ảnh mẫu gốc" className="block overflow-hidden rounded-lg bg-muted">
+            <PinThumb src={item.imageUrl} alt={`Ảnh mẫu của gu ${item.name}`} loading="lazy" sizes="(min-width: 1280px) 300px, 50vw" className="aspect-square w-full object-contain" />
+          </a>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="font-semibold">{item.name}</h3>
           {!item.isActive && <Badge variant="secondary">Đã tắt</Badge>}
@@ -172,7 +215,11 @@ function GuCard({ item }: { item: GuItem }) {
           <summary className="cursor-pointer">Công thức gửi cho AI</summary>
           <p className="mt-1">{item.recipe}</p>
         </details>
-        {item.boardName && <p className="text-xs text-muted-foreground">Học từ bảng {item.boardName}</p>}
+        {builtin ? (
+          <p className="text-xs text-muted-foreground">Gu dựng sẵn của xưởng</p>
+        ) : (
+          item.boardName && <p className="text-xs text-muted-foreground">Học từ bảng {item.boardName}</p>
+        )}
         <div className="mt-auto flex gap-2">
           <Button type="button" variant="outline" size="sm" className="h-9" disabled={pending} onClick={() => run(() => setGuActiveAction(item.id, !item.isActive))}>
             {pending ? <Loader2Icon className="animate-spin" /> : <PowerIcon />} {item.isActive ? "Tắt" : "Bật"}
@@ -184,7 +231,7 @@ function GuCard({ item }: { item: GuItem }) {
             className="h-9 text-destructive hover:bg-destructive/10 hover:text-destructive"
             disabled={pending}
             onClick={() => {
-              if (window.confirm(`Bỏ gu "${item.name}"? Ảnh mẫu này sẽ không được học lại.`)) run(() => removeGuAction(item.id));
+              if (window.confirm(builtin ? `Bỏ gu "${item.name}"? Nút thêm gu dựng sẵn sẽ không thêm lại gu này.` : `Bỏ gu "${item.name}"? Ảnh mẫu này sẽ không được học lại.`)) run(() => removeGuAction(item.id));
             }}
           >
             <Trash2Icon /> Bỏ

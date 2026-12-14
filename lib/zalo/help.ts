@@ -7,7 +7,7 @@
  * lấy từ hằng số của trợ lý để đổi một chỗ là /help đổi theo.
  */
 import type { ZaloBotAccess } from "@/generated/prisma/enums";
-import { CONFIRM_FROM_TASKS, PENDING_MAX_AGE_MS } from "./agent/plan";
+import { PENDING_MAX_AGE_MS } from "./agent/plan";
 import { MAX_DESIGN_MATERIALS } from "./agent/parse";
 import { MAX_QUOTE_MATERIALS, MAX_QUOTE_QUANTITIES } from "./agent/quote-text";
 import { MAX_PLAN_DAYS } from "./agent/care-text";
@@ -233,13 +233,13 @@ const TOPIC_TEXT: Record<HelpTopic, (c: HelpCtx) => string> = {
       "5) Theo mẫu khách từng ưng:",
       "   tạo ảnh cho Cà phê Gió theo mẫu khách từng ưng",
       "",
-      "Việc ít ảnh bot làm luôn. Việc nhiều ảnh bot nêu đề xuất trước, bạn nhắn:",
+      "Bot nhận việc là làm luôn rồi báo lại, dù ít hay nhiều ảnh. Chỉ khi ảnh dùng đã gửi từ lâu, hoặc bot tự suy ra việc để gửi sang nhóm khác, bot nêu đề xuất trước, bạn nhắn:",
       "   ok → làm · thôi → bỏ · hoặc nói cần đổi gì",
       "",
       "Trong lúc chờ:",
       "   xong chưa? · còn bao nhiêu lượt?",
       "",
-      `Lưu ý: mỗi lần tối đa ${MAX_DESIGN_MATERIALS} chất liệu; việc tốn từ ${CONFIRM_FROM_TASKS} lượt bot hỏi lại trước; đề xuất để quá ${minutes(PENDING_MAX_AGE_MS)} phút tự hết hiệu lực.`,
+      `Lưu ý: mỗi lần tối đa ${MAX_DESIGN_MATERIALS} chất liệu; đề xuất để quá ${minutes(PENDING_MAX_AGE_MS)} phút tự hết hiệu lực.`,
       `Trong nhóm khách thì tag bot trước: ${tag(c)} làm catalog cho logo này`,
     ].join("\n"),
 

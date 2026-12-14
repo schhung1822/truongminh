@@ -24,6 +24,15 @@ describe("renderRefLogoPrompt", () => {
     }
   });
 
+  it("logo là ảnh chụp một tấm thành phẩm (D177): chỉ lấy biểu tượng và chữ, bỏ hình dạng, khung, nền, vân của tấm; những thứ đó lấy từ mẫu", () => {
+    for (const material of [null, engraved, cut]) {
+      const p = renderRefLogoPrompt({ material, colorFrom: "logo", note: "" });
+      expect(p).toContain("If it is a photo of a finished piece (patch, plate, label, badge), take only its symbol and lettering");
+      expect(p).toContain("its outline, frame, backing, base colour, texture and relief are not artwork");
+      expect(p).toContain("the new piece takes those from reference image 2");
+    }
+  });
+
   it("màu theo logo của khách khi người dùng chọn vậy", () => {
     const p = renderRefLogoPrompt({ material: null, colorFrom: "logo", note: "" });
     expect(p).toContain("Colours: follow the customer's logo.");

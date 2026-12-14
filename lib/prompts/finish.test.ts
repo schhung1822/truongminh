@@ -93,10 +93,36 @@ describe("finishRule", () => {
     expect(finishRule("CUT")).not.toMatch(/laser-engraved look/);
   });
 
-  it("hàng cắt với logo dạng huy hiệu: vẫn chỉ cắt biểu tượng + chữ, bỏ nền và khung của huy hiệu", () => {
+  it("hàng cắt với logo dạng huy hiệu (D175): giữ hình bảng và tấm nền, chữ + biểu tượng cắt thủng thành ô trống", () => {
     const r = finishRule("CUT", true);
-    expect(r.startsWith(finishRule("CUT"))).toBe(true);
-    expect(r).toMatch(/the badge's background plate and border line are dropped/);
+    // vẫn là hàng cắt một lớp: chỉ mặt trước, không viền lớp 2, không khắc
+    expect(r).toMatch(/^single-layer cut decal/);
+    expect(r).toMatch(/\(LEFT panel only\)/);
+    expect(r).toMatch(/No rim of a second material, no engraving, no recessed areas/);
+    expect(r).toMatch(/The RIGHT \(back\) panel is not used/);
+    // hình tấm giữ nguyên như hàng khắc huy hiệu, không trơ lại chữ trần
+    expect(r).toMatch(/keeps the logo's badge shape: ONE continuous thin flat sheet/);
+    expect(r).toMatch(/cut to the badge's outer shape \(same proportions, corner rounding and any notched or cut corners\), never the bare letters alone/);
+    expect(r).toMatch(/The sheet's face, i\.e\. the badge's background, stays whole and is the dominant area of the sheet/);
+    // mọi nét của logo là ô trống, kể cả chữ nhỏ (tagline), và mặt tấm không in gì
+    expect(r).toMatch(/cut clean through it as see-through openings/);
+    expect(r).toMatch(/every letter of the wordmark and tagline, even the small ones/);
+    expect(r).toMatch(/nothing at all is printed, painted, engraved or coloured on the face/);
+    // gọn gàng: lõi kín của chữ nằm yên, không thêm cầu nối; đường khung không cắt cũng không vẽ
+    expect(r).toMatch(/a closed part inside a letter \(as in A, O, R, 4\) stays in place as plain face, as the logo's own background does there/);
+    expect(r).toMatch(/with no bridges, ties, decorative cuts or stray slivers added/);
+    expect(r).toMatch(/border line is neither cut nor drawn/);
+  });
+
+  it("hàng cắt với logo dạng huy hiệu không còn bỏ nền và khung rồi cắt theo hình chữ như trước D175", () => {
+    const r = finishRule("CUT", true);
+    expect(r).not.toMatch(/plate and border line are dropped/);
+    expect(r).not.toMatch(/along the logo's own silhouette/);
+    expect(r).not.toMatch(/die-cut sticker/);
+    expect(r).not.toMatch(/plate|plaque/); // D134: chữ "plate" làm AI vẽ tấm bảng kim loại dày
+    // hình ôm theo chữ vẫn là việc của logo thường
+    expect(finishRule("CUT")).toMatch(/along the logo's own silhouette/);
+    expect(finishRule("CUT")).not.toMatch(/badge/);
   });
 
   it("không câu nào bảo AI tự đoán logo có phải huy hiệu hay không, và không nhắc tới màu của logo", () => {

@@ -61,7 +61,7 @@ export function buildDesignImage(input: {
   note: string;
   template: Template;
   settings: Settings;
-  /** logo dạng huy hiệu/bảng (Logo.isBadge): quyết định hình dạng tấm khắc, xem lib/prompts/finish.ts */
+  /** logo dạng huy hiệu/bảng (Logo.isBadge): quyết định hình dạng tấm (khắc và cắt đều giữ hình bảng, D175), xem lib/prompts/finish.ts */
   logoIsBadge: boolean;
   /** PinterestPin.id dùng làm ảnh phong cách tham khảo thêm cho AI, tối đa MAX_STYLE_REF_PINS; không bắt buộc */
   styleRefPinIds?: string[];

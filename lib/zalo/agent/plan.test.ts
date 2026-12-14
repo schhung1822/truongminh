@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { confirmQuestion, CONFIRM_FROM_TASKS, execCapability, FEW_TASKS,HISTORY_MAX_MATERIALS, matchGroups, needsConfirm, PENDING_MAX_AGE_MS, pendingAlive, planFromHistory, rankMaterials, whyMaterial, type MaterialSignal, type PendingPlan } from "./plan";
+import { confirmQuestion, execCapability, FEW_TASKS,HISTORY_MAX_MATERIALS, matchGroups, needsConfirm, PENDING_MAX_AGE_MS, pendingAlive, planFromHistory, rankMaterials, whyMaterial, type MaterialSignal, type PendingPlan } from "./plan";
 
 const sig = (code: string, source: MaterialSignal["source"], over: Partial<MaterialSignal> = {}): MaterialSignal => ({ materialId: code.toLowerCase(), code, name: `Chất liệu ${code}`, usable: true, source, sameLogo: false, at: 1000, ...over });
 
@@ -46,32 +46,23 @@ describe("planFromHistory", () => {
   });
 });
 
-describe("needsConfirm", () => {
-  it("việc ít ảnh làm luôn, kể cả khi bot tự suy ra (D163)", () => {
-    expect(needsConfirm({ tasks: 1, inferred: true })).toBe(false);
-    expect(needsConfirm({ tasks: FEW_TASKS, inferred: true })).toBe(false);
-    expect(needsConfirm({ tasks: 2, inferred: false, allMaterials: true })).toBe(false);
+describe("needsConfirm (D174): báo lại rồi làm luôn, không hỏi theo số ảnh", () => {
+  it("dù tạo bao nhiêu ảnh, dù bot tự suy ra hay tạo tất cả chất liệu, vẫn làm luôn rồi báo lại", () => {
+    for (const tasks of [1, FEW_TASKS, FEW_TASKS + 1, 12, 50]) {
+      expect(needsConfirm({ tasks, inferred: false }), `lệnh nói rõ, ${tasks} lượt`).toBe(false);
+      expect(needsConfirm({ tasks, inferred: true }), `bot tự suy ra, ${tasks} lượt`).toBe(false);
+    }
   });
 
-  it("lệnh nói rõ, chưa tới ngưỡng nhiều thì làm luôn", () => {
-    expect(needsConfirm({ tasks: CONFIRM_FROM_TASKS - 1, inferred: false })).toBe(false);
-  });
-
-  it("tên thương hiệu do bot tự đọc từ ảnh và tin nhắn thì luôn hỏi lại trước khi lưu logo, dù chỉ một ảnh (D171)", () => {
-    expect(needsConfirm({ tasks: 1, inferred: false, brandGuess: true })).toBe(true);
-    expect(needsConfirm({ tasks: 1, inferred: true, brandGuess: false })).toBe(false);
-  });
-
-  it("nhiều ảnh mà bot tự suy ra, tạo tất cả chất liệu, hoặc tốn nhiều lượt thì hỏi trước", () => {
-    expect(needsConfirm({ tasks: FEW_TASKS + 1, inferred: true })).toBe(true);
-    expect(needsConfirm({ tasks: FEW_TASKS + 1, inferred: false, allMaterials: true })).toBe(true);
-    expect(needsConfirm({ tasks: CONFIRM_FROM_TASKS, inferred: false })).toBe(true);
-  });
-
-  it("ít ảnh vẫn hỏi khi ảnh gửi đã lâu, hoặc việc bot tự suy ra sẽ gửi vào nhóm khách", () => {
+  it("ảnh gửi đã lâu thì vẫn hỏi lại, dù chỉ một ảnh: chắc gì là ảnh họ đang nói tới (D158)", () => {
     expect(needsConfirm({ tasks: 1, inferred: false, oldImage: true })).toBe(true);
+    expect(needsConfirm({ tasks: 30, inferred: false, oldImage: true })).toBe(true);
+  });
+
+  it("việc bot tự suy ra mà gửi thẳng sang một nhóm khách thì vẫn hỏi (đã gửi thì không rút lại được); họ nói rõ thì làm luôn", () => {
     expect(needsConfirm({ tasks: 1, inferred: true, toGroup: true })).toBe(true);
     expect(needsConfirm({ tasks: 1, inferred: false, toGroup: true })).toBe(false);
+    expect(needsConfirm({ tasks: 40, inferred: false, toGroup: true })).toBe(false);
   });
 });
 

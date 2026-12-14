@@ -285,7 +285,7 @@ export default async function ZaloGuidePage() {
                   ]}
                 />
                 <p>
-                  Mặc định mỗi chất liệu 2 phương án (tối đa 4), mỗi lần tối đa 10 chất liệu; lần nào tốn từ 12 lượt bot hỏi xác nhận trước. Đề xuất để quá 30 phút tự hết hiệu lực.
+                  Mặc định mỗi chất liệu 2 phương án (tối đa 4), mỗi lần tối đa 10 chất liệu; bot nhận việc là làm luôn rồi báo lại, dù tạo bao nhiêu ảnh (chỉ hỏi xác nhận khi ảnh dùng đã gửi từ lâu, hoặc việc bot tự suy ra sẽ gửi sang nhóm khác). Đề xuất để quá 30 phút tự hết hiệu lực.
                   Bot nhớ mạch trò chuyện khoảng 2 giờ; thấy bot hiểu lẫn chuyện cũ thì nhắn riêng cho bot <Cmd>/reset</Cmd>.
                 </p>
               </More>

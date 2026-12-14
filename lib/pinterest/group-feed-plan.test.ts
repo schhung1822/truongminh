@@ -32,23 +32,27 @@ describe("feedSkipReason", () => {
 describe("pickFeedLogos", () => {
   const brand = (id: string, logos: [string, number][]) => ({ id, name: `TH ${id}`, logos: logos.map(([lid, day]) => ({ id: lid, createdAt: d(day) })) });
 
-  it("mỗi thương hiệu một logo mới nhất", () => {
-    const r = pickFeedLogos([brand("b1", [["l1", 1], ["l2", 5], ["l3", 3]])]);
-    expect(r).toEqual([{ brandId: "b1", brandName: "TH b1", logoId: "l2" }]);
-  });
-  it("thương hiệu có logo mới thêm gần đây nhất đứng trước, tối đa 3 thương hiệu", () => {
-    const r = pickFeedLogos([brand("b1", [["l1", 1]]), brand("b2", [["l2", 9]]), brand("b3", [["l3", 5]]), brand("b4", [["l4", 7]])]);
+  it("lấy các logo mới nhất của cả thư mục, tối đa 3, không phân theo thương hiệu (D176)", () => {
+    const r = pickFeedLogos([brand("b1", [["l1", 1], ["l2", 5], ["l3", 3], ["l4", 4]])]);
     expect(r.map((x) => x.logoId)).toEqual(["l2", "l4", "l3"]);
     expect(r).toHaveLength(FEED_MAX_LOGOS_PER_GROUP);
+    expect(r[0]).toEqual({ brandId: "b1", brandName: "TH b1", logoId: "l2" });
   });
-  it("thương hiệu chưa có logo thì bỏ; không có gì thì trả rỗng", () => {
+  it("nhiều thương hiệu: xếp chung theo ngày thêm logo, mới nhất trước", () => {
+    const r = pickFeedLogos([brand("b1", [["l1", 1], ["l5", 8]]), brand("b2", [["l2", 9]]), brand("b3", [["l3", 5]]), brand("b4", [["l4", 7]])]);
+    expect(r.map((x) => x.logoId)).toEqual(["l2", "l5", "l4"]);
+    expect(r.map((x) => x.brandId)).toEqual(["b2", "b1", "b4"]);
+  });
+  it("có ít thì lấy ít; thương hiệu chưa có logo thì bỏ; chưa có logo nào thì trả rỗng", () => {
+    expect(pickFeedLogos([brand("b1", [["l1", 1]])]).map((x) => x.logoId)).toEqual(["l1"]);
+    expect(pickFeedLogos([brand("b1", [["l1", 1]]), brand("b2", [["l2", 2]])]).map((x) => x.logoId)).toEqual(["l2", "l1"]);
     expect(pickFeedLogos([brand("b1", [])])).toEqual([]);
     expect(pickFeedLogos([])).toEqual([]);
     expect(pickFeedLogos([brand("b1", []), brand("b2", [["l2", 2]])]).map((x) => x.logoId)).toEqual(["l2"]);
   });
-  it("kết quả không phụ thuộc thứ tự đầu vào khi hai thương hiệu cùng ngày", () => {
-    const a = pickFeedLogos([brand("b2", [["l2", 4]]), brand("b1", [["l1", 4]])]);
-    const b = pickFeedLogos([brand("b1", [["l1", 4]]), brand("b2", [["l2", 4]])]);
+  it("kết quả không phụ thuộc thứ tự đầu vào khi hai logo cùng ngày", () => {
+    const a = pickFeedLogos([brand("b2", [["l2", 4]]), brand("b1", [["l1", 4], ["l0", 4]])]);
+    const b = pickFeedLogos([brand("b1", [["l0", 4], ["l1", 4]]), brand("b2", [["l2", 4]])]);
     expect(a).toEqual(b);
   });
   it("giới hạn tùy chỉnh", () => {
