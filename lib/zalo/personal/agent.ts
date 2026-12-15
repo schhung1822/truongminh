@@ -80,7 +80,7 @@ async function handleDirect(s: ZaloSettings, contact: ZaloContact, rec: Ingested
   const bots = await activeBotNames();
   await sayToChat(
     contact.chatId,
-    `Số Zalo này em chỉ làm việc trong nhóm: anh/chị tag em trong nhóm đã được bật trợ lý. Việc nhắn riêng (tra cứu, kịch bản chăm sóc, /help) anh/chị nhắn ${bots.length > 0 ? `bot ${bots.map((b) => `"${b}"`).join(" hoặc ")}` : "bot trợ lý của xưởng"} giúp em.`,
+    `Số Zalo này em chỉ làm việc trong nhóm: anh/chị tag em trong nhóm đã được bật trợ lý. Kịch bản chăm sóc thì anh/chị tag em trong nhóm nội bộ; việc nhắn riêng (tra cứu, /help) anh/chị nhắn ${bots.length > 0 ? `bot ${bots.map((b) => `"${b}"`).join(" hoặc ")}` : "bot trợ lý của xưởng"} giúp em.`,
   );
 }
 

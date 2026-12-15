@@ -15,6 +15,7 @@ import { prepareKnowledgePrompt, recordKnowledgeUse } from "@/lib/knowledge";
 import { getKieCredits } from "@/lib/providers";
 import { roleLabel } from "@/lib/roles";
 import { getStorage } from "@/lib/storage";
+import { randomId } from "@/lib/storage/keys";
 import { zonedStartOfDay } from "@/lib/time";
 import { canUseBot } from "./access";
 import { handleAgentMessage } from "./agent";
@@ -27,6 +28,7 @@ import { parseCommand, PUBLIC_COMMANDS, type CommandName } from "./commands";
 import { helpText } from "./help";
 import { fetchInboundImage } from "./inbound-image";
 import { botRoleOfChat, envBotClient, getBotClient, NO_BOT_MESSAGE } from "./index";
+import type { OutgoingImage } from "./outgoing-image";
 import { PAIR_CODE_LENGTH, PAIR_MAX_FAILS, readPairCode } from "./pairing";
 import { sendPersonalAttachments, sendPersonalText, type PersonalAttachment } from "./personal/send";
 import { getZaloSettings, type ZaloSettings } from "./settings";
@@ -295,6 +297,7 @@ async function sendChunks(client: ChatClient, contactId: string, chatId: string,
         author: meta.author,
         kind: "TEXT" as const,
         text: chunk,
+        authorUserId: meta.userId ?? null,
         zaloMessageId: zaloId ?? null,
         failed: !!error,
         error,
@@ -306,7 +309,7 @@ async function sendChunks(client: ChatClient, contactId: string, chatId: string,
       } catch (e) {
         // Zalo cá nhân dội lại tin vừa gửi (selfListen) và bộ nghe có thể lưu nó trước: chỉ bổ sung người gửi và số token
         if (zaloId && e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
-          await db.zaloMessage.updateMany({ where: { zaloMessageId: zaloId }, data: { author: data.author, promptTokens: data.promptTokens, completionTokens: data.completionTokens } });
+          await db.zaloMessage.updateMany({ where: { zaloMessageId: zaloId }, data: { author: data.author, authorUserId: data.authorUserId, promptTokens: data.promptTokens, completionTokens: data.completionTokens } });
         } else throw e;
       }
     }
@@ -567,6 +570,55 @@ export async function sendSessionToContact(user: { id: string }, contactId: stri
     await db.zaloContact.update({ where: { id: contactId }, data: { unreadCount: 0, needsHuman: false } });
   }
   return sent;
+}
+
+/**
+ * Nhân viên gửi một ảnh lẻ từ khung chat (ảnh chất liệu, mẫu Pinterest, ảnh từ máy), qua tài khoản hoặc bot của hội thoại.
+ * Lưu đúng tấm đã gửi vào kho riêng của hội thoại để khung chat hiện lại, kể cả khi ảnh nguồn sau này bị thay hoặc gỡ.
+ */
+export async function sendImageToContact(user: { id: string }, contactId: string, image: OutgoingImage & { caption?: string }): Promise<SendResult> {
+  const s = await getZaloSettings();
+  if (!s.enabled) return { ok: false, error: "Zalo đang tắt." };
+  const contact = await db.zaloContact.findUnique({ where: { id: contactId } });
+  if (!contact) return { ok: false, error: "Không tìm thấy hội thoại." };
+  const client = contact.accountId ? null : await getBotClient(contact.botId);
+  if (!client && !contact.accountId) return { ok: false, error: NO_BOT_MESSAGE };
+
+  const name = randomId(10);
+  const mediaPath = `zalo/${contact.id}/out-${name}.jpg`;
+  await getStorage().put(mediaPath, image.data, { contentType: "image/jpeg" });
+  /** gửi không được thì bỏ file vừa lưu (tên ngẫu nhiên, chưa tin nào trỏ tới) */
+  const discard = () => getStorage().delete(mediaPath).catch(() => {});
+
+  if (contact.accountId) {
+    const r = await sendPersonalAttachments(contact, user.id, [
+      { data: image.data, filename: `anh-${name}.jpg`, width: image.width, height: image.height, caption: image.caption, mediaPath, kind: "IMAGE" },
+    ]);
+    if (r.sent > 0) return { ok: true };
+    await discard();
+    return { ok: false, error: r.error ?? "Gửi không thành công." };
+  }
+  if (!client) return { ok: false, error: NO_BOT_MESSAGE };
+
+  const result = await serial(contact.chatId, async (): Promise<SendResult> => {
+    try {
+      await client.sendPhoto({ chatId: contact.chatId, image: image.data, fileName: `${name}.jpg`, caption: image.caption });
+    } catch (e) {
+      const message = e instanceof ZaloError ? e.message : errText(e);
+      await discard();
+      await db.zaloMessage.create({
+        data: { contactId, direction: "OUT", author: "SYSTEM", kind: "OTHER", text: "Gửi ảnh không thành công.", failed: true, error: message },
+      });
+      return { ok: false, error: message };
+    }
+    await db.zaloMessage.create({
+      data: { contactId, direction: "OUT", author: "HUMAN", authorUserId: user.id, kind: "IMAGE", text: image.caption ?? null, mediaPath },
+    });
+    await touch(contactId, image.caption ?? "[Ảnh]");
+    return { ok: true };
+  });
+  if (result.ok) await db.zaloContact.update({ where: { id: contactId }, data: { unreadCount: 0, needsHuman: false } });
+  return result;
 }
 
 /**

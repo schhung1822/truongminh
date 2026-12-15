@@ -1,9 +1,13 @@
 import "server-only";
 import { chatErrorNotice, getChatProvider } from "@/lib/ai/chat";
 import { db } from "@/lib/db";
-import { buildLearnPrompt, learningDue, planSchedule, readLearned, scheduleModeOf, type SchedulePlan } from "./care-learn";
+import { buildLearnPrompt, learningDue, readLearned, type SchedulePlan } from "./care-learn";
 import { performanceNotes } from "./care-stats";
 import { loadCareStats, measureDuePosts, type GroupStats } from "./care-stats-load";
+import { attachLogoPost, settleLogoPosts } from "./care-logo";
+import { dueAction, groupSchedule, LATE_LIMIT_MS, PERSONAL_SENDS_PER_RUN, perWeekOf, planDayKeys } from "./care-personal";
+import { syncPersonalCareGroups } from "./care-personal-load";
+import { parsePersonalChatId } from "./personal/classify";
 import { CARE_BOARD } from "@/lib/pinterest/board-use";
 import { getEnv } from "@/lib/env";
 import { todayKey } from "@/lib/jobs/limits";
@@ -30,7 +34,7 @@ import {
   type WeatherDay,
 } from "./care-plan";
 import { ZaloError } from "./client";
-import { getBotClient, NO_BOT_MESSAGE } from "./index";
+import { getBotClient, getChatClient, NO_BOT_MESSAGE } from "./index";
 import { getZaloSettings } from "./settings";
 import { splitMessage, stripMarkdown } from "./text";
 import { toJpeg } from "@/lib/imaging/webp";
@@ -130,32 +134,42 @@ async function fetchWeather(lat: number, lon: number, tz: string): Promise<Weath
 
 /* ---------- Lên kịch bản ---------- */
 
-export type PlanResult = { ok: true; created: number; kept: number } | { ok: false; error: string };
+/** `notes`: điều cần nói thêm với người ra lệnh (bài mang logo đang dựng ảnh, hạn mức, ngày đã đủ bài). */
+export type PlanResult = { ok: true; created: number; kept: number; notes: string[] } | { ok: false; error: string };
+
+/** Bài đã duyệt hay đã đủ gần nhau thì không xếp thêm bài vào khoảng này (chế độ theo ngày). */
+const SLOT_TAKEN_MS = 2 * 3600_000;
 
 function nowLabel(tz: string): string {
   return new Intl.DateTimeFormat("vi-VN", { timeZone: tz, weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date());
 }
 
 /**
- * Nhờ AI lên kịch bản cho một nhóm. Bài đã lên sẵn mà người dùng chưa chỉnh và chưa đăng thì được thay mới;
- * bài người dùng đã chỉnh hoặc đã đăng thì giữ nguyên.
+ * Nhờ AI lên kịch bản cho một nhóm. Bài đã lên sẵn mà người dùng chưa chỉnh, chưa duyệt và chưa đăng thì được thay mới;
+ * bài đã chỉnh, đã duyệt, đang mang logo khách hoặc đã đăng thì giữ nguyên.
  *
  * Ảnh cho bài lấy từ kho mẫu Pinterest đã đồng bộ (D139). `useGenerated` = người ra lệnh bảo dùng ảnh xưởng đã tạo: lần đó
  * AI chọn trong ảnh đã tạo thay cho mẫu Pinterest. Lượt tự động của máy chủ không bao giờ bật cờ này.
+ *
+ * Nhóm đăng theo tuần (D180) thì lên cho những ngày đăng trong 7 ngày tới, mỗi ngày một bài, bất kể `days`.
+ * `actorId` = người ra lệnh, để ảnh logo (nếu nhóm bật) tính vào đúng người; trống = lượt tự động.
  */
-export async function generateCarePlan(groupId: string, opts?: { includeToday?: boolean; days?: number; brief?: string | null; useGenerated?: boolean }): Promise<PlanResult> {
+export async function generateCarePlan(groupId: string, opts?: { includeToday?: boolean; days?: number; brief?: string | null; useGenerated?: boolean; actorId?: string | null }): Promise<PlanResult> {
   const s = await getZaloSettings();
   if (!s.enabled || !s.care) return { ok: false, error: "Kịch bản chăm sóc đang tắt (Quản trị > Zalo)." };
-  const group = await db.zaloGroup.findUnique({ where: { id: groupId } });
+  const group = await db.zaloGroup.findUnique({ where: { id: groupId }, include: { contact: { select: { agentMode: true, learnedInsight: true, customerId: true } } } });
   if (!group) return { ok: false, error: "Không tìm thấy nhóm." };
+  if (group.contactId && group.contact?.agentMode !== "CUSTOMER") return { ok: false, error: 'Nhóm Zalo cá nhân này không còn bật chế độ "Có khách" nên không lên kịch bản.' };
 
   const env = getEnv();
   const tz = env.APP_TIMEZONE;
   const today = todayKey();
+  const weekly = perWeekOf(group.postsPerWeek) !== null;
   const horizon = Math.min(3, Math.max(1, opts?.days ?? s.careHorizonDays));
+  const span = weekly ? 7 : horizon;
   const start = opts?.includeToday ? today : addDays(today, 1);
-  const days = Array.from({ length: horizon }, (_, i) => addDays(start, i));
-  const postsPerDay = Math.min(3, Math.max(1, group.postsPerDay));
+  const days = planDayKeys(group, start, horizon);
+  const postsPerDay = weekly ? 1 : Math.min(3, Math.max(1, group.postsPerDay));
 
   // Tự học (D152): ghi kết quả các bài đã đủ 24 giờ, rồi rút lại bài học của nhóm nếu đã có đủ bài mới. Cả hai bước hỏng thì
   // vẫn lên kịch bản như thường (chỉ là chưa có số liệu mới), nên lỗi ở đây không được làm dừng việc chính.
@@ -179,27 +193,48 @@ export async function generateCarePlan(groupId: string, opts?: { includeToday?: 
     ? await db.zaloMessage.findMany({ where: { contactId: groupChat.id, direction: "IN", kind: "TEXT" }, orderBy: { createdAt: "desc" }, take: 15, select: { text: true } })
     : [];
 
-  // Lịch của từng ngày (D152): giờ cố định người dùng đặt, hoặc hệ thống tự chọn số bài và giờ theo phản hồi của nhóm.
+  // Bài đang có trong khoảng sắp lên. Bài đã sửa, đã duyệt, mang logo khách hoặc đã đăng thì giữ (kept) và không bị xóa;
+  // chỗ của chúng không xếp thêm bài mới: theo tuần thì cả ngày đó, theo ngày thì quanh giờ bài đã duyệt hoặc mang logo.
+  const rangeStart = zonedStartOfDay(start, tz)!;
+  const rangeEnd = zonedStartOfDay(addDays(start, span), tz)!;
+  const existing = await db.zaloPost.findMany({ where: { groupId, scheduledAt: { gte: rangeStart, lt: rangeEnd } }, select: { scheduledAt: true, status: true, editedAt: true, approvedAt: true, sessionId: true } });
+  const keptRows = existing.filter((p) => p.editedAt || p.approvedAt || p.sessionId || p.status !== "PLANNED");
+  const kept = keptRows.length;
+  const blocking = keptRows.filter((p) => p.status !== "SKIPPED" && (weekly || p.approvedAt || p.sessionId));
+  const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" });
+  const fullDays = new Set(weekly ? blocking.map((p) => dayFmt.format(p.scheduledAt)) : []);
+  const taken = (at: number) => !weekly && blocking.some((p) => Math.abs(p.scheduledAt.getTime() - at) < SLOT_TAKEN_MS);
+
+  // Lịch của từng ngày (D152, D180): giờ cố định người dùng đặt, hoặc hệ thống tự chọn số bài và giờ theo phản hồi của nhóm.
   // Giờ đã qua của hôm nay thì bỏ (lên kịch bản "tính cả hôm nay" lúc giữa ngày).
-  const schedule = planSchedule({ mode: scheduleModeOf(group.scheduleMode), fixedTimes: group.fixedTimes, max: postsPerDay, posts: stats?.measured ?? [], days });
+  const schedule = scheduleOf(group, stats, days);
   const earliest = Date.now() + 5 * 60_000;
-  const slotList = schedule.days
+  const upcomingSlots = schedule.days
     .map((d) => ({ date: d.date, times: d.times.filter((t) => (zonedDateTime(d.date, t, tz)?.getTime() ?? 0) >= earliest) }))
     .filter((d) => d.times.length > 0);
-  if (slotList.length === 0) return { ok: false, error: "Các giờ đăng của những ngày này đều đã qua. Hãy lên kịch bản cho ngày mai, hoặc đổi giờ đăng của nhóm." };
+  if (upcomingSlots.length === 0) return { ok: false, error: "Các giờ đăng của những ngày này đều đã qua. Hãy lên kịch bản cho ngày mai, hoặc đổi giờ đăng của nhóm." };
+  const slotList = upcomingSlots
+    .filter((d) => !fullDays.has(d.date))
+    .map((d) => ({ date: d.date, times: d.times.filter((t) => !taken(zonedDateTime(d.date, t, tz)!.getTime())) }))
+    .filter((d) => d.times.length > 0);
+  if (slotList.length === 0) return { ok: true, created: 0, kept, notes: ["Các ngày này đã có bài chờ đăng nên chưa lên thêm bài nào."] };
+  const planDays = slotList.map((d) => d.date);
   const slots = new Map(slotList.map((d) => [d.date, d.times]));
+  // mô tả người nhập, cộng bài học AI tự rút từ tin nhắn của nhóm Zalo cá nhân (D171)
+  const chatLesson = group.contact?.learnedInsight?.trim();
+  const insight = [group.insight?.trim(), chatLesson ? `Ghi nhận từ tin nhắn trong nhóm: ${chatLesson}` : ""].filter(Boolean).join("\n");
 
   const choices: MediaChoice[] = media.map((m) => ({ code: m.code, kind: m.kind, label: m.label, source: m.source }));
   const { system, user } = buildPlanPrompt({
     now: nowLabel(tz),
-    days,
+    days: planDays,
     postsPerDay,
     groupName: group.name,
-    insight: group.insight ?? "",
+    insight,
     workshopName: knowledge.workshopName,
     location: s.careLocationName,
-    weather: weather.filter((w) => days.includes(w.date)),
-    holidays: upcomingHolidays(today, horizon + 4),
+    weather: weather.filter((w) => planDays.includes(w.date)),
+    holidays: upcomingHolidays(today, span + 4),
     recentPosts: recent.map((r) => r.text),
     recentGroupMessages: groupMessages.map((m) => m.text ?? "").filter(Boolean),
     materials,
@@ -224,7 +259,7 @@ export async function generateCarePlan(groupId: string, opts?: { includeToday?: 
       })
     ).text;
   const singleUseCodes = new Set(media.filter((m) => m.source === "PIN").map((m) => m.code));
-  const read = (raw: string) => parsePlan(raw, { days, postsPerDay, mediaCodes: new Map(media.map((m) => [m.code, m.kind])), now: new Date(), tz, singleUseCodes, slots });
+  const read = (raw: string) => parsePlan(raw, { days: planDays, postsPerDay, mediaCodes: new Map(media.map((m) => [m.code, m.kind])), now: new Date(), tz, singleUseCodes, slots });
 
   // Model thỉnh thoảng trả về khối không đọc được (D121): hỏi lại một lần rồi mới báo lỗi, để người dùng khỏi phải bấm lại
   let planned: ReturnType<typeof parsePlan> | undefined;
@@ -246,21 +281,44 @@ export async function generateCarePlan(groupId: string, opts?: { includeToday?: 
   if (!planned) return { ok: false, error: `AI trả về kịch bản không đọc được, hãy thử lại. (${parseError})` };
   if (planned.length === 0) return { ok: false, error: "AI chưa tạo được bài hợp lệ nào (sai giờ hoặc sai ngày), hãy thử lại." };
 
-  const rangeStart = zonedStartOfDay(days[0], tz)!;
-  const rangeEnd = zonedStartOfDay(addDays(days[days.length - 1], 1), tz)!;
   const byCode = new Map(media.map((m) => [m.code, m]));
+  const created = await db.$transaction(async (tx) => {
+    await tx.zaloPost.deleteMany({ where: { groupId, status: "PLANNED", editedAt: null, approvedAt: null, sessionId: null, scheduledAt: { gte: rangeStart, lt: rangeEnd } } });
+    const out: { id: string; kind: string; topic: string | null; pinId: string | null; scheduledAt: Date; text: string }[] = [];
+    for (const p of planned!) {
+      const m = p.mediaCode ? byCode.get(p.mediaCode) : undefined;
+      out.push(
+        await tx.zaloPost.create({
+          data: { groupId, scheduledAt: p.scheduledAt, kind: p.kind, text: p.text, assetId: m?.assetId ?? null, imageId: m?.imageId ?? null, pinId: m?.pinId ?? null, reason: p.reason, topic: p.topic },
+          select: { id: true, kind: true, topic: true, pinId: true, scheduledAt: true, text: true },
+        }),
+      );
+    }
+    return out;
+  });
 
-  const kept = await db.zaloPost.count({ where: { groupId, scheduledAt: { gte: rangeStart, lt: rangeEnd }, OR: [{ editedAt: { not: null } }, { status: { not: "PLANNED" } }] } });
-  await db.$transaction([
-    db.zaloPost.deleteMany({ where: { groupId, status: "PLANNED", editedAt: null, scheduledAt: { gte: rangeStart, lt: rangeEnd } } }),
-    db.zaloPost.createMany({
-      data: planned.map((p) => {
-        const m = p.mediaCode ? byCode.get(p.mediaCode) : undefined;
-        return { groupId, scheduledAt: p.scheduledAt, kind: p.kind, text: p.text, assetId: m?.assetId ?? null, imageId: m?.imageId ?? null, pinId: m?.pinId ?? null, reason: p.reason, topic: p.topic };
-      }),
-    }),
-  ]);
-  return { ok: true, created: planned.length, kept };
+  const notes: string[] = [];
+  // Bài mang logo của khách (D180): nhóm Zalo cá nhân bật tùy chọn này; lượt dùng ảnh đã tạo thì người ra lệnh đã tự chọn ảnh
+  if (group.logoPosts && group.contactId && !opts?.useGenerated) {
+    const note = await attachLogoPost({
+      groupId,
+      customerId: group.contact?.customerId ?? null,
+      posts: created,
+      actorId: opts?.actorId,
+      colorFrom: s.groupFeedColorFrom,
+      dailyMax: s.careLogoDailyMax,
+      write: async (instruction) => {
+        const w = await writeCarePost({ groupId, instruction });
+        return w.ok ? w.text : null;
+      },
+      freshPinId: async () => (await loadPinOptions(groupId))[0]?.id ?? null,
+    }).catch((e) => {
+      console.error("Kịch bản chăm sóc: không làm được bài mang logo:", errText(e));
+      return "Chưa làm được bài mang logo của khách, lần này các bài giữ nguyên.";
+    });
+    if (note) notes.push(note);
+  }
+  return { ok: true, created: created.length, kept, notes };
 }
 
 /* ---------- Tự học: lịch đang áp dụng và bài học của nhóm (D152) ---------- */
@@ -270,10 +328,14 @@ export const LEARN_WINDOW_DAYS = 60;
 
 /**
  * Lịch hệ thống sẽ dùng cho một nhóm vào các ngày cho trước, kèm lý do, để trang Kịch bản chăm sóc và trợ lý Zalo cho người
- * dùng thấy. Cùng một hàm tính (planSchedule) với lúc lên kịch bản thật nên điều hiện ra đúng là điều sẽ chạy.
+ * dùng thấy. Cùng một hàm tính (groupSchedule, care-personal.ts) với lúc lên kịch bản thật nên điều hiện ra đúng là điều sẽ chạy.
  */
-export function scheduleOf(group: { scheduleMode: string; fixedTimes: string | null; postsPerDay: number }, stats: GroupStats | null | undefined, days: string[]): SchedulePlan {
-  return planSchedule({ mode: scheduleModeOf(group.scheduleMode), fixedTimes: group.fixedTimes, max: Math.min(3, Math.max(1, group.postsPerDay)), posts: stats?.measured ?? [], days });
+export function scheduleOf(
+  group: { id: string; contactId: string | null; scheduleMode: string; fixedTimes: string | null; postsPerDay: number; postsPerWeek: number | null },
+  stats: GroupStats | null | undefined,
+  days: string[],
+): SchedulePlan {
+  return groupSchedule({ ...group, personal: !!group.contactId }, stats?.measured ?? [], days);
 }
 
 export type LearnResult = { ok: true; learned: string | null; updated: boolean; note: string } | { ok: false; error: string };
@@ -301,7 +363,7 @@ export async function refreshGroupLearning(groupId: string, opts: { force?: bool
     groupName: group.name,
     insight: group.insight ?? "",
     performance: performanceNotes(stats.summary, stats.best),
-    hours: scheduleOf({ scheduleMode: "AUTO", fixedTimes: null, postsPerDay: 3 }, stats, []).hours,
+    hours: groupSchedule({ id: groupId, personal: false, scheduleMode: "AUTO", fixedTimes: null, postsPerDay: 3, postsPerWeek: null }, stats.measured, []).hours,
     best: stats.best,
     silent: stats.silent,
     customerReplies: stats.replyTexts,
@@ -378,10 +440,15 @@ export async function publishPost(postId: string): Promise<PublishResult> {
   const s = await getZaloSettings();
   if (!s.enabled || !s.care) return { ok: false, error: "Zalo hoặc kịch bản chăm sóc đang tắt." };
 
+  // bài mang logo khách: ảnh có thể vừa dựng xong; chưa xong thì không đăng (tuyệt đối không gửi ảnh mẫu thay cho logo)
+  await settleLogoPosts({ id: postId });
+  const logo = await db.zaloPost.findUnique({ where: { id: postId }, select: { sessionId: true, imageId: true } });
+  if (logo?.sessionId && !logo.imageId) return { ok: false, error: "Ảnh logo của bài này chưa dựng xong. Chờ vài phút rồi đăng, hoặc chọn ảnh khác cho bài." };
+
   const claimed = await db.zaloPost.updateMany({ where: { id: postId, status: { in: ["PLANNED", "FAILED"] } }, data: { status: "SENDING", error: null } });
   if (claimed.count === 0) return { ok: false, error: "Bài này đã đăng, đang đăng hoặc đã bị bỏ qua." };
 
-  const post = await db.zaloPost.findUnique({ where: { id: postId }, include: { group: true, asset: true, image: true, pin: { select: { pinterestPinId: true, sourceImageUrl: true } } } });
+  const post = await db.zaloPost.findUnique({ where: { id: postId }, include: { group: { include: { contact: { select: { agentMode: true } } } }, asset: true, image: true, pin: { select: { pinterestPinId: true, sourceImageUrl: true } } } });
   if (!post) return { ok: false, error: "Không tìm thấy bài." };
 
   const fail = async (error: string): Promise<PublishResult> => {
@@ -389,7 +456,10 @@ export async function publishPost(postId: string): Promise<PublishResult> {
     return { ok: false, error };
   };
   if (!post.group.isActive) return fail("Nhóm đang tắt.");
-  const client = await getBotClient(post.group.botId); // đăng bằng đúng bot đang ở trong nhóm
+  const personal = !!post.group.contactId;
+  if (personal && post.group.contact?.agentMode !== "CUSTOMER") return fail('Nhóm Zalo cá nhân này không còn bật chế độ "Có khách" nên không đăng.');
+  // đăng bằng đúng bot đang ở trong nhóm, hoặc đúng tài khoản Zalo cá nhân sở hữu nhóm (D180)
+  const client = personal ? await getChatClient(post.group.chatId) : await getBotClient(post.group.botId);
   if (!client) return fail(NO_BOT_MESSAGE);
 
   try {
@@ -432,19 +502,53 @@ export async function publishPost(postId: string): Promise<PublishResult> {
   return { ok: true };
 }
 
-export type DueSummary = { total: number; sent: number; failed: number; errors: string[] };
+/** `total` = số bài đã thử đăng (sent + failed); `waiting` = tới giờ nhưng còn chờ; `expired` = quá trễ nên bỏ. */
+export type DueSummary = { total: number; sent: number; failed: number; waiting: number; expired: number; errors: string[] };
 
-/** Đăng mọi bài PLANNED đã tới giờ (của các nhóm đang bật), theo thứ tự giờ. */
+const NOT_CONNECTED = "Tài khoản Zalo cá nhân chưa kết nối nên chưa đăng được (Kết nối > Zalo > Zalo cá nhân).";
+
+/**
+ * Đăng mọi bài PLANNED đã tới giờ (của các nhóm đang bật), theo thứ tự giờ. Bài chưa duyệt hay còn đang dựng ảnh thì chờ, trễ
+ * quá thì bỏ (care-personal.ts: dueAction). Mỗi tài khoản Zalo cá nhân đăng tối đa PERSONAL_SENDS_PER_RUN bài một lượt.
+ */
 export async function runDuePosts(): Promise<DueSummary> {
+  await settleLogoPosts();
   const due = await db.zaloPost.findMany({
     where: { status: "PLANNED", scheduledAt: { lte: new Date() }, group: { isActive: true } },
     orderBy: { scheduledAt: "asc" },
-    select: { id: true },
-    take: 50,
+    select: { id: true, scheduledAt: true, approvedAt: true, sessionId: true, imageId: true, group: { select: { chatId: true, contactId: true, requireApproval: true } } },
+    take: 200,
   });
-  const sum: DueSummary = { total: due.length, sent: 0, failed: 0, errors: [] };
+  const sum: DueSummary = { total: 0, sent: 0, failed: 0, waiting: 0, expired: 0, errors: [] };
+  const sentBy = new Map<string, number>();
   for (const d of due) {
+    const personal = !!d.group.contactId;
+    const action = dueAction({ scheduledAt: d.scheduledAt, approvedAt: d.approvedAt, sessionId: d.sessionId, imageId: d.imageId, requireApproval: d.group.requireApproval, personal });
+    if (action.act === "expire") {
+      await db.zaloPost.updateMany({ where: { id: d.id, status: "PLANNED" }, data: { status: "SKIPPED", error: action.reason } });
+      sum.expired++;
+      continue;
+    }
+    if (action.act === "wait") {
+      sum.waiting++;
+      continue;
+    }
+    if (personal) {
+      const account = parsePersonalChatId(d.group.chatId)?.accountId;
+      // chưa kết nối thì để bài chờ (không đánh dấu lỗi): kết nối lại là đăng, trễ quá thì tự bỏ
+      if (!account || !(await import("./personal/manager")).isAccountLive(account)) {
+        await db.zaloPost.updateMany({ where: { id: d.id, status: "PLANNED" }, data: { error: NOT_CONNECTED } });
+        sum.waiting++;
+        continue;
+      }
+      if ((sentBy.get(account) ?? 0) >= PERSONAL_SENDS_PER_RUN) {
+        sum.waiting++;
+        continue;
+      }
+      sentBy.set(account, (sentBy.get(account) ?? 0) + 1);
+    }
     const r = await publishPost(d.id);
+    sum.total++;
     if (r.ok) sum.sent++;
     else {
       sum.failed++;
@@ -452,6 +556,47 @@ export async function runDuePosts(): Promise<DueSummary> {
     }
   }
   return sum;
+}
+
+/* ---------- Duyệt bài (D180) ---------- */
+
+export type ApproveResult = { approved: string[]; refused: { id: string; why: string }[] };
+
+/**
+ * Duyệt các bài chờ đăng: bài đã duyệt tự đăng đúng giờ (khi bật chạy tự động). Bài đang dựng ảnh hoặc đã quá giờ nhiều thì
+ * không duyệt, trả lý do để nói lại với người duyệt.
+ */
+export async function approvePosts(postIds: string[], userId: string): Promise<ApproveResult> {
+  const out: ApproveResult = { approved: [], refused: [] };
+  for (const id of [...new Set(postIds)]) {
+    await settleLogoPosts({ id });
+    const post = await db.zaloPost.findUnique({ where: { id }, select: { status: true, scheduledAt: true, sessionId: true, imageId: true } });
+    const why = !post
+      ? "bài không còn"
+      : post.status !== "PLANNED"
+        ? post.status === "SENT"
+          ? "đã đăng"
+          : "không còn chờ đăng"
+        : post.sessionId && !post.imageId
+          ? "ảnh logo chưa dựng xong"
+          : Date.now() - post.scheduledAt.getTime() > LATE_LIMIT_MS
+            ? "đã quá giờ đăng, đổi giờ rồi duyệt"
+            : null;
+    if (why) {
+      out.refused.push({ id, why });
+      continue;
+    }
+    const done = await db.zaloPost.updateMany({ where: { id, status: "PLANNED" }, data: { approvedAt: new Date(), approvedByUserId: userId, error: null } });
+    if (done.count > 0) out.approved.push(id);
+    else out.refused.push({ id, why: "không còn chờ đăng" });
+  }
+  return out;
+}
+
+/** Bỏ duyệt (chỉ bài còn chờ đăng). */
+export async function unapprovePosts(postIds: string[]): Promise<number> {
+  const r = await db.zaloPost.updateMany({ where: { id: { in: postIds }, status: "PLANNED" }, data: { approvedAt: null, approvedByUserId: null } });
+  return r.count;
 }
 
 /**
@@ -466,7 +611,9 @@ export async function runCareCycle(): Promise<{ skipped?: string; planned: numbe
   const tomorrow = addDays(todayKey(), 1);
   const from = zonedStartOfDay(tomorrow, tz)!;
   const to = zonedStartOfDay(addDays(tomorrow, 1), tz)!;
-  const groups = await db.zaloGroup.findMany({ where: { isActive: true, careEnabled: true }, select: { id: true, name: true } });
+  const weekEnd = zonedStartOfDay(addDays(tomorrow, 7), tz)!;
+  await syncPersonalCareGroups().catch((e) => console.error("Kịch bản chăm sóc: không đồng bộ được nhóm Zalo cá nhân:", errText(e)));
+  const groups = await db.zaloGroup.findMany({ where: { isActive: true, careEnabled: true }, select: { id: true, name: true, postsPerWeek: true } });
 
   // Tự đo (D152): ghi kết quả các bài đã đủ 24 giờ của MỌI nhóm, kể cả nhóm hôm nay không cần lên kịch bản mới
   await measureDuePosts().catch((e) => console.error("Kịch bản chăm sóc: không ghi được kết quả đo:", errText(e)));
@@ -474,7 +621,9 @@ export async function runCareCycle(): Promise<{ skipped?: string; planned: numbe
   let planned = 0;
   const errors: string[] = [];
   for (const g of groups) {
-    const has = await db.zaloPost.count({ where: { groupId: g.id, scheduledAt: { gte: from, lt: to }, status: { not: "SKIPPED" } } });
+    // theo tuần: 7 ngày tới đã có bài (kể cả bài đã bỏ) thì thôi; theo ngày: ngày mai đã có bài chưa bỏ thì thôi
+    const weekly = perWeekOf(g.postsPerWeek) !== null;
+    const has = await db.zaloPost.count({ where: { groupId: g.id, scheduledAt: { gte: from, lt: weekly ? weekEnd : to }, ...(weekly ? {} : { status: { not: "SKIPPED" } }) } });
     if (has > 0) continue;
     const r = await generateCarePlan(g.id);
     if (r.ok) planned += r.created;

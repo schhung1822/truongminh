@@ -6,8 +6,9 @@ import { requireUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import { getStorage } from "@/lib/storage";
-import { generateCarePlan, loadMediaOptions, publishPost, refreshGroupLearning, runDuePosts, type DueSummary } from "@/lib/zalo/care";
+import { approvePosts, generateCarePlan, loadMediaOptions, publishPost, refreshGroupLearning, runDuePosts, unapprovePosts, type ApproveResult, type DueSummary } from "@/lib/zalo/care";
 import { fixedTimesProblem, parseFixedTimes, scheduleModeOf } from "@/lib/zalo/care-learn";
+import { editNeedsReapproval, LATE_LIMIT_MS, MAX_POSTS_PER_WEEK } from "@/lib/zalo/care-personal";
 import { zonedDateTime } from "@/lib/zalo/care-plan";
 import { measureDuePosts } from "@/lib/zalo/care-stats-load";
 import { getZaloSettings } from "@/lib/zalo/settings";
@@ -31,20 +32,35 @@ const revalidate = () => revalidatePath("/zalo/care");
  * Lưu mô tả (insight) và cài đặt chăm sóc của một nhóm. `schedule` (D152): cách xếp lịch đăng. Tự chỉnh (AUTO) thì hệ thống
  * tự chọn số bài mỗi ngày (không quá postsPerDay) và giờ đăng theo phản hồi của nhóm; cố định (FIXED) thì đăng đúng các giờ
  * người dùng nhập, số bài mỗi ngày bằng số giờ đó. Bỏ trống `schedule` = không đổi cách xếp lịch (công tắc bật/tắt chăm sóc).
+ * `plan` (D180): số bài mỗi tuần (null = theo ngày), duyệt trước khi đăng, bài mang logo khách (chỉ nhóm Zalo cá nhân).
  */
 export async function saveGroupCareAction(
   groupId: string,
-  input: { insight: string; careEnabled: boolean; postsPerDay: number; schedule?: { mode: string; fixedTimes: string } },
+  input: { insight: string; careEnabled: boolean; postsPerDay: number; schedule?: { mode: string; fixedTimes: string }; plan?: { postsPerWeek: number | null; requireApproval: boolean; logoPosts: boolean } },
 ): Promise<Result> {
   try {
     await requireCare();
-    const p = z.object({ insight: z.string().trim().max(3000), careEnabled: z.boolean(), postsPerDay: z.number().int().min(1).max(3) }).safeParse(input);
+    const p = z
+      .object({
+        insight: z.string().trim().max(3000),
+        careEnabled: z.boolean(),
+        postsPerDay: z.number().int().min(1).max(3),
+        plan: z.object({ postsPerWeek: z.number().int().min(1).max(MAX_POSTS_PER_WEEK).nullable(), requireApproval: z.boolean(), logoPosts: z.boolean() }).optional(),
+      })
+      .safeParse(input);
     if (!p.success) return { error: p.error.issues[0].message };
-    const data: { insight: string | null; careEnabled: boolean; postsPerDay: number; scheduleMode?: string; fixedTimes?: string | null } = {
+    const data: { insight: string | null; careEnabled: boolean; postsPerDay: number; scheduleMode?: string; fixedTimes?: string | null; postsPerWeek?: number | null; requireApproval?: boolean; logoPosts?: boolean } = {
       insight: p.data.insight || null,
       careEnabled: p.data.careEnabled,
       postsPerDay: p.data.postsPerDay,
     };
+    if (p.data.plan) {
+      const group = await db.zaloGroup.findUnique({ where: { id: groupId }, select: { contactId: true } });
+      if (!group) return { error: "Không tìm thấy nhóm." };
+      data.postsPerWeek = p.data.plan.postsPerWeek;
+      data.requireApproval = p.data.plan.requireApproval;
+      data.logoPosts = !!group.contactId && p.data.plan.logoPosts;
+    }
     if (input.schedule) {
       const mode = scheduleModeOf(input.schedule.mode);
       data.scheduleMode = mode;
@@ -94,11 +110,11 @@ export async function clearLearnedAction(groupId: string): Promise<Result> {
 /** Nhờ AI lên kịch bản cho một nhóm. `useGenerated` = lần này lấy ảnh xưởng đã tạo thay cho mẫu Pinterest (D139). */
 export async function generatePlanAction(groupId: string, includeToday: boolean, useGenerated = false): Promise<Result> {
   try {
-    await requireCare();
-    const r = await generateCarePlan(groupId, { includeToday, useGenerated: useGenerated === true });
+    const { user } = await requireCare();
+    const r = await generateCarePlan(groupId, { includeToday, useGenerated: useGenerated === true, actorId: user.id });
     if (!r.ok) return { error: r.error };
     revalidate();
-    return { ok: `Đã lên ${r.created} bài${r.kept > 0 ? `, giữ nguyên ${r.kept} bài bạn đã chỉnh hoặc đã đăng` : ""}.` };
+    return { ok: [`Đã lên ${r.created} bài${r.kept > 0 ? `, giữ nguyên ${r.kept} bài đã chỉnh, đã duyệt hoặc đã đăng` : ""}.`, ...r.notes].join(" ") };
   } catch (e) {
     return fail(e);
   }
@@ -107,13 +123,13 @@ export async function generatePlanAction(groupId: string, includeToday: boolean,
 /** Lên kịch bản cho mọi nhóm đang bật chăm sóc. */
 export async function generateAllPlansAction(includeToday: boolean, useGenerated = false): Promise<Result> {
   try {
-    await requireCare();
+    const { user } = await requireCare();
     const groups = await db.zaloGroup.findMany({ where: { isActive: true, careEnabled: true }, orderBy: { name: "asc" } });
     if (groups.length === 0) return { error: "Chưa có nhóm nào bật chăm sóc. Bật \"Chăm sóc\" ở nhóm trước." };
     let created = 0;
     const errors: string[] = [];
     for (const g of groups) {
-      const r = await generateCarePlan(g.id, { includeToday, useGenerated: useGenerated === true });
+      const r = await generateCarePlan(g.id, { includeToday, useGenerated: useGenerated === true, actorId: user.id });
       if (r.ok) created += r.created;
       else errors.push(`${g.name}: ${r.error}`);
     }
@@ -129,7 +145,7 @@ const editSchema = z.object({
   text: z.string().trim().min(1, "Nội dung không được để trống.").max(4000),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Ngày không hợp lệ."),
   time: z.string().regex(/^\d{2}:\d{2}$/, "Giờ không hợp lệ."),
-  /** "asset:<id>" | "pin:<id>" | "image:<id>" | null (chỉ chữ) */
+  /** "asset:<id>" | "pin:<id>" | "image:<id>" | null (chỉ chữ) | "keep" (không đổi tư liệu) */
   media: z.string().max(200).nullable(),
 });
 
@@ -142,11 +158,14 @@ export async function updatePostAction(postId: string, input: z.input<typeof edi
     const at = zonedDateTime(p.data.date, p.data.time, getEnv().APP_TIMEZONE);
     if (!at) return { error: "Ngày giờ không hợp lệ." };
 
+    const current = await db.zaloPost.findUnique({ where: { id: postId }, select: { text: true, assetId: true, imageId: true, pinId: true } });
+    if (!current) return { error: "Không tìm thấy bài." };
+    const keepMedia = p.data.media === "keep";
     let assetId: string | null = null;
     let imageId: string | null = null;
     let pinId: string | null = null;
     let kind: "TEXT" | "IMAGE" | "VIDEO" = "TEXT";
-    if (p.data.media) {
+    if (p.data.media && !keepMedia) {
       const [type, id] = p.data.media.split(":");
       if (type === "asset") {
         const a = await db.zaloAsset.findUnique({ where: { id } });
@@ -166,9 +185,21 @@ export async function updatePostAction(postId: string, input: z.input<typeof edi
       } else return { error: "Tư liệu không hợp lệ." };
     }
 
+    // đổi chữ hay đổi tư liệu thì phải duyệt lại; chỉ dời giờ thì lời duyệt còn nguyên
+    const changed = editNeedsReapproval(current, { ...(keepMedia ? current : { assetId, imageId, pinId }), text: p.data.text });
     const res = await db.zaloPost.updateMany({
       where: { id: postId, status: { in: ["PLANNED", "FAILED"] } },
-      data: { text: p.data.text, scheduledAt: at, kind, assetId, imageId, pinId, status: "PLANNED", error: null, editedAt: new Date(), editedByUserId: user.id },
+      data: {
+        text: p.data.text,
+        scheduledAt: at,
+        // chọn tư liệu khác thì bài thôi là bài "dựng logo khách"
+        ...(keepMedia ? {} : { kind, assetId, imageId, pinId, sessionId: null }),
+        ...(changed ? { approvedAt: null, approvedByUserId: null } : {}),
+        status: "PLANNED",
+        error: null,
+        editedAt: new Date(),
+        editedByUserId: user.id,
+      },
     });
     if (res.count === 0) return { error: "Bài này đã đăng hoặc đang đăng nên không sửa được." };
     revalidate();
@@ -206,16 +237,50 @@ export async function publishPostAction(postId: string): Promise<Result> {
   }
 }
 
+const refusedText = (r: ApproveResult) => (r.refused.length > 0 ? ` Chưa duyệt được ${r.refused.length} bài: ${[...new Set(r.refused.map((x) => x.why))].join("; ")}.` : "");
+
+/** Duyệt hoặc bỏ duyệt một bài (D180). */
+export async function approvePostAction(postId: string, approve: boolean): Promise<Result> {
+  try {
+    const { user } = await requireCare();
+    if (!approve) {
+      const n = await unapprovePosts([postId]);
+      revalidate();
+      return n > 0 ? { ok: "Đã bỏ duyệt." } : { error: "Bài này không còn chờ đăng." };
+    }
+    const r = await approvePosts([postId], user.id);
+    revalidate();
+    return r.approved.length > 0 ? { ok: "Đã duyệt bài." } : { error: refusedText(r).trim() || "Không duyệt được bài này." };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Duyệt mọi bài đang chờ của một nhóm. */
+export async function approveGroupAction(groupId: string): Promise<Result> {
+  try {
+    const { user } = await requireCare();
+    const posts = await db.zaloPost.findMany({ where: { groupId, status: "PLANNED", approvedAt: null, scheduledAt: { gte: new Date(Date.now() - LATE_LIMIT_MS) } }, select: { id: true } });
+    if (posts.length === 0) return { error: "Không có bài nào đang chờ duyệt." };
+    const r = await approvePosts(posts.map((p) => p.id), user.id);
+    revalidate();
+    return r.approved.length > 0 ? { ok: `Đã duyệt ${r.approved.length} bài.${refusedText(r)}` } : { error: refusedText(r).trim() };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
 /** Đăng mọi bài đã tới giờ. */
 export async function runDueAction(): Promise<Result & { summary?: DueSummary }> {
   try {
     await requireCare();
     const sum = await runDuePosts();
     revalidate();
-    if (sum.total === 0) return { ok: "Chưa có bài nào tới giờ." };
+    const rest = `${sum.waiting > 0 ? ` ${sum.waiting} bài tới giờ còn chờ (chưa duyệt, đang dựng ảnh hoặc chờ lượt sau).` : ""}${sum.expired > 0 ? ` Bỏ ${sum.expired} bài đã quá giờ lâu.` : ""}`;
+    if (sum.total === 0) return { ok: rest ? rest.trim() : "Chưa có bài nào tới giờ." };
     return sum.failed > 0
-      ? { error: `Đăng ${sum.sent}/${sum.total} bài. Lỗi: ${sum.errors.join(" | ")}`, summary: sum }
-      : { ok: `Đã đăng ${sum.sent} bài.`, summary: sum };
+      ? { error: `Đăng ${sum.sent}/${sum.total} bài. Lỗi: ${sum.errors.join(" | ")}.${rest}`, summary: sum }
+      : { ok: `Đã đăng ${sum.sent} bài.${rest}`, summary: sum };
   } catch (e) {
     return fail(e);
   }

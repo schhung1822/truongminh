@@ -147,7 +147,7 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
   }
   if (has("len_kich_ban")) {
     extra.push(
-      'Kịch bản chăm sóc nhóm: các lệnh tự gửi danh sách và nội dung bài, bạn không chép lại, không tự soạn bài trong lời nói. Mã B (bài đăng) lấy từ kết quả lệnh hoặc MÃ ĐÃ BIẾT; chưa có mã thì xem_kich_ban trước. Ý họ về chủ đề, giọng văn thì chép nguyên vào yeu_cau / viet_lai / y_tuong.',
+      'Kịch bản chăm sóc nhóm: các lệnh tự gửi danh sách và nội dung bài, bạn không chép lại, không tự soạn bài trong lời nói. Mã B (bài đăng) lấy từ kết quả lệnh hoặc MÃ ĐÃ BIẾT; chưa có mã thì xem_kich_ban trước. Ý họ về chủ đề, giọng văn thì chép nguyên vào yeu_cau / viet_lai / y_tuong. Bài "chờ duyệt" chỉ duyệt (duyet_bai) khi họ nói "duyệt".',
     );
   }
   // ở chat riêng, lệnh ra ảnh nhận thêm tên nhóm nhận kết quả (D151): tools.ts đã gắn "gui_nhom" vào cách dùng của các lệnh đó

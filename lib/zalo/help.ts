@@ -320,11 +320,12 @@ const TOPIC_TEXT: Record<HelpTopic, (c: HelpCtx) => string> = {
   chamsoc: (c) =>
     [
       "📅 KỊCH BẢN CHĂM SÓC NHÓM",
-      "Nhắn RIÊNG cho bot, đừng nhắn trong nhóm khách (khách sẽ thấy bản nháp).",
+      "Nhắn RIÊNG cho bot hoặc tag bot trong nhóm nội bộ; đừng nhắn trong nhóm khách (khách sẽ thấy bản nháp).",
       "",
       "• Xem:",
       "   xem kịch bản → danh sách các nhóm",
       "   xem kịch bản nhóm Gió → các bài kèm mã B1, B2...",
+      "   xem B2 → đủ chữ và ảnh của một bài",
       ...(canWrite(c)
         ? [
             "• Lên kịch bản:",
@@ -336,6 +337,8 @@ const TOPIC_TEXT: Record<HelpTopic, (c: HelpCtx) => string> = {
             "• Thêm, bỏ bài:",
             "   thêm bài thông báo nghỉ Tết, đăng 9h sáng 31/12",
             "   bỏ B4",
+            "• Duyệt bài (bắt buộc với nhóm bật duyệt, như nhóm Zalo cá nhân):",
+            "   duyệt B1 B3 · duyệt hết bài nhóm Gió · bỏ duyệt B1",
             "• Đăng ngay (bot hỏi lại trước khi đăng):",
             "   đăng B1 ngay",
             "",

@@ -37,7 +37,7 @@ export const zaloSettingsSchema = z.object({
    * tin bot nhận được từ nhân viên đều là lệnh.
    */
   agentTagName: z.string().trim().max(200),
-  /** Model chat của kie.ai, ví dụ gpt-5-2. */
+  /** Model chat: "claude-..." gọi thẳng Anthropic (D179), tên khác gọi qua kie.ai, ví dụ gpt-5-2. */
   chatModel: z.string().trim().min(1, "Vui lòng nhập tên model chat.").max(100),
   /** Model chat dự phòng (D167): model chính quá tải hoặc lỗi hết cách thì thử model này. Trống = không dùng. Đọc ở lib/ai/fallback-model.ts. */
   chatFallbackModel: z.string().trim().max(100),
@@ -57,6 +57,8 @@ export const zaloSettingsSchema = z.object({
   careLongitude: z.coerce.number().min(-180, "Kinh độ từ -180 đến 180.").max(180, "Kinh độ từ -180 đến 180."),
   /** Lên kịch bản trước bao nhiêu ngày. */
   careHorizonDays: z.coerce.number().int("Phải là số nguyên.").min(1).max(3),
+  /** Số ảnh logo khách tối đa dựng cho kịch bản trong 24 giờ, cộng mọi nhóm (D180). 0 = không dựng. */
+  careLogoDailyMax: z.coerce.number().int("Phải là số nguyên.").min(0, "Không được âm.").max(100, "Tối đa 100."),
 
   /**
    * Chữ đi kèm mỗi ảnh gửi vào nhóm. Dùng {thuong_hieu} {khach} {nhan} {sale}; dòng nào chỉ có chỗ trống không điền được thì tự bỏ
@@ -118,6 +120,7 @@ export const ZALO_SETTING_DEFAULTS: ZaloSettings = {
   careLatitude: 21.0285,
   careLongitude: 105.8542,
   careHorizonDays: 2,
+  careLogoDailyMax: 5,
   captionTemplate: "{thuong_hieu} · {khach}\n{nhan}\nSale: {sale}",
   sendGapMs: 600,
   pinFeed: true, // không có board và nhóm nào được đánh dấu thì bật cũng không làm gì

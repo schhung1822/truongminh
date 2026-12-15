@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangleIcon,
   BarChart3Icon,
   CalendarDaysIcon,
+  CheckCheckIcon,
   CheckCircle2Icon,
+  CheckIcon,
   ChevronDownIcon,
   ClockIcon,
   FilmIcon,
@@ -48,6 +51,8 @@ import { topicLabel } from "@/lib/zalo/care-topics";
 import type { Bucket } from "@/lib/zalo/care-stats";
 import {
   addPostAction,
+  approveGroupAction,
+  approvePostAction,
   clearLearnedAction,
   deleteAssetAction,
   deletePostAction,
@@ -80,6 +85,10 @@ export type PostVM = {
   media: { value: string; kind: "IMAGE" | "VIDEO"; label: string; url: string | null } | null;
   /** phản hồi của khách sau bài (chỉ bài đã đăng trong khoảng tính hiệu quả) */
   result: { replies: number; people: number; firstReplyMin: number | null } | null;
+  /** nhóm bật duyệt trước khi đăng (D180): bài đang chờ duyệt hay đã duyệt */
+  approval: "NOT_NEEDED" | "WAITING" | "APPROVED";
+  /** bài mang logo khách: phiên ảnh đang dựng hoặc đã dựng */
+  sessionId: string | null;
 };
 export type GroupStatsVM = {
   posts: number;
@@ -105,6 +114,12 @@ export type GroupVM = {
   insight: string;
   careEnabled: boolean;
   postsPerDay: number;
+  /** số bài mỗi tuần; null = đăng theo ngày */
+  postsPerWeek: number | null;
+  requireApproval: boolean;
+  logoPosts: boolean;
+  /** nhóm của tài khoản Zalo cá nhân (D180); null = nhóm của bot. hasLogo = thư mục khách đã có logo */
+  personal: { account: string; hasLogo: boolean } | null;
   scheduleMode: "AUTO" | "FIXED";
   /** các giờ cố định đã lưu, dạng "08:00, 20:00" */
   fixedTimes: string;
@@ -208,7 +223,9 @@ export function CareBoard({
             <CardContent className="flex flex-col items-center gap-2 py-10 text-center">
               <UsersIcon className="size-8 text-muted-foreground" />
               <p className="font-medium">Chưa có nhóm Zalo nào đang bật</p>
-              <p className="text-sm text-muted-foreground">Thêm bot vào nhóm khách rồi bật nhóm ở Kết nối &gt; Zalo &gt; Nhóm.</p>
+              <p className="text-sm text-muted-foreground">
+                Thêm bot vào nhóm khách rồi bật nhóm ở Kết nối &gt; Zalo &gt; Nhóm. Với Zalo cá nhân: bật nhóm ở chế độ &quot;Có khách&quot; tại Kết nối &gt; Zalo &gt; Zalo cá nhân.
+              </p>
             </CardContent>
           </Card>
         ) : (
@@ -324,7 +341,7 @@ function TodayBar({
         )}
         <p className="text-xs text-muted-foreground">
           Múi giờ {timeZone}. {autoRun ? "Máy chủ tự đăng bài khi tới giờ." : "Tự đăng đúng giờ đang tắt: bấm \"Đăng ngay\" ở từng bài hoặc nút \"Đăng các bài đã tới giờ\"."} Lên lại kịch bản chỉ
-          thay các bài chưa đăng và chưa bị sửa tay.
+          thay các bài chưa đăng, chưa duyệt và chưa bị sửa tay.
         </p>
       </CardContent>
     </Card>
@@ -354,6 +371,11 @@ function GroupList({ groups, selectedId, onSelect, today }: { groups: GroupVM[];
             <span className="flex items-center gap-2">
               <span className={cn("size-2 shrink-0 rounded-full", g.careEnabled ? "bg-emerald-500" : "bg-muted-foreground/40")} aria-hidden />
               <span className="truncate text-sm font-medium">{g.name}</span>
+              {g.personal && (
+                <span className="shrink-0 rounded border px-1 text-[10px] text-muted-foreground" title={`Tài khoản Zalo cá nhân ${g.personal.account}`}>
+                  cá nhân
+                </span>
+              )}
             </span>
             <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-4 text-xs text-muted-foreground">
               {!g.careEnabled ? (
@@ -361,6 +383,9 @@ function GroupList({ groups, selectedId, onSelect, today }: { groups: GroupVM[];
               ) : (
                 <>
                   <span>{waiting} bài chờ</span>
+                  {g.posts.some((p) => p.approval === "WAITING" && p.status === "PLANNED") && (
+                    <span className="font-medium text-amber-700">{g.posts.filter((p) => p.approval === "WAITING" && p.status === "PLANNED").length} chờ duyệt</span>
+                  )}
                   {failed > 0 && <span className="font-medium text-red-600">{failed} lỗi</span>}
                   {g.stats && g.stats.posts > 0 && <span title="Tỉ lệ bài có khách phản hồi">💬 {pct(g.stats)}%</span>}
                 </>
@@ -395,6 +420,7 @@ function GroupPane({
   const [tab, setTab] = useState(group.careEnabled || group.insight ? "plan" : "setup");
   const [editingId, setEditingId] = useState<string | null>(null);
   const editing = group.posts.find((p) => p.id === editingId) ?? null;
+  const unapproved = group.posts.filter((p) => p.approval === "WAITING" && p.status === "PLANNED").length;
 
   const byDate = useMemo(() => {
     const m = new Map<string, PostVM[]>();
@@ -407,6 +433,7 @@ function GroupPane({
       <CardHeader className="gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <CardTitle className="text-lg">{group.name}</CardTitle>
+          {group.personal && <Badge variant="secondary">Zalo cá nhân · {group.personal.account}</Badge>}
           <label className="flex items-center gap-2 text-sm">
             <Switch
               checked={enabled}
@@ -420,6 +447,19 @@ function GroupPane({
             <span className={enabled ? "font-medium" : "text-muted-foreground"}>{enabled ? "Đang chăm sóc" : "Chưa chăm sóc"}</span>
           </label>
           <div className="ml-auto flex flex-wrap gap-2">
+            {unapproved > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={pending}
+                onClick={() => {
+                  if (window.confirm(`Duyệt ${unapproved} bài đang chờ của nhóm "${group.name}"? Bài đã duyệt sẽ tự đăng đúng giờ khi bật chạy tự động.`)) act(() => approveGroupAction(group.id));
+                }}
+              >
+                <CheckCheckIcon /> Duyệt tất cả ({unapproved})
+              </Button>
+            )}
             <Button type="button" size="sm" disabled={pending || !enabled} onClick={() => act(() => generatePlanAction(group.id, includeToday, useGenerated))}>
               {pending ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />} AI lên kịch bản
             </Button>
@@ -512,8 +552,8 @@ function MediaPreview({ media, className }: { media: PostVM["media"]; className?
   if (media.url && media.value.startsWith("pin:")) return <PinThumb src={media.url} alt={media.label} sizes="320px" className={cn("object-cover", className)} />;
   if (media.url) return <img src={media.url} alt={media.label} className={cn("object-cover", className)} loading="lazy" />;
   return (
-    <span className={cn("flex items-center justify-center gap-2 bg-muted text-sm text-muted-foreground", className)}>
-      <FilmIcon className="size-5" /> {media.label}
+    <span className={cn("flex items-center justify-center gap-2 bg-muted text-sm text-muted-foreground", media.kind === "IMAGE" && "min-h-24", className)}>
+      {media.kind === "IMAGE" ? <ImageIcon className="size-5" /> : <FilmIcon className="size-5" />} {media.label}
     </span>
   );
 }
@@ -542,7 +582,7 @@ function PostTime({ post }: { post: PostVM }) {
     if (time === post.time) return setValue(post.time);
     setValue(time);
     // lỗi thì useAct tự báo; trang nạp lại xong thì giờ hiện theo dữ liệu thật (post.time)
-    act(() => updatePostAction(post.id, { text: post.text, date: post.date, time, media: post.media?.value ?? null }));
+    act(() => updatePostAction(post.id, { text: post.text, date: post.date, time, media: post.media ? "keep" : null }));
   }
 
   if (!editable) return <p className="py-0.5 text-sm font-semibold tabular-nums">{post.time}</p>;
@@ -605,7 +645,8 @@ function PostItem({ post, groupName, onEdit }: { post: PostVM; groupName: string
       <div className="flex min-w-0 flex-col gap-2">
         {/* bong bóng tin nhắn: trông gần giống bài sẽ hiện trong nhóm Zalo */}
         <div className="max-w-xl overflow-hidden rounded-2xl rounded-tl-sm border bg-white shadow-sm dark:bg-card">
-          {post.media && <MediaPreview media={post.media} className="block max-h-64 w-full" />}
+          {/* bài mang logo khách: người duyệt phải thấy đủ tấm ảnh sẽ gửi đi, không cắt đầu chân */}
+          {post.media && <MediaPreview media={post.media} className={cn("block w-full", post.sessionId ? "max-h-[28rem] object-contain" : "max-h-64")} />}
           <div className="px-3.5 py-2.5">
             <p className={cn("whitespace-pre-line text-sm leading-relaxed", !expanded && long && "line-clamp-6")}>{post.text}</p>
             {long && (
@@ -618,6 +659,12 @@ function PostItem({ post, groupName, onEdit }: { post: PostVM; groupName: string
 
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           <StatusBadge post={post} />
+          {post.approval === "WAITING" && <Badge className="bg-amber-100 text-amber-900">Chờ duyệt</Badge>}
+          {post.approval === "APPROVED" && (
+            <Badge variant="outline" className="gap-1 border-emerald-300 text-emerald-700">
+              <CheckIcon className="size-3" /> Đã duyệt
+            </Badge>
+          )}
           {post.topic && <Badge variant="secondary">{topicLabel(post.topic)}</Badge>}
           {post.status === "SENT" && post.result && (
             <Badge variant="outline" className={cn("gap-1", post.result.replies > 0 && "border-sky-300 text-sky-800")}>
@@ -626,12 +673,27 @@ function PostItem({ post, groupName, onEdit }: { post: PostVM; groupName: string
             </Badge>
           )}
           {post.edited && <span className="text-muted-foreground">đã sửa tay</span>}
+          {post.sessionId && (
+            <Link href={`/sessions/${post.sessionId}`} className="text-muted-foreground underline underline-offset-4">
+              Xem phiên ảnh
+            </Link>
+          )}
         </div>
         {post.reason && <p className="max-w-xl text-xs text-muted-foreground">💡 {post.reason}</p>}
         {post.error && <p className="max-w-xl rounded-md bg-red-50 px-2 py-1 text-xs text-red-700 dark:bg-red-950/30">{post.error}</p>}
 
         {!locked && (
           <div className="flex flex-wrap items-center gap-1.5">
+            {post.status === "PLANNED" && post.approval === "WAITING" && (
+              <Button type="button" size="sm" disabled={pending || post.media?.value === "logo:pending"} onClick={() => act(() => approvePostAction(post.id, true))}>
+                <CheckIcon /> Duyệt
+              </Button>
+            )}
+            {post.status === "PLANNED" && post.approval === "APPROVED" && (
+              <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => act(() => approvePostAction(post.id, false))}>
+                Bỏ duyệt
+              </Button>
+            )}
             <Button type="button" size="sm" variant="outline" disabled={pending} onClick={onEdit}>
               <PencilIcon /> Sửa
             </Button>
@@ -639,6 +701,7 @@ function PostItem({ post, groupName, onEdit }: { post: PostVM; groupName: string
               <Button
                 type="button"
                 size="sm"
+                variant={post.approval === "WAITING" ? "outline" : "default"}
                 disabled={pending}
                 onClick={() => {
                   if (window.confirm(`Đăng bài này vào nhóm "${groupName}" ngay bây giờ? Không thu hồi được.`)) act(() => publishPostAction(post.id));
@@ -740,7 +803,11 @@ function PostEditor({ post, groupName, onClose }: { post: PostVM; groupName: str
           <Button type="button" variant="outline" onClick={onClose}>
             Hủy
           </Button>
-          <Button type="button" disabled={pending} onClick={() => act(() => updatePostAction(post.id, { text, date, time, media: media?.value ?? null }), onClose)}>
+          <Button
+            type="button"
+            disabled={pending}
+            onClick={() => act(() => updatePostAction(post.id, { text, date, time, media: media && media.value === post.media?.value ? "keep" : (media?.value ?? null) }), onClose)}
+          >
             {pending ? <Loader2Icon className="animate-spin" /> : <SaveIcon />} Lưu bài
           </Button>
         </DialogFooter>
@@ -765,7 +832,11 @@ function GroupSetup({ group, enabled }: { group: GroupVM; enabled: boolean }) {
   const [perDay, setPerDay] = useState(group.postsPerDay);
   const [mode, setMode] = useState(group.scheduleMode);
   const [fixedTimes, setFixedTimes] = useState(group.fixedTimes || "08:00, 20:00");
-  const dirty = insight !== group.insight || perDay !== group.postsPerDay || mode !== group.scheduleMode || (mode === "FIXED" && fixedTimes !== group.fixedTimes);
+  const [perWeek, setPerWeek] = useState(group.postsPerWeek);
+  const [requireApproval, setRequireApproval] = useState(group.requireApproval);
+  const [logoPosts, setLogoPosts] = useState(group.logoPosts);
+  const scheduleDirty = perDay !== group.postsPerDay || mode !== group.scheduleMode || (mode === "FIXED" && fixedTimes !== group.fixedTimes) || perWeek !== group.postsPerWeek;
+  const dirty = scheduleDirty || insight !== group.insight || requireApproval !== group.requireApproval || logoPosts !== group.logoPosts;
 
   return (
     <div className="flex flex-col gap-6">
@@ -784,13 +855,27 @@ function GroupSetup({ group, enabled }: { group: GroupVM; enabled: boolean }) {
         </div>
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`freq-${group.id}`}>Tần suất đăng</Label>
+            <NativeSelect id={`freq-${group.id}`} value={perWeek ?? 0} onChange={(e) => setPerWeek(Number(e.target.value) || null)} className="h-9">
+              <option value={1}>1 bài mỗi tuần</option>
+              <option value={2}>2 bài mỗi tuần</option>
+              <option value={3}>3 bài mỗi tuần</option>
+              <option value={4}>4 bài mỗi tuần</option>
+              {perWeek !== null && perWeek > 4 && <option value={perWeek}>{perWeek} bài mỗi tuần</option>}
+              <option value={0}>Mỗi ngày</option>
+            </NativeSelect>
+            {group.personal && perWeek === null && <p className="text-xs text-amber-700">Zalo cá nhân tự đăng hằng ngày dễ bị Zalo để ý hoặc khóa. Nên để theo tuần.</p>}
+          </div>
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor={`mode-${group.id}`}>Lịch và giờ đăng</Label>
             <NativeSelect id={`mode-${group.id}`} value={mode} onChange={(e) => setMode(e.target.value === "FIXED" ? "FIXED" : "AUTO")} className="h-9">
               <option value="AUTO">Hệ thống tự chỉnh theo phản hồi</option>
               <option value="FIXED">Giờ cố định do tôi đặt</option>
             </NativeSelect>
           </div>
-          {mode === "AUTO" ? (
+          {mode === "AUTO" && perWeek !== null ? (
+            <p className="text-xs text-muted-foreground">Hệ thống chọn ngày trong tuần và giờ đăng theo phản hồi của nhóm, mỗi ngày đăng một bài.</p>
+          ) : mode === "AUTO" ? (
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`perday-${group.id}`}>Tối đa mỗi ngày</Label>
               <NativeSelect id={`perday-${group.id}`} value={perDay} onChange={(e) => setPerDay(Number(e.target.value))} className="h-9">
@@ -804,13 +889,42 @@ function GroupSetup({ group, enabled }: { group: GroupVM; enabled: boolean }) {
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`times-${group.id}`}>Các giờ đăng mỗi ngày</Label>
               <Input id={`times-${group.id}`} value={fixedTimes} onChange={(e) => setFixedTimes(e.target.value)} maxLength={60} placeholder="08:00, 12:00, 20:00" className="h-9" />
-              <p className="text-xs text-muted-foreground">Một đến ba giờ, cách nhau bằng dấu phẩy. Mỗi giờ một bài, ngày nào cũng vậy.</p>
+              <p className="text-xs text-muted-foreground">
+                {perWeek !== null ? "Đăng theo tuần thì chỉ dùng giờ đầu tiên, vào những ngày hệ thống chọn." : "Một đến ba giờ, cách nhau bằng dấu phẩy. Mỗi giờ một bài, ngày nào cũng vậy."}
+              </p>
             </div>
+          )}
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" checked={requireApproval} onChange={(e) => setRequireApproval(e.target.checked)} className="mt-0.5 size-4" />
+            <span>
+              Duyệt trước khi đăng
+              <span className="block text-xs text-muted-foreground">Bài chưa duyệt không tự đăng; quá giờ 6 tiếng thì bỏ. Duyệt ở đây hoặc nhắn &quot;duyệt B1&quot; cho bot.</span>
+            </span>
+          </label>
+          {group.personal && (
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" checked={logoPosts} onChange={(e) => setLogoPosts(e.target.checked)} className="mt-0.5 size-4" />
+              <span>
+                Bài mang logo khách
+                <span className="block text-xs text-muted-foreground">Mỗi tuần một bài: dựng thử logo mới nhất trong thư mục khách theo mẫu Pinterest. Mỗi ảnh tốn một lượt tạo ảnh.</span>
+                {logoPosts && !group.personal.hasLogo && <span className="block text-xs text-amber-700">Thư mục khách của nhóm chưa có logo nào nên chưa dựng được.</span>}
+              </span>
+            </label>
           )}
           <Button
             type="button"
             disabled={pending || !dirty}
-            onClick={() => act(() => saveGroupCareAction(group.id, { insight, careEnabled: enabled, postsPerDay: perDay, schedule: { mode, fixedTimes } }))}
+            onClick={() =>
+              act(() =>
+                saveGroupCareAction(group.id, {
+                  insight,
+                  careEnabled: enabled,
+                  postsPerDay: perDay,
+                  schedule: { mode, fixedTimes },
+                  plan: { postsPerWeek: perWeek, requireApproval, logoPosts },
+                }),
+              )
+            }
           >
             {pending ? <Loader2Icon className="animate-spin" /> : <SaveIcon />} Lưu thiết lập
           </Button>
@@ -818,7 +932,7 @@ function GroupSetup({ group, enabled }: { group: GroupVM; enabled: boolean }) {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <SchedulePreview schedule={group.schedule} unsaved={mode !== group.scheduleMode || (mode === "FIXED" && fixedTimes !== group.fixedTimes) || perDay !== group.postsPerDay} />
+        <SchedulePreview schedule={group.schedule} unsaved={scheduleDirty} />
         <LearnedBox group={group} />
       </div>
 

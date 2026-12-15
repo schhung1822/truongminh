@@ -382,9 +382,25 @@ export default async function ZaloGuidePage() {
                 (mẫu nhóm đó chưa nhận) và Thư viện ảnh, video. Ảnh xưởng đã tạo cho khách chỉ dùng khi bạn bật trong <B>Tùy chọn</B> trước khi bấm lên kịch bản, hoặc tự chọn cho
                 từng bài.
               </Note>
-              <More title="Ra lệnh kịch bản chăm sóc qua Zalo (nhắn riêng cho bot)">
+              <More title="Nhóm của Zalo cá nhân, duyệt bài và bài mang logo khách">
+                <Steps>
+                  <li>
+                    Nhóm của Zalo cá nhân đang bật trợ lý ở chế độ <B>Có khách</B> tự hiện trong danh sách nhóm, có chữ <B>cá nhân</B>. Bài được đăng bằng chính tài khoản Zalo đó. Muốn chăm sóc nhóm nào thì bật công tắc <B>Đang chăm sóc</B> của nhóm đó.
+                  </li>
+                  <li>
+                    Ở tab <B>Thiết lập nhóm</B> chọn <B>Tần suất đăng</B>. Nhóm cá nhân mặc định 2 bài mỗi tuần: đăng tự động quá dày bằng tài khoản cá nhân dễ bị Zalo để ý hoặc khóa.
+                  </li>
+                  <li>
+                    Bật <B>Duyệt trước khi đăng</B> (mặc định bật với nhóm cá nhân): bài chỉ tự đăng sau khi bấm <B>Duyệt</B> hoặc nhắn <Cmd>duyệt B1 B3</Cmd>. Quá giờ 6 tiếng chưa duyệt thì bài bị bỏ. Sửa chữ hay ảnh thì phải duyệt lại.
+                  </li>
+                  <li>
+                    Bật <B>Bài mang logo khách</B>: mỗi tuần một bài kèm ảnh dựng thử logo mới nhất trong thư mục khách của nhóm, theo một mẫu Pinterest. Ảnh dựng lúc lên kịch bản để bạn xem trước khi duyệt; mỗi ảnh tốn một lượt tạo ảnh.
+                  </li>
+                </Steps>
+              </More>
+              <More title="Ra lệnh kịch bản chăm sóc qua Zalo (nhắn riêng cho bot, hoặc trong nhóm nội bộ)">
                 <GuideTable
-                  head={["Bạn muốn", "Nhắn riêng cho bot"]}
+                  head={["Bạn muốn", "Nhắn cho bot"]}
                   widths={["w-[34%]"]}
                   firstBold={false}
                   rows={[
@@ -397,8 +413,15 @@ export default async function ZaloGuidePage() {
                       </>,
                     ],
                     ["Thêm, bỏ bài", <Cmd key="c">thêm bài thông báo nghỉ Tết, đăng 9h sáng 31/12 · bỏ B4</Cmd>],
+                    [
+                      "Duyệt bài",
+                      <>
+                        <Cmd>duyệt B1 B3</Cmd> <Cmd>duyệt hết bài nhóm Gió</Cmd> <Cmd>bỏ duyệt B1</Cmd>
+                      </>,
+                    ],
                     ["Đăng ngay (bot hỏi lại trước khi đăng)", <Cmd key="c">đăng B1 ngay</Cmd>],
                     ["Xem lại", <Cmd key="c">xem kịch bản nhóm Gió</Cmd>],
+                    ["Xem một bài kèm ảnh", <Cmd key="c">xem B2</Cmd>],
                   ]}
                 />
                 <p>Không nhắn việc kịch bản trong nhóm khách, để khách không thấy bản nháp. Bài lên qua Zalo và trên web là một: sửa ở đâu cũng thấy ở kia.</p>
@@ -434,10 +457,22 @@ export default async function ZaloGuidePage() {
                   <li>
                     Mở menu <B>Zalo › Hộp thư Zalo</B>. Hội thoại có tin mới nổi lên trên.
                   </li>
-                  <li>Bấm vào hội thoại, gõ trả lời rồi gửi; hoặc bấm nút AI soạn để có bản nháp rồi sửa.</li>
-                  <li>Muốn gửi ảnh mẫu của một phiên: chọn phiên, gửi từng ảnh, PDF hoặc ZIP.</li>
+                  <li>
+                    Hàng nút trên cùng, phía trên khung hộp thư, để chọn xem tin của tất cả, của bot hay của từng tài khoản Zalo cá nhân. Trong danh sách có ô tìm và các mục Chưa đọc, Chờ người, Đã chặn.
+                  </li>
+                  <li>
+                    Bấm vào hội thoại, gõ trả lời rồi nhấn <B>Enter</B> để gửi (<B>Shift+Enter</B> xuống dòng; trên điện thoại bấm nút gửi). Hoặc bấm AI soạn để có bản nháp rồi sửa.
+                  </li>
+                  <li>Ảnh một người gửi liền nhau hiện gọn thành album; bấm vào một ảnh rồi dùng nút hoặc phím mũi tên để lật xem cả loạt.</li>
+                  <li>
+                    Gửi ảnh bằng các nút biểu tượng trên ô soạn (rê chuột vào để xem tên): <B>ảnh mẫu đã tạo</B> (chọn phiên rồi gửi từng ảnh, PDF hoặc ZIP), <B>ảnh chất liệu</B>, <B>mẫu Pinterest</B> và <B>ảnh từ máy</B>.
+                  </li>
+                  <li>
+                    Ảnh chất liệu, mẫu Pinterest và ảnh từ máy nằm chờ trên ô soạn: xem lại, bỏ tấm không cần, gõ thêm lời nhắn nếu muốn rồi bấm gửi. Ảnh chất liệu gửi kèm mã và tên để khách chọn.
+                  </li>
+                  <li>Bảng bên phải cho xem lại mọi ảnh trong hội thoại, chặn, và với nhóm Zalo cá nhân thì mở thư mục khách, kịch bản chăm sóc. Quản trị viên bấm <B>Thiết lập nhóm</B> để chỉnh ngay tại chỗ.</li>
                 </Steps>
-                <Figure name="zalo-hop-thu" caption="Hộp thư Zalo: danh sách hội thoại bên trái, nội dung và ô trả lời bên phải." need="Trang Hộp thư Zalo, đã mở một hội thoại" />
+                <Figure name="zalo-hop-thu" caption="Hộp thư Zalo: danh sách hội thoại, khung chat và bảng thông tin." need="Trang Hộp thư Zalo, đã mở một hội thoại" />
               </Split>
             </Section>
 

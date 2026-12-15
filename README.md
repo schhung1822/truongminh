@@ -271,6 +271,8 @@ Khi bật **Trợ lý nhận lệnh** (Cài đặt Zalo > Trợ lý AI), nhân v
 Đây là cách **không chính thức** (thư viện `zca-js` mô phỏng Zalo Web), có nguy cơ khóa tài khoản và có thể hỏng khi Zalo đổi giao thức; mỗi tài khoản chỉ có một kết nối nghe tin (mở Zalo Web cùng tài khoản thì kết nối ở đây bị ngắt). Chỉ chạy một bản web duy nhất (không nhân bản container), vì mỗi tài khoản chỉ nghe được ở một nơi.
 
 ### Tự động đăng kịch bản chăm sóc Zalo (không bắt buộc)
+Nhóm của **bot** và nhóm **Zalo cá nhân** đang bật "Có khách" dùng chung mục **Kịch bản chăm sóc**. Nhóm cá nhân mặc định đăng 2 bài mỗi tuần và phải duyệt trước khi đăng (bấm Duyệt trên web, hoặc nhắn "duyệt B1" cho bot hay trong nhóm nội bộ); vì tài khoản cá nhân dùng thư viện không chính thức, đừng tăng tần suất quá cao.
+
 Trên máy cá nhân bạn bấm đăng bằng tay trong mục **Kịch bản chăm sóc**. Trên VPS có thể cho máy tự lên kịch bản và đăng đúng giờ:
 1. Trong `.env` đặt `ZALO_CARE_CRON_SECRET` là một chuỗi dài (16 ký tự trở lên), rồi `docker compose up -d`.
 2. Ở **Quản trị > Cài đặt Zalo > Chăm sóc nhóm** bật công tắc "Tự động lên kịch bản và đăng đúng giờ".

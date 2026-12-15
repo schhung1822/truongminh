@@ -20,7 +20,7 @@ import {
 } from "./protocol";
 import type { IssueKind } from "./issue-kinds";
 import { CREATE_TOOLS } from "../access";
-import { generatedImagesRequested } from "./care-text";
+import { approvalRequested, generatedImagesRequested } from "./care-text";
 import { lastQuoteSummary, PRICE_ONLY_BLOCK, priceOnlyQuestion, quoteAlive, saveIntent } from "./quote-text";
 import { logIssue } from "./issues";
 import { isStaleImage } from "./image-note";
@@ -274,9 +274,15 @@ export async function runAssistantTurn(input: {
     // lệnh nói tới (trong tin này, hoặc tin ngay trước khi tin này chỉ trả lời câu bot hỏi lại). AI tự bật cờ thì bỏ cờ, kịch
     // bản vẫn được lên bình thường với ảnh từ kho mẫu Pinterest.
     let args = action.args;
+    const lastAsked = () => history.filter((m) => m.r === "u").at(-1)?.c ?? null;
     if (action.tool === "len_kich_ban" && args.anh_da_tao != null) {
-      const previous = history.filter((m) => m.r === "u").at(-1)?.c ?? null;
-      if (!generatedImagesRequested(input.text, previous)) args = { ...args, anh_da_tao: false };
+      if (!generatedImagesRequested(input.text, lastAsked())) args = { ...args, anh_da_tao: false };
+    }
+    // Duyệt bài (D180) là cho bài tự đăng vào nhóm khách: chỉ khi CHÍNH người ra lệnh nói "duyệt", không để AI hiểu "ok" thành duyệt
+    if (action.tool === "duyet_bai" && !approvalRequested(input.text, lastAsked(), /^(true|1|co|có|yes)$/i.test(String(args.bo_duyet ?? "")))) {
+      await note("WRONG_TOOL", { tool: action.tool, detail: call });
+      turn.push({ r: "t", c: toolResultMessage(action.tool, { loi: 'Người ra lệnh chưa nói rõ là duyệt bài nên chưa duyệt. Hỏi lại họ, ví dụ: anh/chị muốn duyệt thì nhắn "duyệt B1 B2".' }) });
+      continue;
     }
 
     const outcome = await runTool(ctx, action.tool, args);

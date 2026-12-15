@@ -279,7 +279,8 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
   );
 
   const settings = await getZaloSettings();
-  const group = task.chatType === "GROUP" ? await db.zaloGroup.findUnique({ where: { chatId: task.chatId }, select: { id: true, chatId: true, botId: true } }) : null;
+  // chỉ nhóm của bot: nhóm Zalo cá nhân (contactId) nhận ảnh thành album qua chính tài khoản đó, không đi đường gửi nhóm của bot
+  const group = task.chatType === "GROUP" ? await db.zaloGroup.findFirst({ where: { chatId: task.chatId, contactId: null }, select: { id: true, chatId: true, botId: true } }) : null;
   const viaGroup = !!group && (await groupSendEnabled());
   const client = await getChatClient(task.chatId);
 

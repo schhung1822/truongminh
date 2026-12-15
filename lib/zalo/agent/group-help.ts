@@ -12,7 +12,7 @@ export const AGENT_HELP_LINES = [
   '• "Báo giá số 14, logo rộng 5 cm, 1000 cái", "tính giá mẫu vừa thiết kế, cao 3 cm" hoặc "tính giá logo Gió bằng ZY-12, rộng 4,5 cm"; xong nhắn "lưu báo giá" để lưu.',
   '• "Khách Lascote từng làm gì?", "gửi lại mẫu lần trước", "xong chưa?", "còn bao nhiêu lượt?".',
   '• Hỏi kỹ thuật: "mẫu dày 0.3 mm khắc được không?".',
-  '• Kịch bản chăm sóc (nhắn riêng cho em): "lên kịch bản nhóm Gió 2 ngày, chủ đề Giáng sinh", rồi "sửa B2 ngắn hơn", "bỏ B5", "đăng B1 ngay".',
+  '• Kịch bản chăm sóc (nhắn riêng cho em hoặc trong nhóm nội bộ): "lên kịch bản nhóm Gió 2 ngày, chủ đề Giáng sinh", rồi "xem B2", "duyệt B1 B2", "sửa B2 ngắn hơn", "bỏ B5", "đăng B1 ngay".',
   "• Ảnh, logo gửi trong nhóm phải kèm tag em thì em mới thấy. Ngại tag thì nhắn riêng cho em, thêm \"xong gửi vào nhóm <tên nhóm>\" là em giao kết quả vào nhóm.",
   "Nhắn riêng cho em /help để xem hướng dẫn đầy đủ kèm câu mẫu.",
 ];
@@ -21,15 +21,22 @@ export const AGENT_HELP = AGENT_HELP_LINES.join("\n");
 /** Dòng nào của hướng dẫn chỉ đúng ở chat riêng với bot (kịch bản chăm sóc, nhờ gửi sang nhóm, /help): trợ lý trên tài khoản cá nhân chỉ làm trong nhóm. */
 const BOT_ONLY_LINE = /Kịch bản chăm sóc|Ảnh, logo gửi trong nhóm phải kèm tag|Nhắn riêng cho em \/help/;
 
-/** Hướng dẫn ngắn trong nhóm. Tài khoản Zalo cá nhân (D166): bỏ các việc chỉ làm ở chat riêng với bot, và nói đúng quy tắc về ảnh. */
-export function agentHelp(personal: boolean): string {
+/** Trong nhóm nội bộ của Zalo cá nhân thì làm được cả kịch bản chăm sóc (D180). */
+const INTERNAL_CARE_LINE = '• Kịch bản chăm sóc: "xem kịch bản", "lên kịch bản nhóm Gió", "xem B2" (đủ chữ và ảnh), "duyệt B1 B2", "sửa B2 ngắn hơn", "đăng B1 ngay".';
+
+/**
+ * Hướng dẫn ngắn trong nhóm. Tài khoản Zalo cá nhân (D166): bỏ các việc chỉ làm ở chat riêng với bot, và nói đúng quy tắc về
+ * ảnh. `internal` = nhóm nội bộ của xưởng.
+ */
+export function agentHelp(personal: boolean, internal = false): string {
   if (!personal) return AGENT_HELP;
   return [
     ...AGENT_HELP_LINES.filter((l) => !BOT_ONLY_LINE.test(l)),
     "• Ảnh logo thì anh/chị gửi vào nhóm (không cần tag), rồi tag em kèm lời dặn. Em chỉ dùng ảnh do chính người ra lệnh gửi trong 24 giờ qua.",
     '• Muốn chỉ đúng một ảnh hoặc một tin (kể cả của khách): bấm trả lời (reply) vào tin đó rồi tag em kèm lời dặn, ví dụ "làm tiếp với mẫu này". Em dùng đúng ảnh đó.',
     '• Nhóm có khách đã bật trợ lý có sẵn thư mục khách mang tên nhóm: anh/chị không cần nói tên khách hay thương hiệu, cứ gửi ảnh logo rồi tag em, ví dụ "cho ra toàn bộ chất liệu decal cho logo này". Em tự đặt tên thương hiệu từ logo và tin nhắn trong nhóm (em nói lại để anh/chị xem), chưa chắc thì em hỏi lại. Em chỉ làm việc của khách trong thư mục này.',
-    "• Việc nhắn riêng (kịch bản chăm sóc, tra cứu riêng, /help) anh/chị nhắn bot trợ lý của xưởng.",
+    ...(internal ? [INTERNAL_CARE_LINE] : []),
+    internal ? "• Việc nhắn riêng (tra cứu riêng, /help) anh/chị nhắn bot trợ lý của xưởng." : "• Việc nhắn riêng (kịch bản chăm sóc, tra cứu riêng, /help) anh/chị nhắn bot trợ lý của xưởng.",
   ].join("\n");
 }
 

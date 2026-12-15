@@ -39,7 +39,7 @@ export function CareSettings({ initial, tokenSet }: { initial: ZaloSettings; tok
         <CardHeader>
           <CardTitle>Kịch bản chăm sóc nhóm</CardTitle>
           <CardDescription>
-            AI lên kịch bản đăng 2-3 lượt mỗi ngày cho từng nhóm (chữ, kèm ảnh, kèm video) theo insight nhóm, thời tiết và dịp lễ. Ảnh cho bài lấy từ kho Mẫu Pinterest đã đồng bộ và thư viện tải lên; ảnh xưởng đã tạo cho khách chỉ dùng khi người dùng bảo. Người dùng chỉnh rồi đăng ở mục{" "}
+            AI lên kịch bản đăng bài cho từng nhóm, cả nhóm của bot lẫn nhóm &quot;Có khách&quot; của Zalo cá nhân (chữ, kèm ảnh, kèm video), theo insight nhóm, thời tiết và dịp lễ. Mỗi nhóm đăng theo ngày hoặc theo tuần. Ảnh cho bài lấy từ kho Mẫu Pinterest đã đồng bộ và thư viện tải lên; ảnh xưởng đã tạo cho khách chỉ dùng khi người dùng bảo. Người dùng chỉnh rồi đăng ở mục{" "}
             <Link href="/zalo/care" className="underline">Kịch bản chăm sóc</Link>. Nhóm nào được chăm sóc và insight của nhóm thì nhập ở trang đó.
           </CardDescription>
         </CardHeader>
@@ -118,7 +118,14 @@ export function CareSettings({ initial, tokenSet }: { initial: ZaloSettings; tok
               <option value={3}>3 ngày</option>
             </NativeSelect>
           </div>
-          <SaveButton onClick={() => save(["careLocationName", "careLatitude", "careLongitude", "careHorizonDays"])} saving={saving}>
+          <div className="flex flex-col gap-1.5 sm:max-w-sm">
+            <Label htmlFor="careLogoDailyMax">Số ảnh logo khách tối đa mỗi 24 giờ</Label>
+            <Input id="careLogoDailyMax" type="number" min={0} max={100} value={v.careLogoDailyMax} onChange={numberChange(set, "careLogoDailyMax")} className="h-10" />
+            <p className="text-xs text-muted-foreground">
+              Dùng cho các nhóm Zalo cá nhân bật &quot;Bài mang logo khách&quot; (mỗi nhóm tối đa một ảnh mỗi tuần). Mỗi ảnh tốn một lượt tạo ảnh. Để 0 là không dựng.
+            </p>
+          </div>
+          <SaveButton onClick={() => save(["careLocationName", "careLatitude", "careLongitude", "careHorizonDays", "careLogoDailyMax"])} saving={saving}>
             Lưu cài đặt chăm sóc
           </SaveButton>
         </CardContent>

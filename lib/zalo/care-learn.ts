@@ -213,7 +213,15 @@ export type SchedulePlan = {
  * - AUTO: số bài theo postsPerDayFor, giờ theo điểm từng giờ; cứ EXPLORE_EVERY_DAYS ngày thì bài có giờ yếu nhất được đổi
  *   sang khung giờ ít được thử nhất (nếu còn khung chưa thử đủ).
  */
-export function planSchedule(input: { mode: ScheduleMode; fixedTimes?: string | null; max: number; posts: MeasuredPost[]; days: string[] }): SchedulePlan {
+export function planSchedule(input: {
+  mode: ScheduleMode;
+  fixedTimes?: string | null;
+  max: number;
+  posts: MeasuredPost[];
+  days: string[];
+  /** số bài mỗi ngày đã chốt sẵn (lịch theo tuần, D180): không tự tăng giảm theo phản hồi */
+  fixedCount?: { count: number; why: string };
+}): SchedulePlan {
   const hours = hourScores(input.posts);
   const fixed = parseFixedTimes(input.fixedTimes).slice(0, MAX_POSTS_PER_DAY);
   if (input.mode === "FIXED" && fixed.length > 0) {
@@ -232,7 +240,7 @@ export function planSchedule(input: { mode: ScheduleMode; fixedTimes?: string | 
   };
 
   for (const date of input.days) {
-    const per = postsPerDayFor(input.posts, input.max, weekdayOf(date));
+    const per = input.fixedCount ?? postsPerDayFor(input.posts, input.max, weekdayOf(date));
     say(per.why);
     let chosen = pickHours(hours, per.count);
     let trialHour: number | null = null;

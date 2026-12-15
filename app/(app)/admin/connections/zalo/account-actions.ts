@@ -5,8 +5,12 @@ import { logActivity } from "@/lib/activity";
 import { requireAdmin } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { BOT_ROLE_LABEL, isBotRole, type BotRole } from "@/lib/zalo/bot-roles";
+import { syncPersonalCareGroups } from "@/lib/zalo/care-personal-load";
 import { ensureGroupFolder } from "@/lib/zalo/personal/folder";
 import { connectAccount, disconnectAccount } from "@/lib/zalo/personal/manager";
+import { loadAccountGroups } from "@/lib/zalo/personal/overview";
+import type { PersonalGroup } from "@/lib/zalo/personal/overview-stats";
+import { getZaloSettings } from "@/lib/zalo/settings";
 
 type Result = { error?: string; ok?: string };
 
@@ -60,22 +64,14 @@ export async function setAccountAgentAction(id: string, role: string | null): Pr
   return { ok: role ? `Đã bật trợ lý trên "${name}" với vai trò "${BOT_ROLE_LABEL[role as BotRole]}".` : `Đã tắt trợ lý trên "${name}". Tin vẫn về Hộp thư như trước.` };
 }
 
-/** `folder`: tên thư mục khách của nhóm (D171), null = chưa có. `sampleFeed`: nhóm nhận "mẫu mới" từ Pinterest (D172). */
-export type GroupRow = { id: string; name: string; mode: "CUSTOMER" | "INTERNAL" | null; lastMessageAt: string | null; folder: string | null; sampleFeed: boolean };
-
-/** Các nhóm mà tài khoản đã nhận tin (nhóm chưa có tin nào từ lúc kết nối thì chưa hiện), nhóm đang bật xếp trước. */
-export async function listAccountGroupsAction(accountId: string): Promise<{ error?: string; groups?: GroupRow[] }> {
+/**
+ * Danh sách nhóm của một tài khoản kèm chi tiết từng nhóm; `careOn` / `autoRun` = kịch bản chăm sóc và tự đăng đang bật,
+ * `agentRole` = vai trò trợ lý của tài khoản (trống = đang tắt).
+ */
+export async function listAccountGroupsAction(accountId: string): Promise<{ error?: string; groups?: PersonalGroup[]; careOn?: boolean; autoRun?: boolean; agentRole?: string | null }> {
   await requireAdmin();
-  const rows = await db.zaloContact.findMany({
-    where: { accountId, chatType: "GROUP" },
-    orderBy: [{ lastMessageAt: { sort: "desc", nulls: "last" } }],
-    take: 1000,
-    select: { id: true, displayName: true, agentMode: true, lastMessageAt: true, sampleFeed: true, customer: { select: { name: true } } },
-  });
-  const groups: GroupRow[] = rows
-    .map((r) => ({ id: r.id, name: r.displayName, mode: r.agentMode === "CUSTOMER" || r.agentMode === "INTERNAL" ? r.agentMode : null, lastMessageAt: r.lastMessageAt ? r.lastMessageAt.toISOString() : null, folder: r.customer?.name ?? null, sampleFeed: r.sampleFeed }) satisfies GroupRow)
-    .sort((a, b) => Number(!!b.mode) - Number(!!a.mode));
-  return { groups };
+  const [groups, s, account] = await Promise.all([loadAccountGroups(accountId), getZaloSettings(), db.zaloAccount.findUnique({ where: { id: accountId }, select: { agentRole: true } })]);
+  return { groups, careOn: s.enabled && s.care, autoRun: s.careAutoRun, agentRole: account?.agentRole ?? null };
 }
 
 /**
@@ -89,6 +85,8 @@ export async function setGroupAgentModeAction(contactId: string, mode: string | 
   const group = await db.zaloContact.findFirst({ where: { id: contactId, accountId: { not: null }, chatType: "GROUP" }, select: { displayName: true, account: { select: { name: true } } } });
   if (!group) return { error: "Không tìm thấy nhóm này." };
   await db.zaloContact.update({ where: { id: contactId }, data: { agentMode: mode } });
+  // nhóm "Có khách" có mặt trong kịch bản chăm sóc (D180); đổi chế độ thì danh sách ở đó đổi ngay
+  await syncPersonalCareGroups(contactId).catch((e) => console.error("Không đồng bộ được nhóm vào kịch bản chăm sóc:", e instanceof Error ? e.message : e));
   const folder = mode === "CUSTOMER" ? await ensureGroupFolder(contactId, admin).catch(() => null) : null;
   const folderNote = folder ? (folder.created ? `Thư mục khách "${folder.name}" đã được lập.` : `Nhóm dùng thư mục khách có sẵn "${folder.name}".`) : "";
   await logActivity({

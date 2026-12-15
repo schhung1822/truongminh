@@ -55,7 +55,7 @@ import { imageWhen, isStaleImage, lostImageText } from "./image-note";
 import { catalogTemplate, type Template } from "./quick";
 import { askerImageFilter, withPinnedImage, type PinnedImage, type SenderRef } from "./sender";
 import { ASK_NAMES, checkCaption, newFlow, SAMPLE_TAKEN, sentTogether, startText } from "./ref-flow";
-import { addCarePost, editCarePost, planCare, preparePublish, showCare, skipCarePosts } from "./care-tools";
+import { addCarePost, approveCare, editCarePost, planCare, preparePublish, showCare, skipCarePosts } from "./care-tools";
 import { confirmQuestion, execCapability, HISTORY_AI_MATERIALS, matchGroups, needsConfirm, planFromHistory, rankMaterials, whyMaterial, type DeliveryTarget, type PendingPlan, type PlanExec } from "./plan";
 import { clip, refFor, resolveRef, type RefType, type ToolSpec } from "./protocol";
 import {
@@ -1655,11 +1655,12 @@ const luuBaoGia: ToolDef<{ ghi_chu?: string }> = {
 
 // `opt` và `flag` (tham số không bắt buộc, cờ đúng/sai) khai báo ở mục "Tiện ích chung" đầu file: các lệnh thiết kế phía trên cũng dùng.
 
-const xemKichBan: ToolDef<{ nhom?: string }> = {
+const xemKichBan: ToolDef<{ nhom?: string; bai?: string }> = {
   name: "xem_kich_ban",
-  usage: "nhom: tên nhóm",
-  description: "Xem kịch bản chăm sóc: bỏ trống nhom = danh sách các nhóm; có nhom = các bài từ hôm nay của nhóm đó, kèm mã B. Lệnh tự gửi danh sách.",
-  schema: z.object({ nhom: opt(150) }),
+  usage: "nhom: tên nhóm, bai: mã B",
+  description:
+    'Xem kịch bản chăm sóc: bỏ trống cả hai = danh sách các nhóm; có nhom = các bài từ hôm nay của nhóm đó, kèm mã B; có bai = một bài đủ chữ kèm ảnh ("xem B2", "cho xem ảnh bài B3"). Lệnh tự gửi.',
+  schema: z.object({ nhom: opt(150), bai: opt(20) }),
   run: (ctx, args) => showCare(ctx, args),
 };
 
@@ -1956,13 +1957,22 @@ const ganLogoLenSanPham: ToolDef<OnProductArgs> = {
 
 /* ---------- Danh sách công cụ ---------- */
 
+const duyetBai: ToolDef<{ bai?: string[]; nhom?: string; bo_duyet?: boolean }> = {
+  name: "duyet_bai",
+  usage: "bai[mã B] hoặc nhom (mọi bài đang chờ của nhóm), bo_duyet",
+  description:
+    'Duyệt bài chờ đăng để bài được tự đăng đúng giờ ("duyệt B1 B3", "duyệt hết bài nhóm Gió"). bo_duyet = true khi họ bảo bỏ duyệt. CHỈ dùng khi tin của họ nói rõ chữ "duyệt"; "ok", "được" thì chưa phải lời duyệt. Lệnh tự trả lời.',
+  schema: z.object({ bai: list(text(20).min(1), 30), nhom: opt(150), bo_duyet: flag }),
+  run: (ctx, args) => approveCare(ctx, args),
+};
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mỗi công cụ có kiểu tham số riêng; kiểu được kiểm bằng schema lúc chạy
-const TOOLS: ToolDef<any>[] = [timKhach, xemLichSu, taoTheoLichSu, taoThietKe, taoCatalog, taoThietKeTuCatalog, taoLogoTheoMau, ganLogoLenSanPham, suaThuongHieu, xacNhan, huy, tinhGia, luuBaoGia, xemKichBan, lenKichBan, suaBai, themBai, boBai, dangBai, guiLaiAnh, guiMauPinterest, tienDo, hanMuc, xemChatLieu, hoiKienThuc];
+const TOOLS: ToolDef<any>[] = [timKhach, xemLichSu, taoTheoLichSu, taoThietKe, taoCatalog, taoThietKeTuCatalog, taoLogoTheoMau, ganLogoLenSanPham, suaThuongHieu, xacNhan, huy, tinhGia, luuBaoGia, xemKichBan, lenKichBan, suaBai, themBai, boBai, duyetBai, dangBai, guiLaiAnh, guiMauPinterest, tienDo, hanMuc, xemChatLieu, hoiKienThuc];
 
 export const TOOL_SPECS: ToolSpec[] = TOOLS.map(({ name, usage, description }) => ({ name, usage, description }));
 export const TOOL_NAMES: ReadonlySet<string> = new Set(TOOLS.map((t) => t.name));
 
-type Who = Pick<ToolCtx, "botRole" | "access" | "isGroup">;
+type Who = Pick<ToolCtx, "botRole" | "access" | "isGroup" | "guarded">;
 
 /**
  * Các lệnh có kết quả là ẢNH gửi vào cuộc chat. Ở chat riêng chúng nhận thêm tham số chung "gui_nhom" (D151): tên nhóm Zalo
@@ -1985,7 +1995,7 @@ async function resolveTarget(ctx: ToolCtx, name: string): Promise<{ target: Deli
   // tài khoản Zalo cá nhân (D165): các nhóm mà tài khoản đã nhận tin (hội thoại kiểu nhóm của đúng tài khoản này); bot: các nhóm đang bật của bot
   const groups = ctx.chat.accountId
     ? (await db.zaloContact.findMany({ where: { accountId: ctx.chat.accountId, chatType: "GROUP" }, orderBy: { displayName: "asc" }, take: 300, select: { chatId: true, displayName: true } })).map((g) => ({ chatId: g.chatId, name: g.displayName }))
-    : await db.zaloGroup.findMany({ where: { isActive: true, botId: ctx.chat.botId ?? null }, orderBy: { name: "asc" }, select: { chatId: true, name: true } });
+    : await db.zaloGroup.findMany({ where: { isActive: true, botId: ctx.chat.botId ?? null, contactId: null }, orderBy: { name: "asc" }, select: { chatId: true, name: true } });
   const names = groups.slice(0, 30).map((g) => `"${g.name}"`).join(", ") + (groups.length > 30 ? ", ..." : "");
   if (groups.length === 0) return { final: "Em chưa ở nhóm Zalo nào đang bật nên chưa gửi vào nhóm được. Anh/chị thêm em vào nhóm, tag em một lần trong nhóm đó rồi nhắn lại giúp em." };
   const hits = matchGroups(groups, name);
@@ -2001,12 +2011,12 @@ async function resolveTarget(ctx: ToolCtx, name: string): Promise<{ target: Deli
 export function toolSpecsFor(who: Who): ToolSpec[] {
   const role = who.botRole ?? "FULL";
   const access = who.access ?? "FULL";
-  // có việc nào phải chờ xác nhận không: tạo ảnh, hoặc đăng bài chăm sóc (chỉ ở chat riêng)
-  const canPend = access === "FULL" && (roleHas(role, "IMAGES") || (roleHas(role, "CARE") && !who.isGroup));
+  // có việc nào phải chờ xác nhận không: tạo ảnh, hoặc đăng bài chăm sóc (chỉ ở chỗ không có khách đọc)
+  const canPend = access === "FULL" && (roleHas(role, "IMAGES") || (roleHas(role, "CARE") && !guarded(who)));
   return TOOLS.filter((t) => {
     if (t.name === "xac_nhan" || t.name === "huy") return canPend;
     if (!roleAllows(role, t.name) || !toolAllowed(access, t.name)) return false;
-    return !(who.isGroup && TOOL_CAPABILITY[t.name] === "CARE"); // kịch bản chăm sóc chỉ làm ở chat riêng
+    return !(guarded(who) && TOOL_CAPABILITY[t.name] === "CARE"); // kịch bản chăm sóc: chat riêng hoặc nhóm nội bộ (D180)
   }).map(({ name, usage, description }) => ({
     name,
     // ở chat riêng, lệnh ra ảnh nhận thêm tên nhóm nhận kết quả (D151)
@@ -2018,7 +2028,7 @@ export function toolSpecsFor(who: Who): ToolSpec[] {
 /** Dòng bối cảnh thêm cho lời dặn, tùy vai trò của bot và nơi nhắn. */
 export function promptNotesFor(who: Who): string[] {
   const careHere = roleHas(who.botRole ?? "FULL", "CARE") && (who.access ?? "FULL") !== "NONE";
-  return who.isGroup && careHere ? ["Kịch bản chăm sóc nhóm chỉ làm ở chat riêng với bot: họ nhắc tới thì bảo họ nhắn riêng cho bot."] : [];
+  return guarded(who) && careHere ? ["Kịch bản chăm sóc nhóm chỉ làm ở chat riêng với bot hoặc trong nhóm nội bộ của xưởng: họ nhắc tới thì bảo họ nhắn ở đó."] : [];
 }
 
 /** Chạy một công cụ theo tên với tham số AI đưa. Tham số sai kiểu hay công cụ ném lỗi đều thành `error` cho AI, không làm sập lượt. */

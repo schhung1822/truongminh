@@ -27,6 +27,13 @@ describe("agentHelp", () => {
     expect(agentHelp(false)).not.toContain("thư mục khách");
   });
 
+  it("nhóm nội bộ của Zalo cá nhân: làm được kịch bản chăm sóc ngay tại đó (D180)", () => {
+    const text = agentHelp(true, true);
+    expect(text).toContain("Kịch bản chăm sóc");
+    expect(text).toContain("duyệt B1 B2");
+    expect(text).not.toContain("Việc nhắn riêng (kịch bản chăm sóc");
+  });
+
   it("giữ nguyên các ví dụ lệnh còn dùng được trong nhóm", () => {
     const text = agentHelp(true);
     expect(text).toContain("Em là trợ lý của xưởng");

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { after } from "next/server";
 import { requireUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
@@ -7,6 +8,9 @@ import { addDays } from "@/lib/stats/range";
 import { todayKey } from "@/lib/jobs/limits";
 import { LEARN_WINDOW_DAYS, scheduleOf } from "@/lib/zalo/care";
 import { scheduleModeOf } from "@/lib/zalo/care-learn";
+import { settleLogoPosts } from "@/lib/zalo/care-logo";
+import { approvalState, perWeekOf } from "@/lib/zalo/care-personal";
+import { syncPersonalCareGroups } from "@/lib/zalo/care-personal-load";
 import { loadCareStats, measureDuePosts } from "@/lib/zalo/care-stats-load";
 import { getZaloSettings } from "@/lib/zalo/settings";
 import { zonedStartOfDay } from "@/lib/time";
@@ -24,8 +28,15 @@ function mediaOf(p: {
   asset: { id: string; kind: string; title: string; path: string } | null;
   pin: { id: string; title: string | null; sourceImageUrl: string; board: { name: string } } | null;
   image: { id: string; finalPath: string | null } | null;
+  sessionId: string | null;
 }): PostVM["media"] {
   if (p.asset) return { value: `asset:${p.asset.id}`, kind: p.asset.kind === "VIDEO" ? "VIDEO" : "IMAGE", label: p.asset.title, url: p.asset.kind === "IMAGE" ? fileUrl(p.asset.path) : null };
+  // bài mang logo khách (D180): mẫu Pinterest chỉ là kiểu dựng, ảnh gửi đi là ảnh logo
+  if (p.sessionId) {
+    return p.image
+      ? { value: `image:${p.image.id}`, kind: "IMAGE", label: "Logo của khách (dựng thử)", url: fileUrl(p.image.finalPath) }
+      : { value: "logo:pending", kind: "IMAGE", label: "Logo của khách: đang dựng ảnh", url: null };
+  }
   // url của mẫu Pinterest là ảnh gốc trên CDN của Pinterest; bảng tự đổi sang bản thu nhỏ khi hiển thị (PinThumb)
   if (p.pin) return { value: `pin:${p.pin.id}`, kind: "IMAGE", label: p.pin.title?.trim() || `Mẫu Pinterest · ${p.pin.board.name}`, url: p.pin.sourceImageUrl };
   if (p.image) return { value: `image:${p.image.id}`, kind: "IMAGE", label: "Ảnh mẫu đã tạo", url: fileUrl(p.image.finalPath) };
@@ -62,11 +73,17 @@ export default async function CarePage({ searchParams }: { searchParams: Promise
   const timeFmt = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false });
   const sentFmt = new Intl.DateTimeFormat("vi-VN", { timeZone: tz, dateStyle: "short", timeStyle: "short" });
 
+  // nhóm Zalo cá nhân đang bật "Có khách" hiện cùng danh sách (D180)
+  await syncPersonalCareGroups().catch((e) => console.error("Không đồng bộ được nhóm Zalo cá nhân:", e instanceof Error ? e.message : e));
+  // ảnh logo đang dựng: đẩy đi tiếp sau khi đã trả trang, không bắt người xem chờ
+  after(() => settleLogoPosts());
+
   const [groups, assets] = await Promise.all([
     db.zaloGroup.findMany({
       where: { isActive: true },
       orderBy: { name: "asc" },
       include: {
+        contact: { select: { customerId: true, account: { select: { name: true } } } },
         posts: {
           where: { scheduledAt: { gte: since } },
           orderBy: { scheduledAt: "asc" },
@@ -85,18 +102,26 @@ export default async function CarePage({ searchParams }: { searchParams: Promise
   // số liệu phản hồi không lấy được (ví dụ máy chủ chưa chạy migration) thì trang vẫn mở, chỉ tab Hiệu quả trống
   const stats = await loadCareStats({ groupIds: groups.map((g) => g.id), days: STATS_DAYS }).catch(() => null);
 
-  // lịch hệ thống sẽ dùng cho ba ngày tới, tính bằng đúng hàm của lúc lên kịch bản
-  const nextDays = [1, 2, 3].map((i) => addDays(today, i));
+  // thư mục khách nào đã có logo (để báo ở tùy chọn "bài mang logo khách")
+  const folders = groups.map((g) => g.contact?.customerId).filter((x): x is string => !!x);
+  const withLogo = new Set((folders.length ? await db.brand.findMany({ where: { customerId: { in: folders }, logos: { some: {} } }, select: { customerId: true } }) : []).map((b) => b.customerId));
+
+  // lịch hệ thống sẽ dùng cho ba ngày tới (theo tuần thì cả 7 ngày), tính bằng đúng hàm của lúc lên kịch bản
+  const nextDays = (n: number) => Array.from({ length: n }, (_, i) => addDays(today, i + 1));
   const dayFmt = new Intl.DateTimeFormat("vi-VN", { timeZone: "UTC", weekday: "long", day: "2-digit", month: "2-digit" });
   const groupVMs: GroupVM[] = groups.map((g) => {
     const st = stats?.get(g.id);
-    const plan = scheduleOf(g, st, nextDays);
+    const plan = scheduleOf(g, st, nextDays(perWeekOf(g.postsPerWeek) ? 7 : 3));
     return {
       id: g.id,
       name: g.name,
       insight: g.insight ?? "",
       careEnabled: g.careEnabled,
       postsPerDay: g.postsPerDay,
+      postsPerWeek: perWeekOf(g.postsPerWeek),
+      requireApproval: g.requireApproval,
+      logoPosts: g.logoPosts,
+      personal: g.contact ? { account: g.contact.account?.name ?? "Zalo cá nhân", hasLogo: !!g.contact.customerId && withLogo.has(g.contact.customerId) } : null,
       scheduleMode: scheduleModeOf(g.scheduleMode),
       fixedTimes: (g.fixedTimes ?? "").split(",").filter(Boolean).join(", "),
       learned: g.learnedInsight ? { text: g.learnedInsight, at: g.learnedAt ? sentFmt.format(g.learnedAt) : null, posts: g.learnedPosts } : null,
@@ -121,6 +146,8 @@ export default async function CarePage({ searchParams }: { searchParams: Promise
         edited: !!p.editedAt,
         sentAt: p.sentAt ? sentFmt.format(p.sentAt) : null,
         media: mediaOf(p),
+        approval: approvalState(p, g.requireApproval),
+        sessionId: p.sessionId,
         result: st?.results.get(p.id) ?? null,
       })),
       stats: st

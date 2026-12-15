@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import type { MeasuredPost } from "./care-learn";
+import { staffIdsOf } from "./care-personal";
 import { measurePosts, REPLY_WINDOW_MS, summarize, type PostResult, type SentPost, type Summary } from "./care-stats";
 
 /** Đọc và ghi CSDL cho phần đo hiệu quả bài chăm sóc (cách tính ở care-stats.ts, phần tự học ở care-learn.ts). */
@@ -30,9 +31,9 @@ function localParts(tz: string): (d: Date) => { hour: number; weekday: number } 
   };
 }
 
-/** Nhân viên đã ghép nối: hội thoại riêng của họ có chatId là id Zalo của họ (cùng cách trợ lý nhận ra người ra lệnh). */
+/** Mã người gửi của nhân viên đã ghép nối, cả với bot lẫn với tài khoản Zalo cá nhân (cùng cách trợ lý nhận ra người ra lệnh). */
 async function staffSenderIds(): Promise<Set<string>> {
-  return new Set((await db.zaloContact.findMany({ where: { role: "STAFF", chatType: "PRIVATE" }, select: { chatId: true } })).map((c) => c.chatId));
+  return staffIdsOf(await db.zaloContact.findMany({ where: { role: "STAFF", chatType: "PRIVATE" }, select: { chatId: true, threadId: true, accountId: true } }));
 }
 
 const POST_SELECT = { id: true, sentAt: true, kind: true, topic: true, text: true, replies: true, repliers: true, firstReplyMin: true, measuredAt: true } as const;

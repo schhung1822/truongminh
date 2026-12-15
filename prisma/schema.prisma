@@ -537,10 +537,21 @@ model ZaloGroup {
   // FIXED = đăng đúng các giờ ở fixedTimes ("08:00,12:00,20:00").
   scheduleMode   String    @default("AUTO") @db.VarChar(10)
   fixedTimes     String?   @db.VarChar(60)
+  // Nhóm của TÀI KHOẢN ZALO CÁ NHÂN được đưa vào kịch bản chăm sóc (D180): trỏ tới hội thoại của nhóm, chatId khi đó là mã
+  // "p:<tài khoản>:<cuộc chat>". Trống = nhóm của bot Zalo. Mọi việc chỉ dành cho bot (gửi ảnh vào nhóm, mẫu Pinterest, trang
+  // Nhóm) phải lọc contactId = null. Dòng được tạo và bật tắt theo chế độ "Có khách" của nhóm (lib/zalo/care-personal-load.ts).
+  contactId      String?   @unique
+  // Số bài mỗi TUẦN (chọn sẵn vài ngày trong tuần, mỗi ngày một bài); trống = đăng theo ngày như cũ (postsPerDay).
+  postsPerWeek   Int?
+  // Bài phải có người duyệt mới được tự đăng (mặc định bật với nhóm Zalo cá nhân).
+  requireApproval Boolean  @default(false)
+  // Mỗi tuần một bài mang logo của chính khách, dựng theo mẫu Pinterest (chỉ nhóm Zalo cá nhân có thư mục khách).
+  logoPosts      Boolean   @default(false)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
   bot           ZaloBot?               @relation(fields: [botId], references: [id], onDelete: SetNull)
+  contact       ZaloContact?           @relation(fields: [contactId], references: [id], onDelete: Cascade)
   deliveries    ZaloDelivery[]
   posts         ZaloPost[]
   pinDeliveries PinterestPinDelivery[]
@@ -725,6 +736,7 @@ model ZaloContact {
   bot      ZaloBot?      @relation(fields: [botId], references: [id], onDelete: SetNull)
   user     User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
   customer Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  careGroup ZaloGroup? // nhóm này trong kịch bản chăm sóc (D180)
   messages ZaloMessage[]
   feedDeliveries PinterestGroupDelivery[]
 
@@ -820,6 +832,11 @@ model ZaloPost {
   aiGenerated    Boolean        @default(true)
   editedAt       DateTime?
   editedByUserId String?
+  // Người duyệt bài (D180): nhóm bật "duyệt trước khi đăng" thì bài chưa duyệt không tự đăng. Sửa chữ hay ảnh là phải duyệt lại.
+  approvedAt       DateTime?
+  approvedByUserId String?
+  // Bài mang logo của khách (D180): phiên ảnh đang dựng logo theo mẫu; ảnh xong thì gắn vào imageId.
+  sessionId      String?
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 
@@ -831,6 +848,7 @@ model ZaloPost {
   @@index([groupId, scheduledAt])
   @@index([status, scheduledAt])
   @@index([pinId])
+  @@index([sessionId])
   @@map("zalo_posts")
 }
 

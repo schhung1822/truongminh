@@ -1,73 +1,80 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import {
-  ArrowLeftIcon,
-  BanIcon,
-  CheckCheckIcon,
-  FileArchiveIcon,
-  ImageIcon,
-  Loader2Icon,
-  SearchIcon,
-  SendIcon,
-  SparklesIcon,
-  UsersIcon,
-} from "lucide-react";
-import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { BotIcon, MessageCircleIcon, MessagesSquareIcon, SearchIcon, XIcon } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import type { AccountOption, ContactItem } from "@/app/api/zalo/contacts/route";
-import type { MessageItem } from "@/app/api/zalo/contacts/[id]/route";
-import {
-  draftReplyAction,
-  listSessionsForSendAction,
-  markHandledAction,
-  sendReplyAction,
-  sendSessionAction,
-  setBlockedAction,
-  type SessionChoice,
-} from "./actions";
+import { listTime, type AccountOption, type ContactItem, type ListFilter } from "@/lib/zalo/inbox-view";
+import type { Attachment } from "./attach";
+import { Thread, type InfoState } from "./chat";
+import { Avatar } from "./inbox-parts";
 
-type Filter = "all" | "unread" | "waiting" | "blocked";
-type ThreadData = {
-  contact: {
-    id: string;
-    name: string;
-    isGroup: boolean;
-    botPaused: boolean;
-    needsHuman: boolean;
-    blocked: boolean;
-    account: { id: string; name: string; status: AccountOption["status"] } | null;
-  };
-  messages: MessageItem[];
-  features: { aiDraft: boolean };
-};
+/**
+ * Hộp thư Zalo nằm trọn vùng nội dung của hệ thống (giữ thanh đầu trang và menu), bố cục như ứng dụng nhắn tin: danh sách hội
+ * thoại, khung chat và bảng thông tin. Màn hẹp thì danh sách và khung chat thay nhau hiện.
+ */
 
 const POLL_MS = 5000;
-const timeFmt = new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
 
-function shortTime(iso: string | null) {
-  if (!iso) return "";
-  const d = new Date(iso);
-  const now = new Date();
-  return d.toDateString() === now.toDateString()
-    ? d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })
-    : d.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" });
+const FILTERS: { key: ListFilter; label: string }[] = [
+  { key: "all", label: "Tất cả" },
+  { key: "unread", label: "Chưa đọc" },
+  { key: "waiting", label: "Chờ người" },
+  { key: "blocked", label: "Đã chặn" },
+];
+
+type Kind = "" | "private" | "group";
+
+/* true sau khi đã chạy ở trình duyệt: giờ giấc chỉ tính ở máy người xem, không theo múi giờ của máy chủ. */
+const noChange = () => () => {};
+
+const Count = ({ n, className }: { n: number; className?: string }) =>
+  n > 0 ? <span className={cn("flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-white tabular-nums", className)}>{n > 99 ? "99+" : n}</span> : null;
+
+/** Nút chọn xem tin của tài khoản nào: cùng kiểu nút tròn với các mục của trang Kết nối. */
+function AccountPill({ active, label, unread, title, children, onClick }: { active: boolean; label: string; unread: number; title?: string; children: React.ReactNode; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      title={title}
+      onClick={onClick}
+      className={cn("flex h-9 shrink-0 items-center gap-2 rounded-full border pr-3 pl-2 text-[13px] font-medium transition-colors", active ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted")}
+    >
+      {children}
+      <span className="max-w-48 truncate">{label}</span>
+      <Count n={unread} />
+    </button>
+  );
 }
 
-export function Inbox({ initial, initialAccounts }: { initial: ContactItem[]; initialAccounts: AccountOption[] }) {
+export function Inbox({
+  initial,
+  initialAccounts,
+  initialBotUnread,
+  initialActiveId,
+  isAdmin,
+}: {
+  initial: ContactItem[];
+  initialAccounts: AccountOption[];
+  initialBotUnread: number;
+  initialActiveId: string | null;
+  isAdmin: boolean;
+}) {
   const [contacts, setContacts] = useState(initial);
   const [accounts, setAccounts] = useState(initialAccounts);
+  const [botUnread, setBotUnread] = useState(initialBotUnread);
   // "" = mọi tài khoản, "bot" = chỉ bot, còn lại là mã một tài khoản cá nhân
   const [account, setAccount] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<ListFilter>("all");
+  const [kind, setKind] = useState<Kind>("");
   const [q, setQ] = useState("");
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(initialActiveId);
+  const [info, setInfo] = useState<InfoState>(null);
+  const [drafts] = useState(() => new Map<string, string>());
+  const [trays] = useState(() => new Map<string, Attachment[]>());
+  const inBrowser = useSyncExternalStore(noChange, () => true, () => false);
 
   const loadList = useCallback(async () => {
     try {
@@ -77,9 +84,10 @@ export function Inbox({ initial, initialAccounts }: { initial: ContactItem[]; in
       if (account) sp.set("account", account);
       const res = await fetch(`/api/zalo/contacts?${sp}`, { cache: "no-store" });
       if (res.ok) {
-        const body = (await res.json()) as { contacts: ContactItem[]; accounts?: AccountOption[] };
+        const body = (await res.json()) as { contacts: ContactItem[]; accounts: AccountOption[]; botUnread: number };
         setContacts(body.contacts);
-        if (body.accounts) setAccounts(body.accounts);
+        setAccounts(body.accounts);
+        setBotUnread(body.botUnread);
       }
     } catch {
       /* mất mạng tạm thời: lần sau thử lại */
@@ -96,345 +104,136 @@ export function Inbox({ initial, initialAccounts }: { initial: ContactItem[]; in
     };
   }, [loadList, q]);
 
-  const filters: { key: Filter; label: string }[] = [
-    { key: "all", label: "Tất cả" },
-    { key: "unread", label: "Chưa đọc" },
-    { key: "waiting", label: "Chờ nhân viên" },
-    { key: "blocked", label: "Đã chặn" },
-  ];
+  /** Mở một hội thoại; ghi vào địa chỉ trang để tải lại vẫn đứng đúng chỗ. */
+  function open(id: string | null) {
+    setActiveId(id);
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("c", id);
+    else url.searchParams.delete("c");
+    window.history.replaceState(null, "", url);
+  }
+
+  const shown = contacts.filter((c) => !kind || c.isGroup === (kind === "group"));
+  const totalUnread = accounts.reduce((n, a) => n + a.unread, botUnread);
 
   return (
-    <div className="grid h-[calc(100svh-11rem)] min-h-[28rem] overflow-hidden rounded-xl border bg-card md:grid-cols-[20rem_1fr]">
-      <aside className={cn("flex min-h-0 flex-col border-r", activeId && "hidden md:flex")}>
-        <div className="flex flex-col gap-2 border-b p-3">
-          <div className="relative">
-            <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm theo tên" className="h-9 pl-9" aria-label="Tìm hội thoại" />
-          </div>
-          {accounts.length > 0 && (
-            <NativeSelect value={account} onChange={(e) => setAccount(e.target.value)} aria-label="Lọc theo tài khoản Zalo">
-              <option value="">Tất cả tài khoản</option>
-              <option value="bot">Bot Zalo</option>
-              {accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                  {a.unread > 0 ? ` (${a.unread} chưa đọc)` : ""}
-                  {a.status !== "CONNECTED" ? " (chưa kết nối)" : ""}
-                </option>
-              ))}
-            </NativeSelect>
-          )}
-          <div className="flex flex-wrap gap-1.5">
-            {filters.map((f) => (
-              <button
-                key={f.key}
-                type="button"
-                onClick={() => setFilter(f.key)}
-                className={cn("rounded-full border px-2.5 py-1 text-xs transition-colors", filter === f.key ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <ul className="min-h-0 flex-1 overflow-y-auto">
-          {contacts.length === 0 && <li className="p-6 text-center text-sm text-muted-foreground">Chưa có hội thoại nào.</li>}
-          {contacts.map((c) => (
-            <li key={c.id}>
-              <button
-                type="button"
-                onClick={() => setActiveId(c.id)}
-                className={cn("flex w-full flex-col gap-0.5 border-b px-3 py-2.5 text-left transition-colors hover:bg-muted/60", activeId === c.id && "bg-muted")}
-              >
-                <span className="flex items-center gap-2">
-                  {c.isGroup && <UsersIcon className="size-3.5 shrink-0 text-muted-foreground" />}
-                  <span className={cn("min-w-0 flex-1 truncate text-sm", c.unread > 0 ? "font-semibold" : "font-medium")}>{c.name}</span>
-                  <span className="shrink-0 text-[11px] text-muted-foreground">{shortTime(c.lastAt)}</span>
-                </span>
-                {c.accountName && accounts.length > 0 && (
-                  <span className="truncate text-[11px] text-primary">{c.accountName}</span>
-                )}
-                <span className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{c.lastText ?? ""}</span>
-                  {c.needsHuman && <Badge variant="destructive" className="h-4 px-1.5 text-[10px]">Chờ người</Badge>}
-                  {c.unread > 0 && <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] text-primary-foreground">{c.unread}</span>}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </aside>
-
-      <section className={cn("flex min-h-0 flex-col", !activeId && "hidden md:flex")}>
-        {activeId ? (
-          <Thread key={activeId} id={activeId} onBack={() => setActiveId(null)} onChanged={loadList} />
-        ) : (
-          <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground">Chọn một hội thoại để xem và trả lời.</div>
-        )}
-      </section>
-    </div>
-  );
-}
-
-function Bubble({ m }: { m: MessageItem }) {
-  if (m.failed) {
-    return (
-      <div className="mx-auto max-w-[90%] rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-center text-xs text-red-700">
-        {m.text ?? "Gửi không thành công."} {m.error && <span className="block opacity-80">{m.error}</span>}
-      </div>
-    );
-  }
-  if (m.author === "SYSTEM") {
-    return <div className="mx-auto max-w-[90%] rounded-lg bg-muted px-3 py-1.5 text-center text-xs whitespace-pre-line text-muted-foreground">{m.text}</div>;
-  }
-  const mine = m.direction === "OUT";
-  const who = m.author === "BOT" ? "Bot AI" : m.author === "HUMAN" ? (m.byName ?? "Nhân viên") : null;
-  return (
-    <div className={cn("flex flex-col gap-0.5", mine ? "items-end" : "items-start")}>
-      {who && <span className="px-1 text-[10px] text-muted-foreground">{who}</span>}
-      <div
-        className={cn(
-          "max-w-[85%] rounded-2xl px-3 py-2 text-sm break-words whitespace-pre-wrap",
-          !mine && "rounded-bl-sm bg-muted",
-          m.author === "BOT" && "rounded-br-sm bg-amber-100 text-amber-950",
-          m.author === "HUMAN" && "rounded-br-sm bg-primary text-primary-foreground",
-        )}
-      >
-        {m.mediaUrl && (
-          <img src={m.mediaUrl} alt="Ảnh trong hội thoại" className="mb-1 max-h-64 rounded-lg" loading="lazy" />
-        )}
-        {m.text}
-      </div>
-      <span className="px-1 text-[10px] text-muted-foreground">{timeFmt.format(new Date(m.at))}</span>
-    </div>
-  );
-}
-
-function Thread({ id, onBack, onChanged }: { id: string; onBack: () => void; onChanged: () => void }) {
-  const [data, setData] = useState<ThreadData | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [text, setText] = useState("");
-  const [sending, startSend] = useTransition();
-  const [drafting, startDraft] = useTransition();
-  const [busy, startBusy] = useTransition();
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const bottom = useRef<HTMLDivElement>(null);
-  const lastCount = useRef(0);
-  const firstLoad = useRef(true);
-
-  const load = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/zalo/contacts/${id}?read=${firstLoad.current ? 1 : 0}`, { cache: "no-store" });
-      const body = (await res.json()) as ThreadData & { error?: string };
-      if (!res.ok) return setError(body.error ?? "Không tải được hội thoại.");
-      setError(null);
-      setData(body);
-      if (firstLoad.current) {
-        firstLoad.current = false;
-        onChanged();
-      }
-    } catch {
-      /* thử lại lần sau */
-    }
-  }, [id, onChanged]);
-
-  useEffect(() => {
-    const first = setTimeout(() => void load(), 0);
-    const t = setInterval(() => void load(), POLL_MS);
-    return () => {
-      clearTimeout(first);
-      clearInterval(t);
-    };
-  }, [load]);
-
-  useEffect(() => {
-    if (data && data.messages.length !== lastCount.current) {
-      lastCount.current = data.messages.length;
-      bottom.current?.scrollIntoView({ block: "end" });
-    }
-  }, [data]);
-
-  function act(fn: () => Promise<{ error?: string; ok?: string }>) {
-    startBusy(async () => {
-      const r = await fn();
-      if (r.error) toast.error(r.error);
-      else if (r.ok) toast.success(r.ok);
-      await load();
-      onChanged();
-    });
-  }
-
-  function send() {
-    const t = text.trim();
-    if (!t) return;
-    startSend(async () => {
-      const r = await sendReplyAction(id, t);
-      if (r.error) return void toast.error(r.error);
-      setText("");
-      await load();
-      onChanged();
-    });
-  }
-
-  function draft() {
-    startDraft(async () => {
-      const r = await draftReplyAction(id);
-      if (r.error) toast.error(r.error);
-      else if (r.text) setText(r.text);
-    });
-  }
-
-  if (error) return <div className="p-6 text-sm text-red-600">{error}</div>;
-  if (!data) return <div className="flex flex-1 items-center justify-center"><Loader2Icon className="animate-spin text-muted-foreground" /></div>;
-  const { contact, messages, features } = data;
-
-  return (
-    <>
-      <header className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
-        <Button variant="ghost" size="icon" className="md:hidden" onClick={onBack} aria-label="Quay lại danh sách">
-          <ArrowLeftIcon />
-        </Button>
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 truncate font-semibold">
-            {contact.isGroup && <UsersIcon className="size-4 text-muted-foreground" />} {contact.name}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {contact.account
-              ? `Qua tài khoản Zalo: ${contact.account.name}${contact.account.status !== "CONNECTED" ? " (chưa kết nối, chưa gửi được)" : ""}`
-              : contact.blocked
-                ? "Đã chặn"
-                : "Nhân viên trả lời khách (bot không tự trả lời)"}
-          </p>
-        </div>
-        {!contact.account && contact.needsHuman && (
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => act(() => markHandledAction(id))}>
-            <CheckCheckIcon /> Đã xử lý
-          </Button>
-        )}
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => act(() => setBlockedAction(id, !contact.blocked))} title={contact.blocked ? "Bỏ chặn" : "Chặn"}>
-          <BanIcon /> <span className="hidden sm:inline">{contact.blocked ? "Bỏ chặn" : "Chặn"}</span>
-        </Button>
-      </header>
-
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto bg-muted/20 p-3">
-        {messages.length === 0 && <p className="m-auto text-sm text-muted-foreground">Chưa có tin nhắn.</p>}
-        {messages.map((m) => (
-          <Bubble key={m.id} m={m} />
-        ))}
-        <div ref={bottom} />
-      </div>
-
-      {!contact.blocked && (
-        <footer className="flex flex-col gap-2 border-t p-3">
-          <Textarea
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) send();
-            }}
-            rows={3}
-            maxLength={6000}
-            placeholder="Nhập câu trả lời (Ctrl+Enter để gửi)"
-            aria-label="Nội dung trả lời"
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            {features.aiDraft && (
-              <Button type="button" variant="outline" size="sm" onClick={draft} disabled={drafting}>
-                {drafting ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />} AI soạn
-              </Button>
-            )}
-            <Button type="button" variant="outline" size="sm" onClick={() => setPickerOpen(true)}>
-              <ImageIcon /> Gửi ảnh mẫu
-            </Button>
-            <Button type="button" size="sm" className="ml-auto" onClick={send} disabled={sending || !text.trim()}>
-              {sending ? <Loader2Icon className="animate-spin" /> : <SendIcon />} Gửi
-            </Button>
-          </div>
-        </footer>
-      )}
-
-      <SessionPicker
-        open={pickerOpen}
-        onOpenChange={setPickerOpen}
-        onSend={(sessionId, mode) =>
-          act(async () => {
-            const r = await sendSessionAction(id, sessionId, mode);
-            if (!r.error) setPickerOpen(false);
-            return r;
-          })
-        }
-        busy={busy}
-      />
-    </>
-  );
-}
-
-function SessionPicker({
-  open,
-  onOpenChange,
-  onSend,
-  busy,
-}: {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-  onSend: (sessionId: string, mode: "images" | "pdf" | "zip") => void;
-  busy: boolean;
-}) {
-  const [q, setQ] = useState("");
-  const [items, setItems] = useState<SessionChoice[] | null>(null);
-  const [mode, setMode] = useState<"images" | "pdf" | "zip">("pdf");
-
-  useEffect(() => {
-    if (!open) return;
-    const t = setTimeout(async () => {
-      const r = await listSessionsForSendAction(q);
-      setItems(r.sessions);
-    }, q ? 250 : 0);
-    return () => clearTimeout(t);
-  }, [open, q]);
-
-  const modes: { key: "images" | "pdf" | "zip"; label: string; icon: React.ReactNode }[] = [
-    { key: "pdf", label: "File PDF", icon: <FileArchiveIcon /> },
-    { key: "images", label: "Từng ảnh", icon: <ImageIcon /> },
-    { key: "zip", label: "File ZIP", icon: <FileArchiveIcon /> },
-  ];
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Gửi ảnh mẫu cho khách</DialogTitle>
-          <DialogDescription>Chọn phiên đã tạo ảnh, rồi chọn cách gửi. Ảnh gửi là ảnh đã hoàn thiện (có nhãn chất liệu).</DialogDescription>
-        </DialogHeader>
-        <div className="flex gap-1.5">
-          {modes.map((m) => (
-            <button
-              key={m.key}
-              type="button"
-              onClick={() => setMode(m.key)}
-              className={cn("flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs [&_svg]:size-3.5", mode === m.key ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}
+    // chiếm trọn vùng nội dung: cao đúng phần dưới thanh đầu trang (h-14), cuộn nằm trong từng cột
+    <div className="flex h-[calc(100svh-3.5rem)] min-w-0 flex-1 flex-col md:gap-3 md:p-3">
+      {/* không hiện tiêu đề: tên trang đã sáng ở menu bên trái; trình đọc màn hình vẫn có */}
+      <h1 className="sr-only">Hộp thư Zalo</h1>
+      {/* hàng tài khoản nằm ngoài khung, dùng hết bề ngang: màn rộng thì xuống dòng để thấy cả loạt (quá ba dòng mới cuộn),
+          màn hẹp thì vuốt ngang; đang mở khung chat ở màn hẹp thì ẩn đi */}
+      {accounts.length > 0 && (
+        <div
+          aria-label="Lọc theo tài khoản Zalo"
+          role="group"
+          className={cn("flex shrink-0 gap-2 overflow-x-auto border-b bg-card p-3 md:max-h-31 md:flex-wrap md:overflow-y-auto md:border-b-0 md:bg-transparent md:p-0", activeId && "hidden lg:flex")}
+        >
+          <AccountPill active={account === ""} label="Tất cả" unread={totalUnread} onClick={() => setAccount("")}>
+            <MessagesSquareIcon className="ml-1 size-4" />
+          </AccountPill>
+          <AccountPill active={account === "bot"} label="Bot" unread={botUnread} title="Tin của bot Zalo" onClick={() => setAccount("bot")}>
+            <BotIcon className="ml-1 size-4" />
+          </AccountPill>
+          {accounts.map((a) => (
+            <AccountPill
+              key={a.id}
+              active={account === a.id}
+              label={a.name}
+              unread={a.unread}
+              title={a.status === "CONNECTED" ? `Tài khoản ${a.name}` : `Tài khoản ${a.name} (chưa kết nối)`}
+              onClick={() => setAccount(a.id)}
             >
-              {m.icon} {m.label}
-            </button>
+              <span className="relative">
+                <Avatar name={a.name} url={a.avatarUrl} className="size-6 text-[10px]" />
+                <span className={cn("absolute -right-0.5 -bottom-0.5 size-2 rounded-full border border-card", a.status === "CONNECTED" ? "bg-emerald-500" : "bg-muted-foreground/50")} />
+              </span>
+            </AccountPill>
           ))}
         </div>
-        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm theo tên thương hiệu hoặc khách" className="h-9" aria-label="Tìm phiên" />
-        <ul className="flex max-h-72 flex-col gap-1.5 overflow-y-auto">
-          {items === null && <li className="p-4 text-center text-sm text-muted-foreground">Đang tải...</li>}
-          {items?.length === 0 && <li className="p-4 text-center text-sm text-muted-foreground">Không có phiên nào có ảnh.</li>}
-          {items?.map((s) => (
-            <li key={s.id} className="flex items-center gap-2 rounded-lg border p-2.5">
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">{s.title}</span>
-                <span className="block truncate text-xs text-muted-foreground">{s.subtitle} · {s.images} ảnh</span>
+      )}
+      <div className="flex min-h-0 flex-1 overflow-hidden bg-card md:rounded-xl md:border">
+        <aside className={cn("flex w-full min-w-0 flex-col border-r lg:w-80 lg:shrink-0 2xl:w-88", activeId && "hidden lg:flex")}>
+          <div className="flex flex-col gap-2.5 border-b p-3">
+            <div className="flex items-center gap-2">
+              <div className="relative min-w-0 flex-1">
+                <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm theo tên" className="h-9 pr-8 pl-9" aria-label="Tìm hội thoại" />
+                {q && (
+                  <button type="button" onClick={() => setQ("")} className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground" aria-label="Xóa chữ tìm">
+                    <XIcon className="size-4" />
+                  </button>
+                )}
+              </div>
+              <NativeSelect value={kind} onChange={(e) => setKind(e.target.value as Kind)} aria-label="Lọc nhóm hay cá nhân" className="h-9 w-[6.5rem] shrink-0 text-xs">
+                <option value="">Mọi loại</option>
+                <option value="group">Nhóm</option>
+                <option value="private">Cá nhân</option>
+              </NativeSelect>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {FILTERS.map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  aria-pressed={filter === f.key}
+                  onClick={() => setFilter(f.key)}
+                  className={cn("rounded-md px-2 py-1 text-xs transition-colors", filter === f.key ? "bg-muted font-semibold text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground")}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <ul aria-label="Danh sách hội thoại" className="min-h-0 flex-1 overflow-y-auto">
+            {shown.length === 0 && (
+              <li className="flex flex-col items-center gap-2 p-8 text-center text-sm text-muted-foreground">
+                <MessageCircleIcon className="size-8 opacity-40" />
+                {contacts.length === 0 && !q && filter === "all" ? "Chưa có hội thoại nào." : "Không có hội thoại nào khớp."}
+              </li>
+            )}
+            {shown.map((c) => (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  onClick={() => open(c.id)}
+                  aria-current={activeId === c.id ? "true" : undefined}
+                  className={cn("flex w-full items-center gap-3 border-b px-3 py-2.5 text-left transition-colors", activeId === c.id ? "bg-muted" : "hover:bg-muted/50")}
+                >
+                  <Avatar name={c.name} url={c.avatarUrl} group={c.isGroup} className="size-11" />
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="flex items-baseline gap-2">
+                      <span className={cn("min-w-0 flex-1 truncate text-sm", c.unread > 0 ? "font-semibold" : "font-medium")}>{c.name}</span>
+                      <span className={cn("shrink-0 text-[11px]", c.unread > 0 ? "font-semibold text-foreground" : "text-muted-foreground")}>{inBrowser ? listTime(c.lastAt) : ""}</span>
+                    </span>
+                    <span className="flex items-center gap-2">
+                      <span className={cn("min-w-0 flex-1 truncate text-[13px]", c.unread > 0 ? "text-foreground" : "text-muted-foreground")}>{c.lastText ?? ""}</span>
+                      {c.needsHuman && <span className="shrink-0 rounded bg-amber-100 px-1.5 text-[10px] font-medium text-amber-800">Chờ người</span>}
+                      <Count n={c.unread} className="shrink-0" />
+                    </span>
+                    {/* đang xem chung mọi tài khoản thì ghi rõ tin vào số nào */}
+                    {!account && accounts.length > 1 && <span className="truncate text-[11px] text-muted-foreground">qua {c.accountName ?? "Bot Zalo"}</span>}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </aside>
+
+        <section aria-label="Khung chat" className={cn("min-w-0 flex-1", activeId ? "flex" : "hidden lg:flex")}>
+          {activeId ? (
+            <Thread key={activeId} id={activeId} isAdmin={isAdmin} info={info} onInfo={setInfo} drafts={drafts} trays={trays} onBack={() => open(null)} onChanged={loadList} />
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-muted/40 p-6 text-center">
+              <span className="flex size-16 items-center justify-center rounded-full border bg-card">
+                <MessagesSquareIcon className="size-7 text-muted-foreground" />
               </span>
-              <Button size="sm" disabled={busy || (mode === "images" && s.images > 20)} onClick={() => onSend(s.id, mode)}>
-                {busy ? <Loader2Icon className="animate-spin" /> : <SendIcon />} Gửi
-              </Button>
-            </li>
-          ))}
-        </ul>
-      </DialogContent>
-    </Dialog>
+              <p className="font-semibold">Chọn một hội thoại</p>
+              <p className="max-w-sm text-sm text-muted-foreground">Tin của bot Zalo và các tài khoản Zalo cá nhân đều ở đây. Bấm một hội thoại bên trái để xem và trả lời.</p>
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
   );
 }

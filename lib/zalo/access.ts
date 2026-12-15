@@ -35,7 +35,7 @@ export const CREATE_TOOLS: ReadonlySet<string> = new Set(["tao_theo_lich_su", "t
  * Các lệnh thay đổi kịch bản chăm sóc nhóm (D138): viết bài bằng AI, sửa, thêm, bỏ, đăng vào nhóm khách. Cũng chỉ quyền Đầy đủ
  * mới chạy được; quyền Chỉ tra cứu vẫn XEM được kịch bản (xem_kich_ban).
  */
-export const CARE_WRITE_TOOLS: ReadonlySet<string> = new Set(["len_kich_ban", "sua_bai", "them_bai", "bo_bai", "dang_bai"]);
+export const CARE_WRITE_TOOLS: ReadonlySet<string> = new Set(["len_kich_ban", "sua_bai", "them_bai", "bo_bai", "dang_bai", "duyet_bai"]);
 
 /** Tài khoản này có được ra lệnh cho bot không: còn hoạt động và quyền khác "Không dùng bot". */
 export function canUseBot(user: { isActive: boolean; zaloBotAccess: ZaloBotAccess } | null | undefined): boolean {

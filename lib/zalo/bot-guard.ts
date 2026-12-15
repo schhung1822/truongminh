@@ -32,8 +32,9 @@ export type ManagedGroup = { id: string; chatId: string; name: string; botId: st
 
 /** Nhóm `id` nếu người này được sửa nó: quản lý, hoặc chủ của bot đang ở trong nhóm. */
 export async function managedGroup(user: SessionUser, id: string): Promise<{ group: ManagedGroup } | { error: string }> {
-  const group = await db.zaloGroup.findUnique({ where: { id }, select: { id: true, chatId: true, name: true, botId: true, bot: { select: { ownerId: true } } } });
+  const group = await db.zaloGroup.findUnique({ where: { id }, select: { id: true, chatId: true, name: true, botId: true, contactId: true, bot: { select: { ownerId: true } } } });
   if (!group) return { error: "Không tìm thấy nhóm." };
+  if (group.contactId) return { error: "Đây là nhóm của Zalo cá nhân, bật tắt ở Kết nối > Zalo > Zalo cá nhân > Nhóm." };
   if (!isBotAdmin(user) && !(group.bot && canManageBot(user, group.bot))) return { error: "Bạn không có quyền với nhóm này. Chỉ chủ của bot trong nhóm hoặc quản lý mới sửa được." };
   return { group: { id: group.id, chatId: group.chatId, name: group.name, botId: group.botId } };
 }

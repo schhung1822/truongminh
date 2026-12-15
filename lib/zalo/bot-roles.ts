@@ -56,6 +56,7 @@ export const TOOL_CAPABILITY: Record<string, Capability> = {
   them_bai: "CARE",
   bo_bai: "CARE",
   dang_bai: "CARE",
+  duyet_bai: "CARE",
 };
 
 /** Thứ tự hiện trong ô chọn. */

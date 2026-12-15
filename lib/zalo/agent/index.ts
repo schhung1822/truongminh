@@ -93,7 +93,7 @@ export async function handleAgentMessage(input: AgentInput): Promise<boolean> {
 
   // "@bot /help" trong nhóm: hướng dẫn ngắn, khỏi hỏi AI (lệnh gõ nhanh chỉ chạy ở chat riêng nên /help không tự tới đó được)
   if (isGroup && /^\/?(help|tro giup|huong dan)$/.test(fold(tag.text))) {
-    await say(agentHelp(!!chat.accountId));
+    await say(agentHelp(!!chat.accountId, chat.agentMode === "INTERNAL"));
     return true;
   }
 
@@ -104,7 +104,7 @@ export async function handleAgentMessage(input: AgentInput): Promise<boolean> {
     return true;
   }
   if (!tag.text && !imageOnly) {
-    await say(agentHelp(!!chat.accountId));
+    await say(agentHelp(!!chat.accountId, chat.agentMode === "INTERNAL"));
     return true;
   }
 

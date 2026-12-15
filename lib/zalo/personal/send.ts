@@ -112,7 +112,7 @@ export async function sendPersonalAttachments(contact: PersonalContact, userId: 
       }
       if (i < items.length - 1) await sleep(GAP_MS + 200);
     }
-    if (sent > 0) await touch(contact.id, sent === 1 ? (items[0].caption ?? `[Đã gửi ${items[0].filename}]`) : `[Đã gửi ${sent} tệp]`);
+    if (sent > 0) await touch(contact.id, sent === 1 ? (items[0].caption ?? (items[0].kind === "IMAGE" ? "[Ảnh]" : `[Đã gửi ${items[0].filename}]`)) : `[Đã gửi ${sent} tệp]`);
     return { sent, error: firstError };
   });
 }

@@ -42,7 +42,7 @@ export async function loadBotViews(user: SessionUser, only?: string): Promise<Bo
   // bot .env không có dòng trong zalo_bots: nhóm và hội thoại của nó có botId trống
   const scope = showEnv ? { OR: [{ botId: { in: ids } }, { botId: null }] } : { botId: { in: ids } };
   const [envGroups, peopleRows, staffRows] = await Promise.all([
-    showEnv ? db.zaloGroup.count({ where: { botId: null } }) : 0,
+    showEnv ? db.zaloGroup.count({ where: { botId: null, contactId: null } }) : 0,
     // người đã nhắn riêng với từng bot (hội thoại của tài khoản Zalo cá nhân không tính cho bot)
     db.zaloContact.groupBy({ by: ["botId"], where: { chatType: "PRIVATE", accountId: null, ...scope }, _count: { _all: true } }),
     db.zaloContact.findMany({

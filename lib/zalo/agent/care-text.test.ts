@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asksGeneratedImages, careFooter, clockOf, dayKeyOf, generatedImagesRequested, groupsText, matchGroups, parseClock, parseDay, planText, postLine, whenLabel, type CarePostView } from "./care-text";
+import { approvalRequested, asksGeneratedImages, careFooter, clockOf, dayKeyOf, generatedImagesRequested, groupsText, matchGroups, parseClock, parseDay, planText, postLine, whenLabel, type CarePostView } from "./care-text";
 
 const TZ = "Asia/Ho_Chi_Minh";
 // 2026-12-01 là thứ Ba. 01:00 UTC = 08:00 giờ Việt Nam.
@@ -102,6 +102,35 @@ describe("viết danh sách bài", () => {
     expect(t).toContain("• Cà phê Gió: 4 bài chờ đăng, tự lên kịch bản tối đa 2 bài/ngày");
     expect(t).toContain("• Khách sỉ: chưa có bài chờ đăng, chưa có mô tả nhóm");
     expect(groupsText([])).toContain("Chưa có nhóm Zalo nào");
+  });
+});
+
+describe("duyệt bài (D180)", () => {
+  it("bài chờ duyệt được ghi rõ, và cuối danh sách chỉ cách duyệt", () => {
+    expect(postLine(post({ approval: "WAITING" }), TZ)).toContain("(chờ duyệt)");
+    expect(postLine(post({ approval: "APPROVED" }), TZ)).toContain("(đã duyệt)");
+    expect(postLine(post({ approval: null }), TZ)).not.toContain("duyệt");
+    const text = planText({ head: "x", posts: [post({ approval: "WAITING" })], tz: TZ, autoRun: true });
+    expect(text).toContain('"duyệt B1 B3"');
+    expect(text).toContain("Bài đã duyệt sẽ tự đăng");
+    expect(planText({ head: "x", posts: [post({ approval: "APPROVED" })], tz: TZ, autoRun: true })).not.toContain('"duyệt B1 B3"');
+  });
+
+  it("chỉ tính là lời duyệt khi người ra lệnh nói duyệt", () => {
+    for (const t of ["duyệt B1", "Duyệt hết bài nhóm Gió", "ok duyệt nhé", "B2 duyệt"]) expect(approvalRequested(t, null, false), t).toBe(true);
+    for (const t of ["ok", "được đó", "chưa duyệt đâu", "đừng duyệt B1", "không duyệt", "bỏ duyệt B1", "xem B1"]) expect(approvalRequested(t, null, false), t).toBe(false);
+  });
+
+  it("câu trả lời ngắn cho câu bot hỏi lại thì theo lời duyệt ngay trước", () => {
+    expect(approvalRequested("nhóm Gió", "duyệt hết bài giúp anh", false)).toBe(true);
+    expect(approvalRequested("thôi không", "duyệt hết bài giúp anh", false)).toBe(false);
+    expect(approvalRequested("lên kịch bản nhóm Gió", "duyệt B1", false)).toBe(false);
+  });
+
+  it("bỏ duyệt phải nói bỏ hoặc hủy duyệt", () => {
+    expect(approvalRequested("bỏ duyệt B1", null, true)).toBe(true);
+    expect(approvalRequested("hủy duyệt B2", null, true)).toBe(true);
+    expect(approvalRequested("duyệt B1", null, true)).toBe(false);
   });
 });
 

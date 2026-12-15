@@ -5,6 +5,7 @@
  * Mỗi bài hiện kèm một mã ngắn (B1, B2...) do máy chủ cấp trong mạch trò chuyện: người ra lệnh nói "sửa B2", "bỏ B5",
  * "đăng B1 ngay". Danh sách và nội dung bài do máy chủ viết, AI không chép lại (chép là sai giờ, sai chữ).
  */
+import { frequencyLabel } from "../care-personal";
 import { fold } from "../text";
 
 /** Mỗi lần trợ lý lên kịch bản chăm sóc tối đa ngần này ngày (care-tools.ts, /help). */
@@ -23,6 +24,8 @@ export type CarePostView = {
   /** tên tư liệu đính kèm (ảnh/video), nếu có */
   media?: string | null;
   error?: string | null;
+  /** bài của nhóm bật duyệt trước khi đăng (D180): đang chờ duyệt hay đã duyệt; trống = nhóm không cần duyệt */
+  approval?: "WAITING" | "APPROVED" | null;
 };
 
 /* ---------- Ngày giờ theo múi giờ của xưởng ---------- */
@@ -126,19 +129,23 @@ const one = (s: string, max: number) => {
 
 /** Một dòng của danh sách: "B3 · T3 01/12 08:00 · chữ: Chào buổi sáng cả nhà…". */
 export function postLine(p: CarePostView, tz: string, max = 120): string {
-  const state = p.status === "SENT" ? " (đã đăng)" : p.status === "SENDING" ? " (đang đăng)" : p.status === "FAILED" ? " (đăng lỗi)" : p.status === "SKIPPED" ? " (đã bỏ)" : "";
+  const approval = p.approval === "WAITING" ? " (chờ duyệt)" : p.approval === "APPROVED" ? " (đã duyệt)" : "";
+  const state = p.status === "SENT" ? " (đã đăng)" : p.status === "SENDING" ? " (đang đăng)" : p.status === "FAILED" ? " (đăng lỗi)" : p.status === "SKIPPED" ? " (đã bỏ)" : approval;
   const kind = p.kind === "TEXT" ? KIND_LABEL.TEXT : `${KIND_LABEL[p.kind]}${p.media ? ` "${one(p.media, 40)}"` : ""}`;
   return `${p.code ? `${p.code} · ` : "• "}${whenLabel(p.scheduledAt, tz)}${state} · ${kind}: ${one(p.text, max)}`;
 }
 
-/** Lời nhắc cuối danh sách: sửa thế nào, và bài có tự đăng không. */
-export function careFooter(opts: { autoRun: boolean; hasPending: boolean }): string {
+/** Lời nhắc cuối danh sách: sửa thế nào, bài nào phải duyệt, và bài có tự đăng không. */
+export function careFooter(opts: { autoRun: boolean; hasPending: boolean; waitingApproval?: boolean }): string {
   if (!opts.hasPending) return "";
-  const edit = 'Anh/chị nhắn kiểu "sửa B2 ngắn gọn hơn", "đổi B3 sang 20h", "bỏ B5", "thêm bài chúc cuối tuần lúc 8h sáng mai", "đăng B1 ngay".';
+  const edit = 'Anh/chị nhắn kiểu "sửa B2 ngắn gọn hơn", "đổi B3 sang 20h", "bỏ B5", "thêm bài chúc cuối tuần lúc 8h sáng mai", "đăng B1 ngay", "xem B2" (đủ chữ và ảnh).';
+  const approve = opts.waitingApproval ? 'Bài "chờ duyệt" chỉ tự đăng sau khi duyệt: nhắn "duyệt B1 B3" hoặc "duyệt hết bài nhóm <tên>".' : null;
   const run = opts.autoRun
-    ? "Các bài chưa bỏ sẽ tự đăng vào nhóm đúng giờ."
+    ? opts.waitingApproval
+      ? "Bài đã duyệt sẽ tự đăng vào nhóm đúng giờ; quá giờ 6 tiếng chưa duyệt thì bỏ."
+      : "Các bài chưa bỏ sẽ tự đăng vào nhóm đúng giờ."
     : "Máy chủ chưa bật tự đăng đúng giờ: bài chỉ vào nhóm khi anh/chị nhắn đăng, hoặc bấm đăng trên web ở mục Kịch bản chăm sóc.";
-  return `${edit}\n${run}`;
+  return [edit, approve, run].filter(Boolean).join("\n");
 }
 
 /** Danh sách bài của một nhóm, viết cho người ra lệnh. */
@@ -147,18 +154,23 @@ export function planText(input: { head: string; posts: CarePostView[]; tz: strin
   if (input.posts.length === 0) out.push("(chưa có bài nào)");
   for (const p of input.posts) out.push(postLine(p, input.tz));
   if (input.note) out.push("", input.note);
-  const footer = careFooter({ autoRun: input.autoRun, hasPending: input.posts.some((p) => p.status === "PLANNED" || p.status === "FAILED") });
+  const footer = careFooter({
+    autoRun: input.autoRun,
+    hasPending: input.posts.some((p) => p.status === "PLANNED" || p.status === "FAILED"),
+    waitingApproval: input.posts.some((p) => p.status === "PLANNED" && p.approval === "WAITING"),
+  });
   if (footer) out.push("", footer);
   return out.join("\n");
 }
 
-export type CareGroupView = { name: string; careEnabled: boolean; postsPerDay: number; pending: number; hasInsight: boolean };
+export type CareGroupView = { name: string; careEnabled: boolean; postsPerDay: number; postsPerWeek?: number | null; pending: number; waiting?: number; hasInsight: boolean };
 
 /** Danh sách nhóm kèm tình trạng chăm sóc. */
 export function groupsText(groups: CareGroupView[]): string {
   if (groups.length === 0) return "Chưa có nhóm Zalo nào đang bật trong hệ thống.";
   const lines = groups.map(
-    (g) => `• ${g.name}: ${g.pending > 0 ? `${g.pending} bài chờ đăng` : "chưa có bài chờ đăng"}${g.careEnabled ? `, tự lên kịch bản tối đa ${g.postsPerDay} bài/ngày` : ""}${g.hasInsight ? "" : ", chưa có mô tả nhóm"}`,
+    (g) =>
+      `• ${g.name}: ${g.pending > 0 ? `${g.pending} bài chờ đăng${g.waiting ? ` (${g.waiting} chờ duyệt)` : ""}` : "chưa có bài chờ đăng"}${g.careEnabled ? `, tự lên kịch bản ${frequencyLabel({ postsPerDay: g.postsPerDay, postsPerWeek: g.postsPerWeek ?? null })}` : ""}${g.hasInsight ? "" : ", chưa có mô tả nhóm"}`,
   );
   return [`Xưởng có ${groups.length} nhóm:`, ...lines, "", 'Anh/chị nhắn kiểu "lên kịch bản nhóm <tên> 2 ngày, chủ đề ..." hoặc "xem kịch bản nhóm <tên>".'].join("\n");
 }
@@ -188,6 +200,26 @@ export function generatedImagesRequested(current: string, previous: string | nul
   if (asksGeneratedImages(current)) return true;
   if (!previous || /kich ban/.test(fold(current))) return false;
   return asksGeneratedImages(previous);
+}
+
+/* ---------- Duyệt bài: chỉ khi người ra lệnh nói (D180) ---------- */
+
+// chữ đã bỏ dấu; "chưa duyệt", "đừng duyệt", "không duyệt", "bỏ duyệt" không phải là lời duyệt
+const APPROVE_NO = /\b(?:chua|khong|ko|dung|chang|bo|huy) duyet\b/g;
+
+/**
+ * Lượt này người ra lệnh có bảo duyệt bài không (`undo` = bỏ duyệt): nói ngay trong tin này, hoặc tin ngay trước đã nói và tin
+ * này chỉ là câu trả lời ngắn cho câu bot hỏi lại. Duyệt xong là bài tự đăng vào nhóm khách, không phó mặc cho AI đoán từ "ok".
+ */
+export function approvalRequested(current: string, previous: string | null | undefined, undo: boolean): boolean {
+  const says = (t: string) => {
+    const s = fold(t).replace(/\s+/g, " ");
+    return undo ? /\b(?:bo|huy) duyet\b/.test(s) : /\bduyet\b/.test(s.replace(APPROVE_NO, " "));
+  };
+  if (says(current)) return true;
+  const now = fold(current).replace(/\s+/g, " ").trim();
+  if (!previous || now.length > 40 || /\b(khong|ko|thoi|dung|chua|huy|bo)\b|kich ban/.test(now)) return false;
+  return says(previous);
 }
 
 /* ---------- Tìm nhóm theo tên ---------- */

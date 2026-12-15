@@ -22,7 +22,7 @@ import {
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { logoutAction } from "@/app/(auth)/actions";
 import { AccountMenuStats, HeaderStats } from "./header-stats";
-import { activeHref, visibleNav, type NavGroup, type NavItem } from "./nav-config";
+import { activeHref, visibleNav, ZALO_INBOX_HREF, type NavGroup, type NavItem } from "./nav-config";
 
 type ShellUser = { name: string; email: string; role: Role };
 
@@ -228,6 +228,9 @@ export function AppShell({ user, hiddenNav = [], children }: { user: ShellUser; 
   const desktopNavRef = useRevealScrollbarOnScroll<HTMLElement>();
   const mobileNavRef = useRevealScrollbarOnScroll<HTMLDivElement>();
 
+  // Trang dùng hết vùng nội dung (tự lo lề và cuộn), không bị bó theo bề rộng chung
+  const flush = usePathname() === ZALO_INBOX_HREF;
+
   return (
     <div className="flex min-h-svh flex-1 flex-col">
       {/* Thanh đầu trang màu tối: logo bên trái, thống kê token và tài khoản bên phải */}
@@ -272,7 +275,7 @@ export function AppShell({ user, hiddenNav = [], children }: { user: ShellUser; 
           <NavList role={user.role} hidden={hiddenNav} />
         </aside>
 
-        <main className="mx-auto w-full min-w-0 max-w-[1440px] flex-1 p-4 md:p-8">{children}</main>
+        <main className={flush ? "flex min-w-0 flex-1" : "mx-auto w-full min-w-0 max-w-[1440px] flex-1 p-4 md:p-8"}>{children}</main>
       </div>
     </div>
   );

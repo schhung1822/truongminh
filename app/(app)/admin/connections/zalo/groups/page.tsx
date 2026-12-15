@@ -22,7 +22,8 @@ export default async function ZaloGroupsPage() {
     getZaloSettings(),
     isZaloConfigured(),
     db.zaloBot.findMany({ orderBy: { createdAt: "asc" }, select: { id: true, name: true, isActive: true, owner: { select: { name: true } } } }),
-    db.zaloGroup.findMany({ orderBy: { createdAt: "asc" } }),
+    // chỉ nhóm của bot: nhóm Zalo cá nhân quản lý ở trang Zalo cá nhân (D180)
+    db.zaloGroup.findMany({ where: { contactId: null }, orderBy: { createdAt: "asc" } }),
   ]);
   const fmt = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "medium" });
   // Lựa chọn bot cho từng nhóm: dòng đầu (rỗng) là bot trong .env, hoặc "tự chọn" khi .env không có token.
