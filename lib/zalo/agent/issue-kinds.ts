@@ -14,7 +14,7 @@ export const ISSUE_KINDS = {
   AI_UNREACHABLE: {
     label: "Không gọi được AI",
     visible: true,
-    advice: "Kiểm tra token kie.ai còn không và tên model chat ở Trợ lý AI (bấm Thử AI). Lỗi mạng lẻ tẻ thì bỏ qua.",
+    advice: "Mở chi tiết để đọc lỗi gốc. Kiểm tra token của nhà cung cấp còn không (kie.ai hoặc Anthropic) và tên model chat ở Trợ lý AI (bấm Thử AI). Lỗi mạng lẻ tẻ thì bỏ qua; lỗi 5xx kéo dài là nhà cung cấp đang sập, nên đặt model dự phòng ở nhà cung cấp khác.",
   },
   NOT_UNDERSTOOD: {
     label: "AI trả lời sai quy ước, bot báo chưa hiểu",

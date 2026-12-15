@@ -1,0 +1,246 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { describe, expect, it, vi } from "vitest";
+import { AnthropicChat, fetchImageSource, isAnthropicModel, sniffImageType, supportsEffort, toAnthropicRequest, toChatError } from "./anthropic-chat";
+import { ChatError } from "./chat-error";
+import { chatIssueKind } from "./notice";
+import { RoutingChat } from "./routing";
+import type { ChatMessage, ChatProvider } from "./chat";
+
+const t = (text: string) => ({ type: "text" as const, text });
+const img = (url: string) => ({ type: "image_url" as const, image_url: { url } });
+const fakeImage = async (url: string) => ({ type: "url" as const, url });
+
+describe("chọn đường gọi theo tên model", () => {
+  it("chỉ tên bắt đầu bằng claude- đi Anthropic", () => {
+    expect(isAnthropicModel("claude-haiku-5-5")).toBe(true);
+    expect(isAnthropicModel("  Claude-Sonnet-5-5 ")).toBe(true);
+    expect(isAnthropicModel("gpt-5-2")).toBe(false);
+    expect(isAnthropicModel("gemini-4-argon")).toBe(false);
+  });
+
+  it("chỉ họ model 5.x nhận tham số effort", () => {
+    for (const m of ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5", "claude-opus-5-5", "claude-fable-5-2"]) expect(supportsEffort(m)).toBe(true);
+    for (const m of ["claude-haiku-4-5", "claude-sonnet-4-6", "claude-opus-4-8", "gpt-5-2"]) expect(supportsEffort(m)).toBe(false);
+  });
+});
+
+describe("toAnthropicRequest", () => {
+  it("gộp lời dặn hệ thống thành một chuỗi, giữ thứ tự tin của người dùng và AI", async () => {
+    const msgs: ChatMessage[] = [
+      { role: "system", content: [t("Bạn là trợ lý."), t("Trả lời JSON.")] },
+      { role: "user", content: [t("làm catalog")] },
+      { role: "assistant", content: [t('{"tool":"tao_catalog"}')] },
+      { role: "user", content: [t("kết quả: xong")] },
+    ];
+    const r = await toAnthropicRequest(msgs, fakeImage);
+    expect(r.system).toBe("Bạn là trợ lý.\n\nTrả lời JSON.");
+    expect(r.messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+  });
+
+  it("đổi ảnh trong tin người dùng thành khối ảnh, bỏ ảnh nằm trong tin của AI", async () => {
+    const resolve = vi.fn(async (url: string) => ({ type: "url" as const, url }));
+    const r = await toAnthropicRequest(
+      [
+        { role: "user", content: [t("đây là logo"), img("https://x/logo.jpg")] },
+        { role: "assistant", content: [t("ok"), img("https://x/khong-gui.jpg")] },
+        { role: "user", content: [t("tiếp")] },
+      ],
+      resolve,
+    );
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(r.messages[0].content).toEqual([
+      { type: "text", text: "đây là logo" },
+      { type: "image", source: { type: "url", url: "https://x/logo.jpg" } },
+    ]);
+    expect(r.messages[1].content).toEqual([{ type: "text", text: "ok" }]);
+  });
+
+  it("bỏ khối chữ rỗng (Anthropic từ chối) và tin chỉ có khối rỗng", async () => {
+    const r = await toAnthropicRequest(
+      [
+        { role: "user", content: [t("   "), t("a")] },
+        { role: "assistant", content: [t("")] },
+        { role: "user", content: [t("b")] },
+      ],
+      fakeImage,
+    );
+    expect(r.messages).toEqual([
+      { role: "user", content: [{ type: "text", text: "a" }] },
+      { role: "user", content: [{ type: "text", text: "b" }] },
+    ]);
+  });
+
+  it("thiếu tin người dùng ở đầu hoặc thừa tin AI ở cuối thì đệm một câu ngắn", async () => {
+    const r = await toAnthropicRequest([{ role: "assistant", content: [t("xin chào")] }], fakeImage);
+    expect(r.messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+  });
+
+  it("không có gì để gửi thì báo lỗi rõ ràng, không gọi mạng", async () => {
+    await expect(toAnthropicRequest([{ role: "system", content: [t("chỉ có lời dặn")] }], fakeImage)).rejects.toMatchObject({ code: 400 });
+  });
+});
+
+describe("đọc ảnh", () => {
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
+
+  it("nhận ra định dạng từ byte đầu", () => {
+    expect(sniffImageType(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toBe("image/jpeg");
+    expect(sniffImageType(png)).toBe("image/png");
+    expect(sniffImageType(new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]))).toBe("image/gif");
+    expect(sniffImageType(new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]))).toBe("image/webp");
+    expect(sniffImageType(new Uint8Array([1, 2, 3]))).toBeNull();
+  });
+
+  it("tải địa chỉ công khai về gửi dạng base64, kể cả khi máy chủ khai sai kiểu tệp", async () => {
+    const fetcher = vi.fn(async () => new Response(png, { status: 200, headers: { "content-type": "application/octet-stream" } }));
+    const s = await fetchImageSource("https://kie.example/f/a.png", fetcher as unknown as typeof fetch);
+    expect(s).toEqual({ type: "base64", media_type: "image/png", data: Buffer.from(png).toString("base64") });
+  });
+
+  it("tải không được, không phải ảnh hoặc quá lớn thì gửi nguyên địa chỉ", async () => {
+    const url = "https://kie.example/f/a.bin";
+    const notOk = vi.fn(async () => new Response("no", { status: 403 }));
+    expect(await fetchImageSource(url, notOk as unknown as typeof fetch)).toEqual({ type: "url", url });
+    const notImage = vi.fn(async () => new Response(new Uint8Array([1, 2, 3, 4])));
+    expect(await fetchImageSource(url, notImage as unknown as typeof fetch)).toEqual({ type: "url", url });
+    const boom = vi.fn(async () => {
+      throw new Error("mạng đứt");
+    });
+    expect(await fetchImageSource(url, boom as unknown as typeof fetch)).toEqual({ type: "url", url });
+  });
+
+  it("ảnh dạng data URL đi thẳng, không gọi mạng", async () => {
+    const fetcher = vi.fn();
+    const s = await fetchImageSource("data:image/jpeg;base64,AAAA", fetcher as unknown as typeof fetch);
+    expect(s).toEqual({ type: "base64", media_type: "image/jpeg", data: "AAAA" });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe("toChatError: cùng bộ mã với KieChat để câu báo cho người dùng không đổi", () => {
+  const api = (status: number, message: string) =>
+    Anthropic.APIError.generate(status, { type: "error", error: { type: "x", message } }, message, new Headers());
+
+  it("khóa sai, sai model, thiếu quyền", () => {
+    expect(toChatError(api(401, "invalid x-api-key"))).toMatchObject({ code: 401, retryable: false });
+    expect(toChatError(api(404, "model: claude-xyz"))).toMatchObject({ code: 404, retryable: false });
+    expect(toChatError(api(403, "forbidden"))).toMatchObject({ code: 403, retryable: false });
+    expect(chatIssueKind(401)).toBe("setup");
+    expect(chatIssueKind(404)).toBe("setup");
+  });
+
+  it("hết tiền: Anthropic báo bằng HTTP 400 nên phải đổi thành 402", () => {
+    const e = toChatError(api(400, "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."));
+    expect(e).toMatchObject({ code: 402, retryable: false });
+    expect(chatIssueKind(e.code, e.message)).toBe("tokens");
+  });
+
+  it("yêu cầu sai: báo thẳng, không thử lại", () => {
+    expect(toChatError(api(400, "messages: text content blocks must be non-empty"))).toMatchObject({ code: 400, retryable: false });
+    expect(chatIssueKind(400)).toBe("rejected");
+  });
+
+  it("giới hạn tốc độ, quá tải (529), lỗi 5xx: thử lại được và xếp loại 'máy chủ AI quá tải'", () => {
+    for (const status of [429, 500, 503, 529]) {
+      const e = toChatError(api(status, "overloaded"));
+      expect(e.retryable).toBe(true);
+      expect(chatIssueKind(e.code, e.message)).toBe("busy");
+    }
+  });
+
+  it("mất kết nối và hết thời gian: mã 0, thử lại được", () => {
+    expect(toChatError(new Anthropic.APIConnectionTimeoutError())).toMatchObject({ code: 0, retryable: true });
+    expect(toChatError(new Anthropic.APIUserAbortError())).toMatchObject({ code: 0, retryable: true });
+    expect(toChatError(new Anthropic.APIConnectionError({ message: "x", cause: new TypeError("fetch failed") }))).toMatchObject({ code: 0, retryable: true });
+  });
+
+  it("lỗi không phải của SDK thì không bao giờ thử lại; ChatError có sẵn giữ nguyên", () => {
+    expect(toChatError(new TypeError("bug"))).toMatchObject({ code: 500, retryable: false });
+    const own = new ChatError("x", 429, true);
+    expect(toChatError(own)).toBe(own);
+  });
+});
+
+describe("AnthropicChat.complete", () => {
+  const reply = (over: Record<string, unknown> = {}) => ({
+    id: "msg_1",
+    type: "message",
+    role: "assistant",
+    model: "claude-haiku-5-5",
+    stop_reason: "end_turn",
+    content: [{ type: "text", text: ' {"say":"xong"} ' }],
+    usage: { input_tokens: 100, output_tokens: 20, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+    ...over,
+  });
+  const make = (res: unknown, effort?: "low" | "medium" | "high") => {
+    const create = vi.fn<(body: Record<string, unknown>, opts: { signal: AbortSignal }) => Promise<unknown>>(async () => {
+      if (res instanceof Error) throw res;
+      return res;
+    });
+    const chat = new AnthropicChat("sk-test", { client: { messages: { create } } as unknown as Anthropic, resolveImage: fakeImage, effort });
+    return { chat, create };
+  };
+  const input = (model: string) => ({ model, messages: [{ role: "system" as const, content: [t("dặn")] }, { role: "user" as const, content: [t("chào")] }] });
+
+  it("gửi đúng yêu cầu: system riêng, effort cho model 5.x, không có tham số lấy mẫu", async () => {
+    const { chat, create } = make(reply(), "low");
+    const r = await chat.complete(input("claude-haiku-5-5"));
+    expect(r).toEqual({ text: '{"say":"xong"}', promptTokens: 100, completionTokens: 20 });
+    const [body, opts] = create.mock.calls[0];
+    expect(body).toMatchObject({ model: "claude-haiku-5-5", system: "dặn", output_config: { effort: "low" } });
+    expect(body.max_tokens).toBeGreaterThanOrEqual(8000);
+    for (const k of ["temperature", "top_p", "top_k", "thinking", "prefill"]) expect(body).not.toHaveProperty(k);
+    expect(opts.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("model cũ hơn 5.x không bị gửi effort (sẽ bị Anthropic từ chối)", async () => {
+    const { chat, create } = make(reply());
+    await chat.complete(input("claude-haiku-4-5"));
+    expect(create.mock.calls[0][0]).not.toHaveProperty("output_config");
+  });
+
+  it("bỏ phần 'thinking', chỉ lấy chữ trả lời", async () => {
+    const { chat } = make(reply({ content: [{ type: "thinking", thinking: "...", signature: "s" }, { type: "text", text: "A" }, { type: "text", text: "B" }] }));
+    expect((await chat.complete(input("claude-haiku-5-5"))).text).toBe("AB");
+  });
+
+  it("tính cả token đọc từ bộ nhớ đệm vào số token đầu vào", async () => {
+    const { chat } = make(reply({ usage: { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 20, cache_read_input_tokens: 70 } }));
+    expect(await chat.complete(input("claude-haiku-5-5"))).toMatchObject({ promptTokens: 100, completionTokens: 5 });
+  });
+
+  it("trả rỗng thì thử lại được; bị từ chối an toàn thì báo thẳng", async () => {
+    await expect(make(reply({ content: [] })).chat.complete(input("claude-haiku-5-5"))).rejects.toMatchObject({ code: 200, retryable: true });
+    const refused = make(reply({ stop_reason: "refusal", content: [] })).chat.complete(input("claude-haiku-5-5"));
+    await expect(refused).rejects.toMatchObject({ code: 400, retryable: false });
+    await expect(refused).rejects.toThrow(/safety/);
+  });
+
+  it("lỗi của SDK được quy về ChatError", async () => {
+    const e = Anthropic.APIError.generate(529, { type: "error", error: { type: "overloaded_error", message: "Overloaded" } }, "Overloaded", new Headers());
+    await expect(make(e).chat.complete(input("claude-haiku-5-5"))).rejects.toMatchObject({ code: 529, retryable: true });
+  });
+});
+
+describe("RoutingChat", () => {
+  const stub = (label: string): ChatProvider => ({ complete: vi.fn(async () => ({ text: label, promptTokens: 1, completionTokens: 1 })) });
+  const messages: ChatMessage[] = [{ role: "user", content: [t("hi")] }];
+
+  it("claude-... đi Anthropic, model khác đi kie.ai", async () => {
+    const kie = stub("kie");
+    const claude = stub("claude");
+    const router = new RoutingChat(kie, () => claude);
+    expect((await router.complete({ model: "claude-haiku-5-5", messages })).text).toBe("claude");
+    expect((await router.complete({ model: "gpt-5-2", messages })).text).toBe("kie");
+  });
+
+  it("chưa có khóa Anthropic: model claude-... báo thiếu cấu hình (loại 'setup'), model khác vẫn chạy bình thường", async () => {
+    const kie = stub("kie");
+    const router = new RoutingChat(kie, () => null);
+    const err = await router.complete({ model: "claude-haiku-5-5", messages }).catch((e) => e);
+    expect(err).toBeInstanceOf(ChatError);
+    expect(err.message).toMatch(/ANTHROPIC_API_KEY/);
+    expect(chatIssueKind(err.code, err.message)).toBe("setup");
+    expect((await router.complete({ model: "gpt-5-2", messages })).text).toBe("kie");
+  });
+});

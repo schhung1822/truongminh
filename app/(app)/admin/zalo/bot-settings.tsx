@@ -84,15 +84,18 @@ export function BotSettings({ initial, tokenSet }: { initial: ZaloSettings; toke
       <Card>
         <CardHeader>
           <CardTitle>Model AI</CardTitle>
-          <CardDescription>Model chat của kie.ai dùng cho trợ lý nhận lệnh, nút “AI soạn” và kịch bản chăm sóc nhóm.</CardDescription>
+          <CardDescription>
+            Model chat dùng cho trợ lý nhận lệnh, nút “AI soạn” và kịch bản chăm sóc nhóm. Tên bắt đầu bằng “claude-” gọi thẳng Anthropic (cần ANTHROPIC_API_KEY trong .env của máy chủ), tên khác gọi qua kie.ai.
+          </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="chatModel">Model chat của kie.ai</Label>
+              <Label htmlFor="chatModel">Model chat</Label>
               <Input id="chatModel" value={v.chatModel} onChange={(e) => set("chatModel", e.target.value)} maxLength={100} className="h-10" />
               <p className="text-xs text-muted-foreground">
-                Đã thử chạy được: gpt-5-2. Một số model (ví dụ gemini-2.5-flash) kie.ai báo &quot;channel is not supported&quot;. Bấm Thử AI để kiểm tra model trước khi dùng. Danh sách model ở kie.ai/market.
+                Gọi thẳng Anthropic, độc lập với kie.ai: claude-haiku-5-5 (rẻ, nhanh) hoặc claude-sonnet-5-5 (kỹ hơn, đắt hơn). Qua kie.ai đã thử chạy được: gpt-5-2; một số model (ví dụ gemini-2.5-flash) kie.ai báo &quot;channel is not supported&quot;,
+                và kie.ai không nhận tên claude-... theo đường chat này. Bấm Thử AI để kiểm tra model trước khi dùng.
               </p>
             </div>
             <div className="flex items-end">
@@ -107,8 +110,8 @@ export function BotSettings({ initial, tokenSet }: { initial: ZaloSettings; toke
               <Label htmlFor="chatFallbackModel">Model dự phòng (không bắt buộc)</Label>
               <Input id="chatFallbackModel" value={v.chatFallbackModel} onChange={(e) => set("chatFallbackModel", e.target.value)} maxLength={100} className="h-10" placeholder="Để trống = không dùng" />
               <p className="text-xs text-muted-foreground">
-                Khi model chính quá tải hoặc kie.ai báo lỗi mà thử lại vẫn không được, bot thử model này thay vì báo lỗi ngay. Chỉ dùng được model đã bấm Thử AI báo chạy được, và nên là model biết trả lời đúng kiểu JSON như model chính, nếu
-                không bot có thể trả lời lạc. Không đổi được lỗi hết token hay sai khóa: những lỗi đó model nào cũng gặp.
+                Khi model chính quá tải hoặc nhà cung cấp báo lỗi mà thử lại vẫn không được, bot thử model này thay vì báo lỗi ngay. Nên chọn nhà cung cấp KHÁC với model chính (ví dụ chính claude-haiku-5-5, dự phòng gpt-5-2) để một bên sập thì bên kia
+                đỡ. Chỉ dùng được model đã bấm Thử AI báo chạy được, và nên là model biết trả lời đúng kiểu JSON như model chính, nếu không bot có thể trả lời lạc. Không đổi được lỗi hết token hay sai khóa: những lỗi đó model nào cũng gặp.
               </p>
             </div>
             <div className="flex items-end">

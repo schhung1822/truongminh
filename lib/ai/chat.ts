@@ -3,6 +3,8 @@ import { getEnv } from "@/lib/env";
 import { SUPPLIER_AI_MARKER } from "@/lib/fb/supplier-ai";
 import { aiNotice, chatIssueKind, type NoticeVoice } from "./notice";
 import { ChatError } from "./chat-error";
+import { AnthropicChat } from "./anthropic-chat";
+import { RoutingChat } from "./routing";
 import { ResilientChat, type ChatPriority } from "./resilient";
 import { MATERIAL_PICK_MARKER } from "@/lib/materials/suggest";
 import { ASSISTANT_MARKER, STEP_SUFFIX, TOOL_RESULT_PREFIX } from "@/lib/zalo/agent/protocol";
@@ -15,6 +17,8 @@ import { LEARN_STYLE_MARKER } from "@/lib/design/stylize-learn";
 /**
  * Chat AI qua kie.ai (kiểu OpenAI: POST {KIE_API_BASE}/{model}/v1/chat/completions, "Authorization: Bearer <key>").
  * Dùng cho bot Zalo trả lời khách và nút "AI soạn". Mọi lượt gọi trừ credit của tài khoản kie.ai.
+ * Model tên "claude-..." thì KHÔNG đi qua kie.ai mà gọi thẳng Anthropic (lib/ai/anthropic-chat.ts, D179), tính tiền ở tài khoản
+ * Anthropic; nhờ vậy bộ não không còn cùng một cổng và cùng hạn mức với việc tạo ảnh.
  * Khi IMAGE_PROVIDER="mock" thì dùng bản giả, không gọi mạng, không tốn tiền.
  */
 
@@ -325,14 +329,22 @@ export class MockChat implements ChatProvider {
 }
 
 let instance: ChatProvider | undefined;
+let anthropic: AnthropicChat | undefined;
+
+/** Bộ gọi Anthropic (D179), tạo lần đầu cần tới; null khi máy chủ chưa có ANTHROPIC_API_KEY. */
+function anthropicProvider(env: ReturnType<typeof getEnv>): ChatProvider | null {
+  if (!env.ANTHROPIC_API_KEY) return null;
+  return (anthropic ??= new AnthropicChat(env.ANTHROPIC_API_KEY, { effort: env.ANTHROPIC_CHAT_EFFORT }));
+}
 
 export function getChatProvider(): ChatProvider {
   if (instance) return instance;
   const env = getEnv();
-  // kie.ai: bọc lớp chịu lỗi (hàng đợi chung, thử lại, cầu dao, model dự phòng). Bản giả không gọi mạng nên khỏi bọc.
+  // Model "claude-..." đi thẳng Anthropic, model khác đi kie.ai (RoutingChat), rồi cả hai được bọc lớp chịu lỗi (hàng đợi chung,
+  // thử lại, cầu dao, model dự phòng). Bản giả không gọi mạng nên khỏi bọc.
   instance =
     env.IMAGE_PROVIDER === "kie"
-      ? new ResilientChat(new KieChat(env.KIE_API_KEY!, env.KIE_API_BASE), {
+      ? new ResilientChat(new RoutingChat(new KieChat(env.KIE_API_KEY!, env.KIE_API_BASE), () => anthropicProvider(env)), {
           // đọc cài đặt bằng import động: chat.ts không được kéo CSDL vào những nơi chỉ cần các hàm thuần của nó
           fallbackModel: async () => (await import("./fallback-model")).readFallbackModel(),
         })

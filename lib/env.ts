@@ -31,6 +31,11 @@ const schema = z.object({
     .default("false")
     .transform((v) => v === "true"),
   KIE_CALLBACK_SECRET: z.string().optional(),
+  // Khóa API Anthropic (console.anthropic.com), để bộ não chat gọi thẳng Claude thay vì qua kie.ai (D179). Bỏ trống = chưa dùng
+  // được model tên "claude-...". Tuyệt đối không để lộ ra trình duyệt.
+  ANTHROPIC_API_KEY: z.string().optional(),
+  // Mức nỗ lực suy nghĩ của Claude cho mỗi lượt chat: low nhanh và rẻ hơn, high kỹ hơn nhưng chậm và tốn hơn.
+  ANTHROPIC_CHAT_EFFORT: z.enum(["low", "medium", "high"]).default("medium"),
   // Bot Zalo (gửi ảnh vào nhóm). Bỏ trống ZALO_BOT_TOKEN = tắt tính năng.
   ZALO_BOT_TOKEN: z.string().optional(),
   ZALO_API_BASE: z.url().default("https://bot-api.zaloplatforms.com"),
