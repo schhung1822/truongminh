@@ -5,9 +5,19 @@ import { CATCH_UP_MAX_MS } from "./feed";
  * mạng, nên trang cài đặt và test dùng chung được. Phần chạy thật ở group-feed.ts.
  */
 
-/** Câu mở đầu mặc định gửi vào nhóm trước ảnh (đổi được ở Kết nối > Zalo > Cài đặt chung). */
-export const DEFAULT_GROUP_FEED_TEXT = "Bên em có mẫu mới anh tham khảo";
+/**
+ * Câu mở đầu mặc định gửi vào nhóm trước ảnh (đổi được ở Kết nối > Zalo > Cài đặt chung). Trung tính, không gọi "anh": hệ thống
+ * không có dữ liệu nào cho biết người trong nhóm là anh, chị hay em (D189).
+ */
+export const DEFAULT_GROUP_FEED_TEXT = "Bên em có mẫu mới bên mình tham khảo xem ạ";
+/** Câu mặc định cũ (gọi "anh"). Nhiều máy đã lưu nó vào cài đặt khi bấm Lưu, nên đọc lại thì coi là chưa tùy chỉnh. */
+export const LEGACY_GROUP_FEED_TEXT = "Bên em có mẫu mới anh tham khảo";
 export const GROUP_FEED_TEXT_MAX = 300;
+
+/** Giá trị đã lưu của câu mở đầu: đúng câu mặc định cũ thì đổi sang câu mặc định mới, câu do người dùng tự viết thì giữ nguyên. */
+export function normalizeFeedText(stored: string): string {
+  return stored.trim() === LEGACY_GROUP_FEED_TEXT ? DEFAULT_GROUP_FEED_TEXT : stored;
+}
 
 /** Số ảnh tối đa tự vẽ lại trong 24 giờ cho mọi nhóm cộng lại (mỗi logo một ảnh): chặn lưu hàng loạt pin làm tốn tiền AI. */
 export const GROUP_FEED_DAILY_MIN = 1;

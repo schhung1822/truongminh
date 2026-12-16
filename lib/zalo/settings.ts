@@ -3,7 +3,7 @@ import { BOT_ROLES } from "./bot-roles";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { DEFAULT_PIN_FEED_CAPTION, DEFAULT_PIN_FEED_INTERVAL_SEC, PIN_FEED_INTERVAL_MAX_SEC, PIN_FEED_INTERVAL_MIN_SEC } from "@/lib/pinterest/feed";
-import { DEFAULT_GROUP_FEED_DAILY, DEFAULT_GROUP_FEED_TEXT, GROUP_FEED_DAILY_MAX, GROUP_FEED_DAILY_MIN, GROUP_FEED_TEXT_MAX } from "@/lib/pinterest/group-feed-plan";
+import { DEFAULT_GROUP_FEED_DAILY, DEFAULT_GROUP_FEED_TEXT, GROUP_FEED_DAILY_MAX, GROUP_FEED_DAILY_MIN, GROUP_FEED_TEXT_MAX, normalizeFeedText } from "@/lib/pinterest/group-feed-plan";
 import { ALERT_DEFAULTS } from "./alerts/rules";
 import { isZaloConfigured } from "./index";
 
@@ -181,7 +181,9 @@ export async function getZaloSettings(): Promise<ZaloSettings> {
       if (field.safeParse(row.value).success) merged[name] = row.value;
     }
   }
-  return merged as ZaloSettings;
+  const settings = merged as ZaloSettings;
+  settings.groupFeedText = normalizeFeedText(settings.groupFeedText);
+  return settings;
 }
 
 export async function saveZaloSettings(values: ZaloSettings): Promise<void> {

@@ -1,10 +1,30 @@
 import { describe, expect, it, vi } from "vitest";
 
+const settingRows = vi.hoisted(() => ({ rows: [] as { key: string; value: unknown }[] }));
+
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/db", () => ({ db: {} }));
+vi.mock("@/lib/db", () => ({ db: { setting: { findMany: async () => settingRows.rows } } }));
 vi.mock("./index", () => ({ isZaloConfigured: async () => true }));
 
-import { ZALO_SETTING_DEFAULTS, zaloSettingsSchema } from "./settings";
+import { DEFAULT_GROUP_FEED_TEXT, LEGACY_GROUP_FEED_TEXT } from "@/lib/pinterest/group-feed-plan";
+import { getZaloSettings, ZALO_SETTING_DEFAULTS, zaloSettingsSchema } from "./settings";
+
+describe("câu mở đầu gửi mẫu mới vào nhóm (D189)", () => {
+  it("chưa lưu gì thì dùng câu trung tính", async () => {
+    settingRows.rows = [];
+    expect((await getZaloSettings()).groupFeedText).toBe(DEFAULT_GROUP_FEED_TEXT);
+  });
+
+  it("máy đã lưu câu mặc định cũ (gọi anh) thì đọc ra câu mới, không cần migration", async () => {
+    settingRows.rows = [{ key: "zalo.groupFeedText", value: LEGACY_GROUP_FEED_TEXT }];
+    expect((await getZaloSettings()).groupFeedText).toBe(DEFAULT_GROUP_FEED_TEXT);
+  });
+
+  it("câu do người dùng tự viết thì giữ nguyên", async () => {
+    settingRows.rows = [{ key: "zalo.groupFeedText", value: "Dạ chị Lan, bên em có mẫu mới ạ" }];
+    expect((await getZaloSettings()).groupFeedText).toBe("Dạ chị Lan, bên em có mẫu mới ạ");
+  });
+});
 
 describe("cài đặt cảnh báo quản lý", () => {
   it("bộ mặc định hợp lệ: cảnh báo tắt, không ai nhận, ngưỡng token 300", () => {

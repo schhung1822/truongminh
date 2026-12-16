@@ -20,7 +20,7 @@ import { fetchPinJpeg } from "./pin-image";
  * Pin mới lưu vào board bật "Làm lại logo của khách" (cùng vòng theo dõi Pinterest của zalo-feed.ts) được xếp hàng cho từng nhóm Zalo
  * cá nhân đang nhận mẫu: nhóm đang bật trợ lý "Có khách", đã có thư mục khách, chưa tắt "nhận mẫu mới". Với mỗi nhóm, hệ thống lấy
  * 3 logo mới nhất của thư mục (tính chung mọi thương hiệu), cho AI vẽ lại theo ảnh pin (đúng cách "làm logo theo mẫu" của trợ lý và trang web),
- * rồi bộ giao việc của bot (agent/tasks.ts) gửi câu "Bên em có mẫu mới anh tham khảo" kèm ảnh vào nhóm. Không ai ra lệnh nên bộ giao
+ * rồi bộ giao việc của bot (agent/tasks.ts) gửi câu "Bên em có mẫu mới bên mình tham khảo xem ạ" kèm ảnh vào nhóm. Không ai ra lệnh nên bộ giao
  * việc không tag ai và không bao giờ báo lỗi vào nhóm (khách đọc): lỗi chỉ ghi vào nhật ký sự cố của trợ lý.
  */
 

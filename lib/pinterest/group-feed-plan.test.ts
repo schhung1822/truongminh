@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_GROUP_FEED_TEXT,
   FEED_MAX_LOGOS_PER_GROUP,
   FEED_NO_TASK_MAX_MS,
   FEED_PENDING_MAX_MS,
@@ -7,6 +8,9 @@ import {
   feedBudget,
   feedOutcome,
   feedSkipReason,
+  GROUP_FEED_TEXT_MAX,
+  LEGACY_GROUP_FEED_TEXT,
+  normalizeFeedText,
   pickFeedLogos,
   staleReason,
 } from "./group-feed-plan";
@@ -102,5 +106,24 @@ describe("staleReason", () => {
   });
   it("dòng đã xong không bị đụng tới", () => {
     expect(staleReason({ status: "SENT", queuedAt: ago(9e9), startedAt: ago(9e9), tasks: 1 }, now)).toBeNull();
+  });
+});
+
+describe("câu mở đầu gửi vào nhóm (D189)", () => {
+  it("mặc định là câu trung tính, không gọi anh/chị/em vì hệ thống không biết người trong nhóm là ai", () => {
+    expect(DEFAULT_GROUP_FEED_TEXT).toBe("Bên em có mẫu mới bên mình tham khảo xem ạ");
+    expect(DEFAULT_GROUP_FEED_TEXT).not.toMatch(/\b(anh|chị)\b/i);
+    expect(DEFAULT_GROUP_FEED_TEXT.length).toBeLessThanOrEqual(GROUP_FEED_TEXT_MAX);
+  });
+
+  it("câu mặc định cũ (gọi anh) đã lưu trong cài đặt thì đổi sang câu mới, kể cả thừa khoảng trắng", () => {
+    expect(normalizeFeedText(LEGACY_GROUP_FEED_TEXT)).toBe(DEFAULT_GROUP_FEED_TEXT);
+    expect(normalizeFeedText(`  ${LEGACY_GROUP_FEED_TEXT} `)).toBe(DEFAULT_GROUP_FEED_TEXT);
+  });
+
+  it("câu do người dùng tự viết thì giữ nguyên, kể cả khi có gọi anh", () => {
+    expect(normalizeFeedText("Dạ chị Lan, bên em có mẫu mới ạ")).toBe("Dạ chị Lan, bên em có mẫu mới ạ");
+    expect(normalizeFeedText("Bên em có mẫu mới anh tham khảo nhé")).toBe("Bên em có mẫu mới anh tham khảo nhé");
+    expect(normalizeFeedText(DEFAULT_GROUP_FEED_TEXT)).toBe(DEFAULT_GROUP_FEED_TEXT);
   });
 });

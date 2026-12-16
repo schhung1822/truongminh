@@ -41,7 +41,7 @@ function makeDeps(over: Partial<FeedDeliveryDeps> = {}) {
   const deps: FeedDeliveryDeps = {
     say,
     getClient: vi.fn().mockResolvedValue(client),
-    settings: vi.fn().mockResolvedValue({ enabled: true, groupFeedText: "Bên em có mẫu mới anh tham khảo", sendGapMs: 0 }),
+    settings: vi.fn().mockResolvedValue({ enabled: true, groupFeedText: "Bên em có mẫu mới bên mình tham khảo xem ạ", sendGapMs: 0 }),
     loadJpeg: vi.fn().mockResolvedValue(Buffer.from("jpeg")),
     gate: (fn) => fn(),
     sleep: async () => {},
@@ -66,7 +66,7 @@ describe("deliverFeed", () => {
     const fin = finish();
     await deliverFeed(task, rows, fin, deps);
     expect(say).toHaveBeenCalledTimes(1);
-    expect(say).toHaveBeenCalledWith("p:acc:g1", "Bên em có mẫu mới anh tham khảo");
+    expect(say).toHaveBeenCalledWith("p:acc:g1", "Bên em có mẫu mới bên mình tham khảo xem ạ");
     expect(client.sendPhotos).toHaveBeenCalledTimes(1);
     expect(fin).toHaveBeenCalledWith("DONE", "Gửi 2/2 ảnh", null);
     expect(settleFeed).toHaveBeenCalledWith("f1", null);
@@ -135,7 +135,7 @@ describe("deliverFeed", () => {
     await deliverFeed(task, rows, fin, deps);
     // chỉ có đúng một tin chữ vào nhóm: câu mở đầu; không có lời xin lỗi
     expect(say).toHaveBeenCalledTimes(1);
-    expect(say.mock.calls[0][1]).toBe("Bên em có mẫu mới anh tham khảo");
+    expect(say.mock.calls[0][1]).toBe("Bên em có mẫu mới bên mình tham khảo xem ạ");
     expect(fin).toHaveBeenCalledWith("FAILED", "Gửi 0/2 ảnh", expect.any(String));
     expect(logIssue).toHaveBeenCalledWith(expect.objectContaining({ detail: expect.stringContaining("0/2") }));
   });

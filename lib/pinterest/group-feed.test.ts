@@ -41,7 +41,7 @@ const m = db as unknown as {
   user: { findUnique: ReturnType<typeof vi.fn> };
   zaloBotTask: Record<"count" | "create", ReturnType<typeof vi.fn>>;
 };
-const settingsOf = (over: Record<string, unknown> = {}) => ({ enabled: true, groupFeedDailyMax: 30, groupFeedColorFrom: "logo", groupFeedText: "Bên em có mẫu mới anh tham khảo", ...over });
+const settingsOf = (over: Record<string, unknown> = {}) => ({ enabled: true, groupFeedDailyMax: 30, groupFeedColorFrom: "logo", groupFeedText: "Bên em có mẫu mới bên mình tham khảo xem ạ", ...over });
 
 const contact = { id: "c1", chatId: "p:acc:g1", chatType: "GROUP", accountId: "acc", agentMode: "CUSTOMER", sampleFeed: true, customerId: "k1", displayName: "Cà phê Gió" };
 const pin = { id: "pin1", sourceImageUrl: "https://i.pinimg.com/x.jpg", pinterestPinId: "123", board: { name: "Tem da", account: { connectedById: "admin1" } } };
