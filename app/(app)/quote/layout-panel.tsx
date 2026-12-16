@@ -14,18 +14,18 @@ export function LayoutPanel({
   logoUrl,
   title,
 }: {
-  layout: { stock: QuoteLayout["stock"] | null; placements: QuoteLayout["placements"]; label?: string };
+  layout: { stock: QuoteLayout["stock"] | null; placements: QuoteLayout["placements"]; label?: string; cut?: QuoteLayout["cut"]; segment?: boolean };
   logoUrl?: string | null;
   /** tiêu đề ghi trong file SVG và dùng đặt tên file */
   title: string;
 }) {
-  const tooMany = layout.placements.length > MAX_IMAGE_PLACEMENTS;
+  const tooMany = (layout.cut ? layout.cut.items.length : layout.placements.length) > MAX_IMAGE_PLACEMENTS;
   const [showImages, setShowImages] = useState(!!logoUrl && !tooMany);
   const stock = layout.stock;
 
   return (
     <div className="flex flex-col gap-3">
-      <LayoutPreview stock={stock} placements={layout.placements} logoUrl={logoUrl} showImages={showImages && !tooMany} />
+      <LayoutPreview stock={stock} placements={layout.placements} cut={layout.cut} segment={layout.segment} logoUrl={logoUrl} showImages={showImages && !tooMany} />
       <div className="flex flex-wrap items-center gap-3">
         {logoUrl && (
           <label className={`flex items-center gap-2 text-sm ${tooMany ? "text-muted-foreground" : ""}`}>
@@ -47,7 +47,7 @@ export function LayoutPanel({
           disabled={!stock}
           onClick={() => {
             if (!stock) return;
-            downloadSvgFile(layoutToSvg({ stock, placements: layout.placements, label: layout.label }, { title }), safeFileName(title, "svg"));
+            downloadSvgFile(layoutToSvg({ stock, placements: layout.placements, label: layout.label, cut: layout.cut, segment: layout.segment }, { title }), safeFileName(title, "svg"));
           }}
         >
           <DownloadIcon />
@@ -55,7 +55,9 @@ export function LayoutPanel({
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        Hình chỉ để xem trước cách xếp và báo giá, không phải file sản xuất. Ảnh logo trong ô là minh họa gần đúng.
+        {layout.cut
+          ? "Hình chỉ để xem trước cách xếp và báo giá, không phải file sản xuất. Đường viền là đường cắt dự kiến (nới ra khỏi logo " + `${layout.cut.offsetMm} mm).`
+          : "Hình chỉ để xem trước cách xếp và báo giá, không phải file sản xuất. Ảnh logo trong ô là minh họa gần đúng."}
       </p>
     </div>
   );

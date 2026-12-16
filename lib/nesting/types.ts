@@ -1,3 +1,4 @@
+import type { Ring } from "./cut/types";
 import type { Polygon } from "./geometry";
 
 /**
@@ -39,11 +40,29 @@ export type Placement = {
   rotation: 0 | 90;
 };
 
+/**
+ * Bố cục xếp theo VIỀN THẬT (cấp 3, lib/nesting/cut): một đường cắt dùng chung, mỗi logo chỉ lưu phép xoay và dời.
+ * Điểm p của đường cắt nằm ở R(deg)·p + (tx, ty) trên tấm (hệ y hướng xuống, cùng chiều xoay với SVG rotate()).
+ */
+export type CutPayload = {
+  /** đường cắt của MỘT logo, tọa độ mm, gốc ở góc trên-trái của khung bao nội dung logo */
+  rings: Ring[];
+  widthMm: number;
+  heightMm: number;
+  /** phần ảnh logo gốc là khung bao nội dung [x0, y0, x1, y1] (0..1), để vẽ ảnh khớp với đường cắt */
+  crop: [number, number, number, number];
+  /** đường cắt nới ra khỏi mép hình bao nhiêu mm */
+  offsetMm: number;
+  items: { deg: number; tx: number; ty: number }[];
+};
+
 /** Kết quả của MỘT phương án. */
 export type StrategyResult = {
   placements: Placement[];
   /** mô tả ngắn cho người dùng, ví dụ "Lưới thẳng 9 x 6" */
   label: string;
+  /** chỉ có với phương án xếp theo viền thật */
+  cut?: CutPayload;
 };
 
 /**
@@ -77,4 +96,6 @@ export type NestingResult = {
   warnings: string[];
   /** có lỗi thì count = 0 và đây là lời giải thích bằng tiếng Việt */
   error?: string;
+  /** bố cục theo viền thật khi phương án được chọn là xếp theo viền thật */
+  cut?: CutPayload;
 };

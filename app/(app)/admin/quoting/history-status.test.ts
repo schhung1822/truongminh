@@ -192,7 +192,7 @@ describe("configChecks", () => {
     expect(c.find((x) => x.code === "lastSheetPolicy")?.detail).toMatch(/3 vật liệu dạng tấm/);
     expect(c.find((x) => x.code === "margins")?.detail).toBe("Lề 5 mm, khe 5 mm");
     expect(c.find((x) => x.code === "sizeClass")?.detail).toBe("Cả hai cạnh không quá 10 cm là logo, lớn hơn là hình to");
-    expect(c.find((x) => x.code === "machineArea")?.detail).toBe("50 x 50 cm (khổ cuộn rộng hơn thì cảnh báo)");
+    expect(c.find((x) => x.code === "machineArea")?.detail).toBe("45 x 45 cm (khổ cuộn rộng hơn thì cảnh báo)");
     expect(c.find((x) => x.code === "commonWidths")?.detail).toBe("45 cm, 67 cm");
     expect(c.find((x) => x.code === "deadline")?.detail).toMatch(/30 phút trong giờ làm \(8:00 đến 17:30, T2 T3 T4 T5 T6 T7\)/);
   });

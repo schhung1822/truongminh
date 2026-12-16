@@ -1,4 +1,5 @@
 import type { Placement } from "@/lib/nesting";
+import type { CutPayload } from "@/lib/nesting/types";
 import { MISSING_MESSAGE } from "./missing";
 import { provisionalNote } from "./price";
 import type { ParamsSnapshot, QuoteComputation } from "./quote";
@@ -18,6 +19,8 @@ export type LayoutView = {
   stock: { widthMm: number; heightMm: number; edgeMarginMm: number; gapMm: number };
   placements: Placement[];
   candidates: { strategy: string; label: string; count: number; efficiencyPct: number }[];
+  /** đã có đường cắt thật: đường cắt dùng chung và phép xoay, dời của từng logo (không có = chỉ có khung chữ nhật) */
+  cut?: CutPayload;
 };
 
 export type SaleQuoteView =
@@ -45,15 +48,33 @@ export type SaleQuoteView =
 
 export type AdminQuoteView = (Extract<SaleQuoteView, { ok: true }> & { params: ParamsSnapshot }) | Extract<SaleQuoteView, { ok: false }>;
 
+const placementsView = (ps: Placement[]): Placement[] => ps.map((p) => ({ x: p.x, y: p.y, width: p.width, height: p.height, rotation: p.rotation }));
+
+export const cutPayloadView = (c: CutPayload): CutPayload => ({
+  rings: c.rings.map((r) => r.map(([x, y]) => [x, y] as [number, number])),
+  widthMm: c.widthMm,
+  heightMm: c.heightMm,
+  crop: [c.crop[0], c.crop[1], c.crop[2], c.crop[3]],
+  offsetMm: c.offsetMm,
+  items: c.items.map((i) => ({ deg: i.deg, tx: i.tx, ty: i.ty })),
+});
+
 function layoutOf(c: Extract<QuoteComputation, { ok: true }>): LayoutView | null {
-  if (!c.nesting || !c.stock) return null;
-  return {
-    strategy: c.nesting.strategy,
-    label: c.nesting.label,
-    stock: { ...c.stock },
-    placements: c.nesting.placements.map((p) => ({ x: p.x, y: p.y, width: p.width, height: p.height, rotation: p.rotation })),
-    candidates: c.nesting.candidates.map((k) => ({ strategy: k.strategy, label: k.label, count: k.count, efficiencyPct: k.efficiencyPct })),
-  };
+  if (c.nesting && c.stock) {
+    return {
+      strategy: c.nesting.strategy,
+      label: c.nesting.label,
+      stock: { ...c.stock },
+      placements: placementsView(c.nesting.placements),
+      candidates: c.nesting.candidates.map((k) => ({ strategy: k.strategy, label: k.label, count: k.count, efficiencyPct: k.efficiencyPct })),
+      ...(c.nesting.cut ? { cut: cutPayloadView(c.nesting.cut) } : {}),
+    };
+  }
+  // cuộn cắt từng đoạn, xếp hàng lối: cho xem MỘT đoạn (rộng bằng khổ cuộn, dài bằng đoạn)
+  if (c.rollCut) {
+    return { strategy: "roll-cut", label: c.rollCut.label, stock: { ...c.rollCut.stock }, placements: placementsView(c.rollCut.placements), candidates: [], ...(c.rollCut.cut ? { cut: cutPayloadView(c.rollCut.cut) } : {}) };
+  }
+  return null;
 }
 
 function failure(c: Exclude<QuoteComputation, { ok: true }>): Extract<SaleQuoteView, { ok: false }> {
@@ -75,6 +96,7 @@ export const rollOptionView = (o: RollOption): RollOption => ({
   mmPerLogo: o.mmPerLogo,
   logosPerMeter: o.logosPerMeter,
   overMachineWidth: o.overMachineWidth,
+  ...(o.cut ? { cut: true as const } : {}),
 });
 
 export const lineView = (l: QuoteLine): QuoteLine => ({

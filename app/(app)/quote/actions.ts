@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
+import type { CutNestMode } from "@/lib/quoting/cut-nest-server";
 import {
   acknowledgeRequote,
   compareMaterials,
@@ -47,7 +48,7 @@ const requestSchema = z.object({
   complexity: z.enum(COMPLEXITY_LEVELS),
   quantities: z.array(z.number().int().min(1).max(10_000_000)).max(12).optional(),
   /** sale tự chọn khổ + hướng cho vật liệu cuộn; bỏ trống = tự chọn rẻ nhất */
-  rollChoice: z.object({ widthMm: z.number().positive().max(MAX_MM), rotated: z.boolean() }).nullish(),
+  rollChoice: z.object({ widthMm: z.number().positive().max(MAX_MM), rotated: z.boolean(), cut: z.boolean().optional() }).nullish(),
 });
 
 const calcSchema = requestSchema.extend({
@@ -78,7 +79,7 @@ function toRequest(p: z.infer<typeof requestSchema>): QuoteRequest {
     heightMm: p.heightMm ?? null,
     complexity: p.complexity,
     quantities: p.quantities && p.quantities.length > 0 ? p.quantities : undefined,
-    rollChoice: p.rollChoice ?? null,
+    rollChoice: p.rollChoice ? { widthMm: p.rollChoice.widthMm, rotated: p.rollChoice.rotated, ...(p.rollChoice.cut ? { cut: true } : {}) } : null,
   };
 }
 
@@ -97,6 +98,18 @@ function refreshQuotes() {
 export type CalculateResult = { error: string } | { data: QuoteResponse; quantities: number[] | null };
 
 export async function calculateQuoteAction(input: unknown): Promise<CalculateResult> {
+  return calculate(input, "cached");
+}
+
+/**
+ * Tính lại báo giá với đường cắt thật của logo (đọc ảnh, chậm vài giây, mỗi lần một việc). Máy khách gọi sau khi
+ * calculateQuoteAction trả engine.state = "pending"; kết quả thay cho bản tính bằng khung chữ nhật quanh logo và được nhớ cho các lần sau.
+ */
+export async function refineQuoteAction(input: unknown): Promise<CalculateResult> {
+  return calculate(input, "run");
+}
+
+async function calculate(input: unknown, cut: CutNestMode): Promise<CalculateResult> {
   const user = await requireUser();
   const parsed = calcSchema.safeParse(input);
   if (!parsed.success) return { error: BAD_INPUT };
@@ -115,7 +128,7 @@ export async function calculateQuoteAction(input: unknown): Promise<CalculateRes
       }
     }
 
-    const res = await quoteForUser(actor, { ...req, quantities: quantities ?? undefined });
+    const res = await quoteForUser(actor, { ...req, quantities: quantities ?? undefined }, { cut });
     if ("error" in res) return res;
     return { data: res, quantities };
   } catch (e) {

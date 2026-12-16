@@ -89,8 +89,9 @@ export const QUOTE_DEFAULTS = {
   sizeClassMaxMm: 100,
   priceTolerancePct: 10,
   measureDeadlineMinutes: 30,
-  machineWorkWidthMm: 500,
-  machineWorkHeightMm: 500,
+  /** vùng làm việc của máy laser (mm): 450 x 450. Cuộn được cắt từng đoạn dài bằng chiều này, xếp hàng lối như công cụ Xếp hình decal */
+  machineWorkWidthMm: 450,
+  machineWorkHeightMm: 450,
   /** giờ làm tính bằng phút từ 0:00 (giờ Việt Nam): 8:00 đến 17:30 */
   workStartMinute: 8 * 60,
   workEndMinute: 17 * 60 + 30,
@@ -228,6 +229,11 @@ export type RollOption = {
   logosPerMeter: number;
   /** khổ rộng hơn bề ngang vùng làm việc của máy (chỉ cảnh báo) */
   overMachineWidth: boolean;
+  /**
+   * Cắt từng đoạn, xếp hàng lối: cuộn được cắt lần lượt từng đoạn nằm gọn trong vùng làm việc của máy, mỗi đoạn xếp hàng lối như công cụ Xếp hình decal.
+   * Khi đó `perRow` là số logo mỗi ĐOẠN, `rowPitchMm` là chiều dài một đoạn và `rows` là số đoạn. Không có = công thức hàng ngang (D135).
+   */
+  cut?: true;
 };
 
 /** Giá của một mốc số lượng. */

@@ -79,6 +79,54 @@ describe("layoutToSvg", () => {
   });
 });
 
+describe("layoutToSvg theo viền thật", () => {
+  const cut = {
+    rings: [
+      [
+        [0, 0],
+        [30, 0],
+        [15, 26],
+      ],
+    ] as [number, number][][],
+    widthMm: 30,
+    heightMm: 26,
+    crop: [0, 0, 1, 1] as [number, number, number, number],
+    offsetMm: 1.5,
+    items: [
+      { deg: 0, tx: 10, ty: 10 },
+      { deg: 0, tx: 50, ty: 10 },
+      { deg: 90, tx: 100, ty: 10 },
+      { deg: 180, tx: 140, ty: 36 },
+    ],
+  };
+
+  it("khai báo đường cắt một lần và vẽ mỗi logo bằng một <use> có xoay", () => {
+    const svg = layoutToSvg({ stock, placements: [], cut }, { title: "Cuộn" });
+    expect(count(svg, /<path id="cut-shape"/g)).toBe(1);
+    expect(count(svg, /<use /g)).toBe(4);
+    expect(svg).toContain('transform="translate(10 10)"');
+    expect(svg).toContain("translate(100 10) rotate(90)");
+    expect(svg).toContain("translate(140 36) rotate(180)");
+    expect(count(svg, /data-rotation="0"/g)).toBe(2);
+  });
+
+  it("đếm logo từ viền thật; chỉ cuộn cắt từng đoạn mới ghi 'Đoạn', tấm vẫn ghi 'Tấm'", () => {
+    expect(layoutToSvg({ stock, placements: [], cut })).toContain("Tấm 60 x 40 cm");
+    const svg = layoutToSvg({ stock, placements: [], cut, segment: true });
+    expect(svg).toContain("Đoạn 60 x 40 cm");
+    expect(svg).toContain("4 logo");
+    expect(svg).toContain("xếp thẳng (2)");
+    expect(svg).toContain("xoay (2)");
+    expect(svg).not.toContain("NaN");
+  });
+
+  it("bỏ qua vị trí hỏng trong dữ liệu cắt", () => {
+    const svg = layoutToSvg({ stock, placements: [], cut: { ...cut, items: [...cut.items, { deg: Number.NaN, tx: 0, ty: 0 }] } });
+    expect(count(svg, /<use /g)).toBe(4);
+    expect(svg).not.toContain("NaN");
+  });
+});
+
 describe("escapeXml", () => {
   it("thoát đủ năm ký tự và bỏ ký tự điều khiển", () => {
     expect(escapeXml(`&<>"'`)).toBe("&amp;&lt;&gt;&quot;&apos;");

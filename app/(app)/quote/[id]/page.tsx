@@ -52,7 +52,9 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
   const processList = quote.processes.map((p) => p.process);
   const openRequest = quote.measureRequests.find((r) => r.status === "OPEN") ?? null;
   const unmeasured = quote.processes.filter((p) => p.source !== "MEASURED");
-  const hasLayout = quote.form === "SHEET" && quote.layout.stock !== null && quote.layout.placements.length > 0;
+  // cuộn cắt từng đoạn: có đường cắt thật thì vẽ đường cắt, chưa có (đường cắt tạm) thì vẽ khung chữ nhật quanh logo
+  const rollCutLayout = quote.form === "ROLL" && quote.layout.strategy === "roll-cut";
+  const hasLayout = (quote.form === "SHEET" || rollCutLayout) && quote.layout.stock !== null && quote.layout.placements.length > 0;
   const rollLines = quote.lines.filter((l) => l.rollOptions.length > 0);
   const tolerance = quote.tolerancePct;
 
@@ -218,11 +220,11 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
       {hasLayout && (
         <Card>
           <CardHeader>
-            <CardTitle>Bố cục xếp logo trên tấm</CardTitle>
-            <CardDescription>Đúng như lúc lập báo giá, không đổi khi thông số tấm thay đổi sau này.</CardDescription>
+            <CardTitle>{rollCutLayout ? "Bố cục một đoạn cuộn" : "Bố cục xếp logo trên tấm"}</CardTitle>
+            <CardDescription>{rollCutLayout ? "Cuộn được cắt lần lượt từng đoạn như hình dưới. " : ""}Đúng như lúc lập báo giá, không đổi khi thông số tấm thay đổi sau này.</CardDescription>
           </CardHeader>
           <CardContent>
-            <LayoutPanel layout={{ stock: quote.layout.stock, placements: quote.layout.placements, label: quote.layout.label }} logoUrl={logoUrl} title={`${brandName} · ${quote.materialLabel} · logo ${sizeText}`} />
+            <LayoutPanel layout={{ stock: quote.layout.stock, placements: quote.layout.placements, label: quote.layout.label, cut: quote.layout.cut, segment: rollCutLayout }} logoUrl={logoUrl} title={`${brandName} · ${quote.materialLabel} · logo ${sizeText}`} />
           </CardContent>
         </Card>
       )}

@@ -18,6 +18,7 @@ import {
   calculateQuoteAction,
   compareMaterialsAction,
   probeLogoAction,
+  refineQuoteAction,
   saveQuoteAction,
   type CompareItem,
 } from "./actions";
@@ -44,7 +45,7 @@ type ResultState = {
   logoUrl: string;
 };
 
-type RollChoice = { widthMm: number; rotated: boolean };
+type RollChoice = { widthMm: number; rotated: boolean; cut?: boolean };
 
 export type QuoteToolProps = {
   customers: CustomerOption[];
@@ -143,6 +144,10 @@ export function QuoteTool({ customers, materials, samples, standardQuantities, i
   const [result, setResult] = useState<ResultState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [calcPending, startCalc] = useTransition();
+  /** đang dựng đường cắt thật của logo (bước 2 của lần tính): giá hiện tại tính theo khung chữ nhật quanh logo, vài giây nữa có thể lệch chút ít */
+  const [refining, setRefining] = useState(false);
+  /** số thứ tự lần tính mới nhất; kết quả của lần cũ về muộn thì bỏ */
+  const calcSeq = useRef(0);
 
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [compare, setCompare] = useState<{ items: CompareItem[]; primaryId: string } | null>(null);
@@ -212,6 +217,8 @@ export function QuoteTool({ customers, materials, samples, standardQuantities, i
   }
 
   function resetForLogo() {
+    calcSeq.current++;
+    setRefining(false);
     setResult(null);
     setError(null);
     setCompare(null);
@@ -238,21 +245,39 @@ export function QuoteTool({ customers, materials, samples, standardQuantities, i
     const roll = choice === undefined ? rollChoice : choice;
     const sig = JSON.stringify([logoId, materialId, widthMm, heightAuto ? null : heightMm, complexity, qty.values, useStandard, roll]);
     const used = { logoId: logo!.id, materialId, complexity, rollChoice: roll, brandName: logo!.brand.name, logoUrl: logo!.url };
+    const seq = ++calcSeq.current;
+    const input = {
+      logoId: used.logoId,
+      materialId: used.materialId,
+      widthMm,
+      heightMm: heightAuto ? null : heightMm,
+      complexity: used.complexity,
+      rollChoice: used.rollChoice,
+      quantities: qty.values.length > 0 ? qty.values : undefined,
+      includeStandard: useStandard,
+    };
+    setRefining(false);
     startCalc(async () => {
-      const r = await calculateQuoteAction({
-        logoId: used.logoId,
-        materialId: used.materialId,
-        widthMm,
-        heightMm: heightAuto ? null : heightMm,
-        complexity: used.complexity,
-        rollChoice: used.rollChoice,
-        quantities: qty.values.length > 0 ? qty.values : undefined,
-        includeStandard: useStandard,
-      });
+      const r = await calculateQuoteAction(input);
+      if (seq !== calcSeq.current) return;
       if ("error" in r) return setError(r.error);
       setResult({ data: r.data, quantities: r.quantities, signature: sig, logoId: used.logoId, materialId: used.materialId, complexity: used.complexity, rollChoice: used.rollChoice, brandName: used.brandName, logoUrl: used.logoUrl });
       setSaved(null);
       setSaveError(null);
+      // Chưa có đường cắt thật của logo: giá trên tính theo khung chữ nhật quanh logo. Dựng nốt ở máy chủ (vài giây) rồi thay bảng giá và bố cục.
+      if (r.data.engine.state === "pending") {
+        setRefining(true);
+        refineQuoteAction(input)
+          .then((x) => {
+            if (seq !== calcSeq.current) return;
+            setRefining(false);
+            if ("error" in x) return; // giữ bảng giá xếp lưới
+            setResult((prev) => (prev && prev.signature === sig ? { ...prev, data: x.data, quantities: x.quantities } : prev));
+          })
+          .catch(() => {
+            if (seq === calcSeq.current) setRefining(false);
+          });
+      }
     });
   }
 
@@ -290,7 +315,7 @@ export function QuoteTool({ customers, materials, samples, standardQuantities, i
   }
 
   function save() {
-    if (!result || !result.data.view.ok || stale) return;
+    if (!result || !result.data.view.ok || stale || refining) return;
     setSaveError(null);
     const snapshot = result;
     startSave(async () => {
@@ -331,7 +356,7 @@ export function QuoteTool({ customers, materials, samples, standardQuantities, i
           disabled={savePending}
           className="h-9 min-w-44 flex-1 sm:max-w-xs"
         />
-        <Button type="button" className="h-9" onClick={save} disabled={savePending || stale || savedHere}>
+        <Button type="button" className="h-9" onClick={save} disabled={savePending || stale || savedHere || refining}>
           {savePending ? <Loader2Icon className="animate-spin" /> : savedHere ? <CheckIcon /> : <SaveIcon />}
           {savePending ? "Đang lưu..." : savedHere ? "Đã lưu" : "Lưu báo giá"}
         </Button>
@@ -525,6 +550,13 @@ export function QuoteTool({ customers, materials, samples, standardQuantities, i
         <div ref={resultRef} className="scroll-mt-20" aria-live="polite" aria-busy={calcPending}>
           {result ? (
             <div className={calcPending ? "opacity-60 transition-opacity" : "transition-opacity"}>
+              {refining && (
+                <p role="status" className="mb-3 flex items-center gap-2 rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">
+                  <Loader2Icon className="size-4 shrink-0 animate-spin" aria-hidden />
+                  Đang dựng đường cắt thật của logo (vài giây). Bảng giá bên dưới đã xếp hàng lối theo khung chữ nhật quanh logo; số logo có thể lệch chút ít sau đó.
+                </p>
+              )}
+              {!refining && result.data.engine.state === "failed" && result.data.view.ok && <p className="mb-3 text-xs text-muted-foreground">Chưa dựng được đường cắt thật của logo ({result.data.engine.message ?? "lỗi không rõ"}), bảng giá đang xếp hàng lối theo khung chữ nhật quanh logo.</p>}
               <QuoteResultView data={result.data} brandName={result.brandName} logoUrl={result.logoUrl} stale={stale} rollChoice={result.rollChoice} onApplySuggestion={applySuggestion} onChooseRoll={chooseRoll} footer={saveBar} />
             </div>
           ) : calcPending ? (

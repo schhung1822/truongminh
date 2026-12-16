@@ -3,8 +3,10 @@ import Link from "next/link";
 import { requireAdmin } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { isZaloConfigured } from "@/lib/zalo";
+import { loadAlertOverview } from "@/lib/zalo/alerts/overview";
 import { getZaloSettings } from "@/lib/zalo/settings";
 import { cn } from "@/lib/utils";
+import { AlertSettings } from "../../../zalo/alert-settings";
 import { BotSettings } from "../../../zalo/bot-settings";
 import { CareSettings } from "../../../zalo/care-settings";
 import { GroupsSettings } from "../../../zalo/groups-settings";
@@ -56,6 +58,7 @@ const SECTIONS = [
   { key: "gui-anh", label: "Gửi ảnh vào nhóm" },
   { key: "lenh", label: "Ghép nối và lệnh gõ" },
   { key: "cham-soc", label: "Chăm sóc nhóm" },
+  { key: "canh-bao", label: "Cảnh báo quản lý" },
   { key: "don-dep", label: "Dọn dữ liệu" },
 ] as const;
 type SectionKey = (typeof SECTIONS)[number]["key"];
@@ -100,6 +103,7 @@ export default async function ZaloSettingsPage({ searchParams }: { searchParams:
           {section === "gui-anh" && <GroupsSettings initial={settings} tokenSet={configured} />}
           {section === "lenh" && <StaffSettings initial={settings} />}
           {section === "cham-soc" && <CareSettings initial={settings} tokenSet={configured} />}
+          {section === "canh-bao" && <AlertSettings initial={settings} tokenSet={configured} overview={await loadAlertOverview()} />}
           {section === "don-dep" && <CleanupCard messages={await db.zaloMessage.count()} />}
         </div>
       </div>

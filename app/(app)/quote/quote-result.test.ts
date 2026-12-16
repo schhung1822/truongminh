@@ -35,7 +35,7 @@ const logo = { widthMm: 50, heightMm: 50, ratio: 1, perimeterMm: 200, areaMm2: 2
 const render = (view: QuoteResponse["view"], suggestions: QuoteResponse["suggestions"] = []) =>
   renderToStaticMarkup(
     createElement(QuoteResultView, {
-      data: { view, logo, suggestions, materialLabel: "M01 · Decal thử", configVersion: 1 },
+      data: { view, logo, suggestions, materialLabel: "M01 · Decal thử", configVersion: 1, engine: { state: "none" } },
       brandName: "Thương hiệu thử",
       logoUrl: "/api/files/logos/x/normalized.png",
       stale: false,

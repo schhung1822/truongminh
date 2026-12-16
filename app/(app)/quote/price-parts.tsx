@@ -204,7 +204,7 @@ export function RollOptionsTable({ options, usedKey, onChoose, disabled }: { opt
         <TableHeader>
           <TableRow>
             <TableHead>Khổ</TableHead>
-            <TableHead>Hướng</TableHead>
+            <TableHead>Cách xếp</TableHead>
             <TableHead className="text-right">Logo mỗi hàng</TableHead>
             <TableHead className="text-right">Số hàng</TableHead>
             <TableHead className="text-right">Chiều dài</TableHead>
@@ -227,9 +227,26 @@ export function RollOptionsTable({ options, usedKey, onChoose, disabled }: { opt
                     </span>
                   )}
                 </TableCell>
-                <TableCell>{o.rotated ? "Xoay 90°" : "Không xoay"}</TableCell>
-                <TableCell className="text-right tabular-nums">{fmtInt(o.perRow)}</TableCell>
-                <TableCell className="text-right tabular-nums">{fmtInt(o.rows)}</TableCell>
+                <TableCell className="whitespace-normal">
+                  {o.cut ? (
+                    <>
+                      Xếp hàng lối
+                      <span className="block text-xs text-muted-foreground">cắt từng đoạn {fmtInt(o.rowPitchMm)} mm</span>
+                    </>
+                  ) : o.rotated ? (
+                    "Xoay 90°"
+                  ) : (
+                    "Không xoay"
+                  )}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {fmtInt(o.perRow)}
+                  {o.cut && <span className="block text-xs text-muted-foreground">mỗi đoạn</span>}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {fmtInt(o.rows)}
+                  {o.cut && <span className="block text-xs text-muted-foreground">đoạn</span>}
+                </TableCell>
                 <TableCell className="text-right tabular-nums">
                   {meters(o.billableMm)}
                   {o.billableMm !== o.lengthMm && <span className="block text-xs text-muted-foreground">cắt {meters(o.lengthMm)}</span>}

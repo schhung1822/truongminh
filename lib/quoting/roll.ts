@@ -44,7 +44,8 @@ export type RollLayout = {
 /** Phương án kèm số tiền chính xác (để so sánh và lưu). */
 export type RollOptionCalc = RollOption & { amountExact: string };
 
-export const rollKey = (o: { widthMm: number; rotated: boolean }): string => `${o.widthMm}:${o.rotated ? 90 : 0}`;
+/** Khóa của một phương án cuộn. Phương án cắt từng đoạn (xếp hàng lối) có đuôi ":c" để không lẫn với công thức hàng ngang cùng khổ. */
+export const rollKey = (o: { widthMm: number; rotated: boolean; cut?: boolean }): string => `${o.widthMm}:${o.rotated ? 90 : 0}${o.cut ? ":c" : ""}`;
 
 /** Khổ cuộn để hiển thị: lưu mm, hiện cm kiểu Việt ("45 cm", "45,5 cm"). */
 export const rollWidthText = (widthMm: number): string => `${String(Math.round(widthMm * 10) / 100).replace(".", ",")} cm`;
@@ -111,12 +112,67 @@ export function rollOption(l: RollLayout, quantity: number, i: Pick<RollInput, "
   };
 }
 
-/** Rẻ nhất trước; hòa thì chiều dài ngắn hơn, rồi khổ nhỏ hơn, rồi không xoay. */
-function better(a: RollOptionCalc, b: RollOptionCalc): number {
-  return new D(a.amountExact).cmp(b.amountExact) || a.lengthMm - b.lengthMm || a.widthMm - b.widthMm || Number(a.rotated) - Number(b.rotated);
+/** Rẻ nhất trước; hòa thì chiều dài ngắn hơn, rồi khổ nhỏ hơn, rồi không xoay, rồi công thức hàng ngang trước cắt theo viền. */
+export function betterRollOption(a: RollOptionCalc, b: RollOptionCalc): number {
+  return new D(a.amountExact).cmp(b.amountExact) || a.lengthMm - b.lengthMm || a.widthMm - b.widthMm || Number(a.rotated) - Number(b.rotated) || Number(!!a.cut) - Number(!!b.cut);
 }
 
 /** Mọi phương án cho một số lượng, tốt nhất đứng đầu. Rỗng nghĩa là logo không lọt khổ. */
 export function rollOptions(i: RollInput, quantity: number, layouts: RollLayout[] = rollLayouts(i)): RollOptionCalc[] {
-  return layouts.map((l) => rollOption(l, quantity, i)).sort(better);
+  return layouts.map((l) => rollOption(l, quantity, i)).sort(betterRollOption);
+}
+
+/** Một đoạn cuộn đã xếp hàng lối: bố cục trong vùng làm việc của máy (rộng bằng khổ, dài `heightMm`). */
+export type RollCutSegment = {
+  widthMm: number;
+  pricePerMeter: number;
+  /** lề dọc theo chiều dài cuộn đã dùng khi xếp (tính theo đường cắt) */
+  marginMm: number;
+  /** đáy (y lớn nhất) của từng hình trong đoạn, tăng dần */
+  bottomsMm: number[];
+  overMachineWidth: boolean;
+};
+
+/** Chiều dài một đoạn đầy: hình thấp nhất cộng lề dưới, làm tròn lên tới mm. */
+export const rollCutSegmentLength = (s: Pick<RollCutSegment, "bottomsMm" | "marginMm">): number => Math.ceil(s.bottomsMm[s.bottomsMm.length - 1] + s.marginMm - 1e-9);
+
+/**
+ * Phương án cắt TỪNG ĐOẠN, xếp hàng lối (xưởng cắt cuộn từng đoạn trong vùng làm việc của máy, nên cuộn xử lý như một chuỗi tấm).
+ *
+ *   n        = số logo mỗi đoạn đầy (đã xếp hàng lối, lấp đầy đoạn)
+ *   seg      = chiều dài một đoạn đầy = đáy hình thấp nhất + lề
+ *   đoạn đầy = floor(q / n); còn lại r = q - đoạn đầy x n
+ *   đoạn cuối chỉ cần tới hình thứ r (xếp từ trên xuống) = min(seg, đáy hình thứ r + lề)
+ *   chiều dài = đoạn đầy x seg + đoạn cuối;  tính tiền = chiều dài x (1 + hao hụt %), nhân giá 1 mét
+ *
+ * Mỗi đoạn có lề đầu và cuối riêng nên chiều dài này thận trọng hơn công thức hàng ngang (chỉ cộng lề một lần). null = đoạn không có hình nào.
+ * Lề và khe của đoạn tính từ đường cắt (như công cụ Xếp hình decal), không cộng thêm phần đường cắt nới ra khỏi hình in.
+ */
+export function rollCutOption(s: RollCutSegment, quantity: number, wastePct: number): RollOptionCalc | null {
+  if (!Number.isInteger(quantity) || quantity < 1) throw new PricingError("Số lượng phải là số nguyên lớn hơn 0.");
+  const n = s.bottomsMm.length;
+  if (n < 1) return null;
+  const seg = rollCutSegmentLength(s);
+  const full = Math.floor(quantity / n);
+  const rest = quantity - full * n;
+  const tail = rest > 0 ? Math.min(seg, Math.ceil(s.bottomsMm[rest - 1] + s.marginMm - 1e-9)) : 0;
+  const length = new D(full).times(seg).plus(tail);
+  const billable = length.times(new D(1).plus(new D(wastePct).div(100)));
+  const amount = billable.div(1000).times(s.pricePerMeter);
+  const mmPerLogo = new D(seg).div(n);
+  return {
+    widthMm: s.widthMm,
+    rotated: false,
+    perRow: n,
+    rowPitchMm: seg,
+    rows: full + (rest > 0 ? 1 : 0),
+    lengthMm: length.toNumber(),
+    billableMm: billable.toNumber(),
+    amount: amount.toNumber(),
+    amountExact: amount.toString(),
+    mmPerLogo: mmPerLogo.toNumber(),
+    logosPerMeter: new D(1000).div(mmPerLogo).floor().toNumber(),
+    overMachineWidth: s.overMachineWidth,
+    cut: true,
+  };
 }

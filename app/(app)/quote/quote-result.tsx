@@ -99,9 +99,9 @@ export function QuoteResultView({
   /** thông số trong form đã đổi sau lần tính này */
   stale: boolean;
   /** khổ sale đã tự chọn cho lần tính này (null = hệ thống chọn rẻ nhất cho từng mốc) */
-  rollChoice: { widthMm: number; rotated: boolean } | null;
+  rollChoice: { widthMm: number; rotated: boolean; cut?: boolean } | null;
   onApplySuggestion: (s: SizeSuggestion) => void;
-  onChooseRoll: (choice: { widthMm: number; rotated: boolean } | null) => void;
+  onChooseRoll: (choice: { widthMm: number; rotated: boolean; cut?: boolean } | null) => void;
   /** đặt cạnh nút sao chép bảng giá, ví dụ ô ghi chú và nút Lưu báo giá */
   footer?: React.ReactNode;
 }) {
@@ -200,13 +200,13 @@ export function QuoteResultView({
           {view.form === "ROLL" && optionLine && (
             <Collapsible
               title="Phương án khổ cuộn"
-              hint={usedRoll ? `(đang dùng khổ ${rollWidthText(usedRoll.widthMm)}${usedRoll.rotated ? ", xoay 90°" : ""}; mở để đổi khổ khi hết cuộn)` : undefined}
+              hint={usedRoll ? `(đang dùng khổ ${rollWidthText(usedRoll.widthMm)}${usedRoll.cut ? ", cắt từng đoạn, xếp hàng lối" : usedRoll.rotated ? ", xoay 90°" : ""}; mở để đổi khổ khi hết cuộn)` : undefined}
               open={rollOpen}
               onOpenChange={setRollOpen}
             >
               <p className="text-xs text-muted-foreground">
                 {rollChoice
-                  ? `Bạn đang tự chọn khổ ${rollWidthText(rollChoice.widthMm)}${rollChoice.rotated ? ", xoay 90°" : ""} cho mọi mốc.`
+                  ? `Bạn đang tự chọn khổ ${rollWidthText(rollChoice.widthMm)}${rollChoice.cut ? ", cắt từng đoạn, xếp hàng lối" : rollChoice.rotated ? ", xoay 90°" : ""} cho mọi mốc.`
                   : "Mỗi mốc số lượng tự lấy khổ rẻ nhất. Hết cuộn khổ đó thì bấm Dùng khổ này ở khổ khác để tính lại."}
               </p>
               <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -228,7 +228,7 @@ export function QuoteResultView({
                 options={optionLine.rollOptions}
                 usedKey={optionLine.roll ? rollKey(optionLine.roll) : null}
                 disabled={stale}
-                onChoose={(o: RollOption) => onChooseRoll({ widthMm: o.widthMm, rotated: o.rotated })}
+                onChoose={(o: RollOption) => onChooseRoll({ widthMm: o.widthMm, rotated: o.rotated, ...(o.cut ? { cut: true } : {}) })}
               />
             </Collapsible>
           )}
@@ -236,12 +236,15 @@ export function QuoteResultView({
           {view.layout && (
             <Card>
               <CardHeader>
-                <CardTitle>Bố cục xếp logo trên tấm</CardTitle>
-                <CardDescription>{data.materialLabel}</CardDescription>
+                <CardTitle>{view.layout.strategy === "roll-cut" ? "Bố cục một đoạn cuộn" : "Bố cục xếp logo trên tấm"}</CardTitle>
+                <CardDescription>
+                  {data.materialLabel}
+                  {view.layout.strategy === "roll-cut" ? ". Cuộn được cắt lần lượt từng đoạn nằm gọn trong vùng làm việc của máy." : ""}
+                </CardDescription>
               </CardHeader>
               <CardContent>
                 <LayoutPanel
-                  layout={{ stock: view.layout.stock, placements: view.layout.placements, label: view.layout.label }}
+                  layout={{ stock: view.layout.stock, placements: view.layout.placements, label: view.layout.label, cut: view.layout.cut, segment: view.layout.strategy === "roll-cut" }}
                   logoUrl={logoUrl}
                   title={`${brandName ? `${brandName} · ` : ""}${data.materialLabel} · logo ${sizeText}`}
                 />

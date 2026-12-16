@@ -21,4 +21,7 @@ export async function register() {
   // vòng theo dõi pin mới trên Pinterest để bot gửi vào nhóm Zalo (chỉ gọi Pinterest khi có board đang được theo dõi)
   const { startPinFeedWatcher } = await import("@/lib/pinterest/zalo-feed");
   startPinFeedWatcher();
+  // cảnh báo cho quản lý qua Zalo (D187): token kie.ai thấp, Zalo cá nhân mất kết nối, kie.ai lỗi nhiều, máy chủ có vấn đề. Mặc định tắt.
+  const { startAlertWatcher } = await import("@/lib/zalo/alerts/watcher");
+  startAlertWatcher();
 }

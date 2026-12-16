@@ -1113,7 +1113,7 @@ model QuoteSettings {
   sizeClassMaxMm         Float? // cả hai cạnh không vượt số này là "logo", ngược lại "hình to" (mặc định 100)
   priceTolerancePct      Float? // giữ giá đã gửi khi giá sau đo chênh không quá ±số này (mặc định 10)
   measureDeadlineMinutes Int? // hạn xử lý yêu cầu đo, tính trong giờ làm (mặc định 30)
-  machineWorkWidthMm     Float? // vùng làm việc máy laser (mặc định 500 x 500); khổ cuộn rộng hơn thì chỉ cảnh báo
+  machineWorkWidthMm     Float? // vùng làm việc máy laser (mặc định 450 x 450); khổ cuộn rộng hơn thì chỉ cảnh báo
   machineWorkHeightMm    Float?
   workStartMinute        Int? // giờ làm, phút tính từ 0:00 giờ Việt Nam (mặc định 480 = 8:00)
   workEndMinute          Int? // (mặc định 1050 = 17:30)

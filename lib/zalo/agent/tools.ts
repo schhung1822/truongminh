@@ -1607,7 +1607,7 @@ const tinhGia: ToolDef<QuoteArgs> = {
     const saveable: { materialId: string; materialLabel: string }[] = [];
     let size: { widthMm: number; heightMm: number; warnings: string[] } | null = null;
     for (const m of materials.values()) {
-      const r = await quoteForUser(actor, { logoId, materialId: m.id, widthMm, heightMm, complexity, quantities: quantities.length > 0 ? quantities : undefined }, { suggest: false });
+      const r = await quoteForUser(actor, { logoId, materialId: m.id, widthMm, heightMm, complexity, quantities: quantities.length > 0 ? quantities : undefined }, { suggest: false, cut: "run" }); // "run": giá báo trong tin phải khớp báo giá được lưu sau đó (lưu cũng tính đủ)
       if ("error" in r) return { final: `Em chưa tính được giá: ${r.error}` };
       size ??= { widthMm: r.logo.widthMm, heightMm: r.logo.heightMm, warnings: r.logo.warnings };
       blocks.push({ materialLabel: r.materialLabel, view: r.view as SaleQuoteView });

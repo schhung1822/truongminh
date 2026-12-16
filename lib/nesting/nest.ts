@@ -1,7 +1,7 @@
 import { shapesTooClose, translatePolygon, rotatePolygon90 } from "./geometry";
 import { hybridGrid, straightGrid, usableArea } from "./grid";
 import { staggerGrid } from "./stagger";
-import type { NestingCandidate, NestingInput, NestingResult, NestingStrategy, Placement } from "./types";
+import type { CutPayload, NestingCandidate, NestingInput, NestingResult, NestingStrategy, Placement } from "./types";
 
 /** Các phương án mặc định (cấp 1 và cấp 2). Cấp 3 (nesting theo đường viền thật) sau này chỉ cần thêm một NestingStrategy vào đây. */
 export const DEFAULT_STRATEGIES: NestingStrategy[] = [straightGrid(0), straightGrid(90), hybridGrid, staggerGrid(0), staggerGrid(90)];
@@ -84,11 +84,11 @@ export function nest(input: NestingInput, strategies: NestingStrategy[] = DEFAUL
   const stockArea = input.stockWidthMm * input.stockHeightMm;
   const eff = (count: number) => (count * logoArea * 100) / stockArea;
 
-  type Run = { id: string; complexity: number; order: number; label: string; placements: Placement[] };
+  type Run = { id: string; complexity: number; order: number; label: string; placements: Placement[]; cut?: CutPayload };
   const runs: Run[] = [];
   strategies.forEach((s, order) => {
     const r = s.run(input);
-    if (r && r.placements.length > 0) runs.push({ id: s.id, complexity: s.complexity, order, label: r.label, placements: r.placements });
+    if (r && r.placements.length > 0) runs.push({ id: s.id, complexity: s.complexity, order, label: r.label, placements: r.placements, cut: r.cut });
   });
 
   runs.sort((a, b) => b.placements.length - a.placements.length || a.complexity - b.complexity || a.order - b.order);
@@ -116,5 +116,6 @@ export function nest(input: NestingInput, strategies: NestingStrategy[] = DEFAUL
     efficiencyPct: eff(chosen.placements.length),
     candidates,
     warnings,
+    ...(chosen.cut ? { cut: chosen.cut } : {}),
   };
 }

@@ -129,8 +129,8 @@ describe("settings-input", () => {
       sizeClassMaxCm: "10",
       priceTolerancePct: "10",
       measureDeadlineMinutes: "30",
-      machineWorkWidthCm: "50",
-      machineWorkHeightCm: "50",
+      machineWorkWidthCm: "45",
+      machineWorkHeightCm: "45",
       workStart: "8:00",
       workEnd: "17:30",
       workDays: [1, 2, 3, 4, 5, 6],
@@ -265,7 +265,7 @@ describe("settings-input", () => {
         workEndMinute: 1050,
         commonRollWidthsMm: [450, 670],
         sizeClassMaxMm: 100,
-        machineWorkWidthMm: 500,
+        machineWorkWidthMm: 450,
       });
     });
     it("lỗi bậc điều chỉnh trả kèm lỗi từng dòng", () => {

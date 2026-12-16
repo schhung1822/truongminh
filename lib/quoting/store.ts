@@ -5,15 +5,19 @@ import { db } from "@/lib/db";
 import { canEditCustomer } from "@/lib/permissions";
 import { contourForNesting, measureGeometry, type LogoGeometry } from "@/lib/nesting";
 import { loadLogoGeometry } from "@/lib/nesting/logo-image";
+import type { QuoteCutline } from "@/lib/nesting/cut/quote-nest";
+import type { CutPayload } from "@/lib/nesting/types";
 import { finishKindOf } from "@/lib/prompts/finish";
 import { getStorage } from "@/lib/storage";
 import { calibrate, type CalibrationResult } from "./calibration";
 import { complexityCells, formatProcesses, parseComplexityTable, parseMinuteRates, parseProcesses, parseQuoteConfig, parseRollWidths } from "./config";
+import type { CutEngineState, QuoteLayoutMode } from "./cut-nest";
+import { cutNestEnabled, loadCutline, type CutNestMode } from "./cut-nest-server";
 import { PricingError } from "./decimal";
 import { settleAfterMeasure } from "./price";
 import type { ComplexityTimesInput, MachineProfileInput, MaterialPricingInput, MaterialStockInput, MinuteRatesInput, QuoteSettingsInput } from "./schemas";
 import { computeQuote, repriceWithMeasure, type QuoteComputation } from "./quote";
-import { rollWidthText } from "./roll";
+import { rollKey, rollWidthText } from "./roll";
 import { suggestSizes, type SizeSuggestion } from "./suggest";
 import { complexityReport, measureDueAt, secPerPieceFromMeasure, sizeClassOf, type CellReport, type TimeHistoryEntry } from "./time";
 import {
@@ -41,7 +45,7 @@ import {
   type StockForm,
   type TimeSource,
 } from "./types";
-import { rollOptionView, toAdminView, toSaleView, type AdminQuoteView, type LayoutView, type SaleQuoteView } from "./view";
+import { cutPayloadView, rollOptionView, toAdminView, toSaleView, type AdminQuoteView, type LayoutView, type SaleQuoteView } from "./view";
 
 /**
  * Lớp máy chủ của báo giá: đọc và lưu thông số (có lịch sử thay đổi), hình học logo (có cache), tính giá, lưu báo giá,
@@ -433,9 +437,12 @@ export type QuoteRequest = {
   heightMm?: number | null;
   complexity: ComplexityLevel;
   quantities?: number[];
-  /** sale tự chọn khổ + hướng cho vật liệu cuộn */
-  rollChoice?: { widthMm: number; rotated: boolean } | null;
+  /** sale tự chọn khổ + hướng (hoặc cắt từng đoạn, xếp hàng lối) cho vật liệu cuộn */
+  rollChoice?: { widthMm: number; rotated: boolean; cut?: boolean } | null;
 };
+
+/** Tình trạng đường cắt thật của logo trong một lần báo giá: "pending" = chưa dựng xong (giá đang tính theo khung chữ nhật quanh logo), máy khách nên gọi lại. */
+export type EngineInfo = { state: CutEngineState; message?: string };
 
 export type LogoInfo = {
   widthMm: number;
@@ -455,9 +462,10 @@ export type QuoteResponse = {
   suggestions: SizeSuggestion[];
   materialLabel: string;
   configVersion: number;
+  engine: EngineInfo;
 };
 
-type Prepared = { computation: QuoteComputation; logo: LogoInfo; materialLabel: string; configVersion: number; stockInput: MaterialStock; config: QuoteConfig };
+type Prepared = { computation: QuoteComputation; logo: LogoInfo; materialLabel: string; configVersion: number; stockInput: MaterialStock; config: QuoteConfig; engine: EngineInfo };
 
 function validateRequest(req: QuoteRequest): string | null {
   if (!isComplexityLevel(req.complexity)) return "Mức phức tạp không hợp lệ.";
@@ -483,7 +491,7 @@ async function loadHistory(logoId: string): Promise<TimeHistoryEntry[]> {
   return out;
 }
 
-async function prepare(req: QuoteRequest): Promise<Prepared | { error: string }> {
+async function prepare(req: QuoteRequest, cutMode: CutNestMode): Promise<Prepared | { error: string }> {
   const bad = validateRequest(req);
   if (bad) return { error: bad };
   const [logo, material, state, tables, history] = await Promise.all([
@@ -502,6 +510,17 @@ async function prepare(req: QuoteRequest): Promise<Prepared | { error: string }>
   const measure = measureGeometry(geometry, widthMm, heightMm);
   const stock = materialStockOf(material);
 
+  // Số logo mỗi tấm / mỗi đoạn cuộn tính bằng xếp hàng lối (cách xếp của công cụ Xếp hình decal). Đường cắt thật (đọc ảnh, chậm) chỉ để lấy
+  // khung bao chính xác và vẽ bố cục: chưa có thì báo giá vẫn ra ngay bằng khung chữ nhật quanh logo, máy khách gọi lại để có đường cắt thật.
+  const layout: QuoteLayoutMode = cutNestEnabled() ? "grid" : "classic";
+  let cutline: QuoteCutline | null = null;
+  let engine: EngineInfo = { state: layout === "grid" ? "none" : "off" };
+  if (layout === "grid" && !geometry.fallbackRect) {
+    const r = await loadCutline({ logoId: logo.id, normalizedPath: logo.normalizedPath, widthMm, heightMm, mode: cutMode });
+    cutline = r.cutline;
+    engine = r.message ? { state: r.state, message: r.message } : { state: r.state };
+  }
+
   const computation = computeQuote({
     material: stock,
     config: state.config,
@@ -513,6 +532,8 @@ async function prepare(req: QuoteRequest): Promise<Prepared | { error: string }>
     complexity: req.complexity,
     history,
     rollChoice: req.rollChoice ?? null,
+    layout,
+    cutline,
     quantities: req.quantities,
   });
   return {
@@ -522,12 +543,16 @@ async function prepare(req: QuoteRequest): Promise<Prepared | { error: string }>
     configVersion: state.configVersion,
     stockInput: stock,
     config: state.config,
+    engine,
   };
 }
 
-/** Tính báo giá và trả về góc nhìn theo vai: admin thấy thêm bảng thông số đã dùng. */
-export async function quoteForUser(user: Actor, req: QuoteRequest, opts?: { suggest?: boolean }): Promise<QuoteResponse | { error: string }> {
-  const p = await prepare(req);
+/**
+ * Tính báo giá và trả về góc nhìn theo vai: admin thấy thêm bảng thông số đã dùng.
+ * `cut`: "cached" (mặc định) chỉ dùng kết quả xếp theo viền đã có; "run" tính nốt phần thiếu (chậm vài giây, chạy trong worker).
+ */
+export async function quoteForUser(user: Actor, req: QuoteRequest, opts?: { suggest?: boolean; cut?: CutNestMode }): Promise<QuoteResponse | { error: string }> {
+  const p = await prepare(req, opts?.cut ?? "cached");
   if ("error" in p) return p;
   const c = p.computation;
   const view = user.role === "ADMIN" ? toAdminView(c) : toSaleView(c);
@@ -543,7 +568,7 @@ export async function quoteForUser(user: Actor, req: QuoteRequest, opts?: { sugg
       allowRotate: p.stockInput.allowRotate,
     });
   }
-  return { view, logo: p.logo, suggestions, materialLabel: p.materialLabel, configVersion: p.configVersion };
+  return { view, logo: p.logo, suggestions, materialLabel: p.materialLabel, configVersion: p.configVersion, engine: p.engine };
 }
 
 /** Tỉ lệ khung bao thật và cảnh báo của logo (không tính giá, không cần chất liệu). */
@@ -584,10 +609,12 @@ export function worstStatus(statuses: readonly (PriceStatus | null)[]): PriceSta
 }
 
 function rollLabel(lines: QuoteLineFull[]): string {
-  const keys = new Set(lines.map((l) => (l.roll ? `${l.roll.widthMm}:${l.roll.rotated}` : "")));
+  const keys = new Set(lines.map((l) => (l.roll ? rollKey(l.roll) : "")));
   const first = lines[0]?.roll;
   if (!first) return "Cuộn";
-  return keys.size === 1 ? `Cuộn khổ ${rollWidthText(first.widthMm)}, ${first.perRow} logo mỗi hàng${first.rotated ? ", xoay 90°" : ""}` : "Cuộn, khổ theo từng mốc số lượng";
+  if (keys.size !== 1) return "Cuộn, khổ theo từng mốc số lượng";
+  if (first.cut) return `Cuộn khổ ${rollWidthText(first.widthMm)}, cắt từng đoạn, xếp hàng lối: ${first.perRow} logo mỗi đoạn dài ${first.rowPitchMm} mm`;
+  return `Cuộn khổ ${rollWidthText(first.widthMm)}, ${first.perRow} logo mỗi hàng${first.rotated ? ", xoay 90°" : ""}`;
 }
 
 async function createMeasureRequest(tx: Tx, a: { quoteId: string; logoId: string; widthMm: number; heightMm: number; quantity: number; processes: Process[]; reason: string | null; auto: boolean; userId: string; config: QuoteConfig }): Promise<string> {
@@ -613,7 +640,7 @@ async function createMeasureRequest(tx: Tx, a: { quoteId: string; logoId: string
 /** Tính lại trên máy chủ (không tin số từ trình duyệt) rồi lưu báo giá nháp. Cần đo thì tự tạo yêu cầu đo. */
 export async function saveQuote(user: Actor, req: QuoteRequest & { sessionId?: string | null; note?: string | null }): Promise<{ id: string; measureRequested: boolean } | { error: string }> {
   if (!(await canUseLogo(user, req.logoId))) return { error: "Bạn không có quyền lập báo giá cho khách hàng này." };
-  const p = await prepare(req);
+  const p = await prepare(req, "run"); // lưu thì tính đủ: kết quả vừa xem thường đã nằm sẵn trong bộ nhớ đệm
   if ("error" in p) return p;
   const c = p.computation;
   if (!c.ok) return { error: c.reason === "MISSING" ? "Thiếu thông số, chưa tính được giá." : c.error };
@@ -632,10 +659,14 @@ export async function saveQuote(user: Actor, req: QuoteRequest & { sessionId?: s
         engraveLevel: "",
         perSheet: c.perSheet,
         efficiencyPct: c.efficiencyPct,
-        nestingStrategy: c.nesting ? c.nesting.strategy : "roll",
+        nestingStrategy: c.nesting ? c.nesting.strategy : c.rollCut ? "roll-cut" : "roll",
         nestingLabel: (c.nesting ? c.nesting.label : rollLabel(c.lines)).slice(0, 300),
-        // bố cục kèm kích thước tấm để xem lại đúng như lúc lập, kể cả khi thông số tấm đổi sau này
-        placements: (c.nesting && c.stock ? { stock: c.stock, items: c.nesting.placements } : {}) as unknown as Json,
+        // bố cục kèm kích thước tấm để xem lại đúng như lúc lập, kể cả khi thông số tấm đổi sau này; có đường cắt thật thì kèm đường cắt
+        placements: (c.nesting && c.stock
+          ? { stock: c.stock, items: c.nesting.placements, ...(c.nesting.cut ? { cut: c.nesting.cut } : {}) }
+          : c.rollCut
+            ? { stock: c.rollCut.stock, items: c.rollCut.placements, ...(c.rollCut.cut ? { cut: c.rollCut.cut } : {}) }
+            : {}) as unknown as Json,
         configVersion: p.configVersion,
         note,
         createdById: user.id,
@@ -713,13 +744,26 @@ function readRollOption(raw: unknown): RollOption | null {
 
 const readRollOptions = (raw: unknown): RollOption[] => (Array.isArray(raw) ? raw.map(readRollOption).filter((o): o is RollOption => o !== null) : []);
 
-/** Đọc cột bố cục đã lưu: { stock, items }. */
-function readLayout(raw: unknown): { stock: LayoutView["stock"] | null; items: LayoutView["placements"] } {
+const isPt = (v: unknown): v is [number, number] => Array.isArray(v) && v.length === 2 && isNum(v[0]) && isNum(v[1]);
+
+/** Đọc đường cắt đã lưu của bố cục xếp theo viền thật; sai dạng thì bỏ (chỉ còn khung chữ nhật), không ném lỗi. */
+export function readCutPayload(raw: unknown): CutPayload | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  if (!Array.isArray(o.rings) || !o.rings.every((r) => Array.isArray(r) && r.length >= 3 && r.every(isPt))) return null;
+  if (!isNum(o.widthMm) || !isNum(o.heightMm) || !isNum(o.offsetMm)) return null;
+  if (!Array.isArray(o.crop) || o.crop.length !== 4 || !o.crop.every(isNum)) return null;
+  if (!Array.isArray(o.items) || !o.items.every((i) => !!i && typeof i === "object" && isNum((i as Record<string, unknown>).deg) && isNum((i as Record<string, unknown>).tx) && isNum((i as Record<string, unknown>).ty))) return null;
+  return cutPayloadView(o as unknown as CutPayload);
+}
+
+/** Đọc cột bố cục đã lưu: { stock, items, cut? }. */
+function readLayout(raw: unknown): { stock: LayoutView["stock"] | null; items: LayoutView["placements"]; cut: CutPayload | null } {
   if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-    const o = raw as { stock?: LayoutView["stock"]; items?: LayoutView["placements"] };
-    return { stock: o.stock ?? null, items: Array.isArray(o.items) ? o.items : [] };
+    const o = raw as { stock?: LayoutView["stock"]; items?: LayoutView["placements"]; cut?: unknown };
+    return { stock: o.stock ?? null, items: Array.isArray(o.items) ? o.items : [], cut: readCutPayload(o.cut) };
   }
-  return { stock: null, items: Array.isArray(raw) ? (raw as LayoutView["placements"]) : [] };
+  return { stock: null, items: Array.isArray(raw) ? (raw as LayoutView["placements"]) : [], cut: null };
 }
 
 export type StoredLine = {
@@ -764,7 +808,7 @@ export type StoredQuote = {
   engraveLevel: string;
   perSheet: number;
   efficiencyPct: number;
-  layout: Pick<LayoutView, "strategy" | "label" | "placements"> & { stock: LayoutView["stock"] | null };
+  layout: Pick<LayoutView, "strategy" | "label" | "placements"> & { stock: LayoutView["stock"] | null; cut?: CutPayload };
   lines: StoredLine[];
   measureRequests: StoredMeasureRequest[];
   configVersion: number;
@@ -813,7 +857,7 @@ export async function getQuote(user: Actor, id: string): Promise<StoredQuote | n
     engraveLevel: q.engraveLevel,
     perSheet: q.perSheet,
     efficiencyPct: q.efficiencyPct,
-    layout: { strategy: q.nestingStrategy, label: q.nestingLabel, placements: layout.items, stock: layout.stock },
+    layout: { strategy: q.nestingStrategy, label: q.nestingLabel, placements: layout.items, stock: layout.stock, ...(layout.cut ? { cut: layout.cut } : {}) },
     lines: q.lines.map((l) => ({
       quantity: l.quantity,
       sheetsNeeded: l.sheetsNeeded,

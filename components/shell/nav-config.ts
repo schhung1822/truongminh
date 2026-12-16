@@ -103,6 +103,7 @@ export const navGroups: NavGroup[] = [
     items: [
       { href: "/quote", label: "Báo giá sản xuất", icon: CalculatorIcon, ready: true },
       { href: "/quote/measure", label: "Hàng chờ đo", icon: TimerIcon, ready: true },
+      { href: "/quote/xep-hinh", label: "Xếp hình decal", icon: LayoutGridIcon, ready: true },
       { href: "/admin/quoting", label: "Thiết lập báo giá", icon: SlidersHorizontalIcon, ready: true, adminOnly: true },
     ],
   },

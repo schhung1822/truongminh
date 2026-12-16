@@ -1,9 +1,12 @@
-import { nest, type LogoContour, type NestingInput, type NestingResult } from "@/lib/nesting";
+import { DEFAULT_STRATEGIES, nest, type LogoContour, type NestingInput, type NestingResult } from "@/lib/nesting";
+import { boxesOf, gridEntry, gridStrategy, payloadOf, rectCutline, type CutNestEntry, type QuoteCutline } from "@/lib/nesting/cut/quote-nest";
+import type { CutPayload, Placement } from "@/lib/nesting/types";
 import { adjustFor } from "./config";
+import { CUT_OFFSET_MM, cutTargets, type QuoteLayoutMode } from "./cut-nest";
 import { isPos, PricingError } from "./decimal";
 import { findMissing } from "./missing";
 import { priceLine, sheetMaterial } from "./price";
-import { LOGO_NOT_FIT_ROLL, rollKey, rollLayouts, rollOptions, rollWidthText, type RollOptionCalc } from "./roll";
+import { betterRollOption, LOGO_NOT_FIT_ROLL, rollCutOption, rollCutSegmentLength, rollKey, rollLayouts, rollOptions, rollWidthText, type RollCutSegment, type RollOptionCalc } from "./roll";
 import { measureNeed, priceStatusOf, resolveProcessTime, sizeClassOf, type TimeHistoryEntry } from "./time";
 import {
   QUOTE_DEFAULTS,
@@ -39,7 +42,14 @@ export type QuoteInput = {
   /** các lần đo đã lưu (lọc theo logo trong hàm) */
   history?: readonly TimeHistoryEntry[];
   /** sale tự chọn khổ + hướng cho vật liệu cuộn (ví dụ hết cuộn khổ rẻ nhất); bỏ trống = tự chọn rẻ nhất cho từng mốc */
-  rollChoice?: { widthMm: number; rotated: boolean } | null;
+  rollChoice?: { widthMm: number; rotated: boolean; cut?: boolean } | null;
+  /**
+   * Cách xếp để tính số logo: "grid" = xếp hàng lối của công cụ Xếp hình decal (khung bao đường cắt, lề và khe tính từ đường cắt),
+   * "classic" = lưới chữ nhật và so le như trước. Bỏ trống = "classic" (hàm thuần giữ kết quả cũ; máy chủ truyền "grid").
+   */
+  layout?: QuoteLayoutMode;
+  /** đường cắt thật của logo (đã dựng ở máy chủ) để xếp hàng lối và vẽ; không có thì dùng khung chữ nhật nới quanh logo */
+  cutline?: QuoteCutline | null;
   /** các mốc số lượng; mặc định lấy từ cấu hình */
   quantities?: number[];
 };
@@ -70,6 +80,8 @@ export type QuoteComputation =
       measureReason: string | null;
       /** kết quả xếp hình (chỉ có với vật liệu tấm) */
       nesting: NestingResult | null;
+      /** cuộn cắt từng đoạn, xếp hàng lối: một đoạn của phương án đang dùng ở mốc đầu tiên (null nếu không dùng); `cut` null khi chưa có đường cắt thật để vẽ */
+      rollCut: { stock: { widthMm: number; heightMm: number; edgeMarginMm: number; gapMm: number }; count: number; label: string; placements: Placement[]; cut: CutPayload | null } | null;
       /** số logo mỗi tấm (0 với cuộn) */
       perSheet: number;
       efficiencyPct: number;
@@ -83,6 +95,8 @@ export type QuoteComputation =
   | { ok: false; reason: "NESTING"; error: string; nesting?: NestingResult }
   | { ok: false; reason: "INVALID"; error: string };
 
+const mmText = (n: number): string => String(Math.round(n * 10) / 10).replace(".", ",");
+
 const publicOption = (o: RollOptionCalc): RollOption => ({
   widthMm: o.widthMm,
   rotated: o.rotated,
@@ -95,6 +109,7 @@ const publicOption = (o: RollOptionCalc): RollOption => ({
   mmPerLogo: o.mmPerLogo,
   logosPerMeter: o.logosPerMeter,
   overMachineWidth: o.overMachineWidth,
+  ...(o.cut ? { cut: true as const } : {}),
 });
 
 /**
@@ -168,7 +183,8 @@ function compute(input: QuoteInput): QuoteComputation {
     };
   };
 
-  const done = (extra: { form: StockForm; nesting: NestingResult | null; perSheet: number; efficiencyPct: number; stock: { widthMm: number; heightMm: number; edgeMarginMm: number; gapMm: number } | null; lines: QuoteLineFull[] }): QuoteComputation => ({
+  const done = (extra: { form: StockForm; nesting: NestingResult | null; rollCut?: Extract<QuoteComputation, { ok: true }>["rollCut"]; perSheet: number; efficiencyPct: number; stock: { widthMm: number; heightMm: number; edgeMarginMm: number; gapMm: number } | null; lines: QuoteLineFull[] }): QuoteComputation => ({
+    rollCut: null,
     ok: true,
     sizeClass,
     complexity: input.complexity,
@@ -197,20 +213,58 @@ function compute(input: QuoteInput): QuoteComputation {
       const widest = Math.max(...m.rollWidths.map((w) => w.widthMm));
       return { ok: false, reason: "NESTING", error: `${LOGO_NOT_FIT_ROLL}: logo ${rollWidthText(logo.widthMm)} x ${rollWidthText(logo.heightMm)} không xếp được trên khổ ${rollWidthText(widest)} (lề ${edgeMarginMm} mm mỗi bên)${m.allowRotate ? ", kể cả khi xoay" : ", vật liệu này không cho xoay"}.` };
     }
-    const choice = input.rollChoice ? rollKey(input.rollChoice) : null;
-    if (choice && !layouts.some((l) => rollKey(l) === choice)) {
-      return { ok: false, reason: "NESTING", error: `${LOGO_NOT_FIT_ROLL} đã chọn (khổ ${rollWidthText(input.rollChoice!.widthMm)}${input.rollChoice!.rotated ? ", xoay 90°" : ""}). Hãy chọn phương án khác.` };
+    // Cắt từng đoạn, xếp hàng lối: mỗi khổ có giá thành một phương án (một đoạn rộng bằng khổ, dài bằng vùng làm việc của máy), đặt cạnh công thức hàng ngang
+    const grid = input.layout === "grid";
+    const cutline = grid ? (input.cutline ?? rectCutline(logo.widthMm, logo.heightMm, CUT_OFFSET_MM)) : null;
+    const cutByWidth = new Map<number, { segment: RollCutSegment; entry: CutNestEntry }>();
+    if (cutline) {
+      for (const t of cutTargets(m, config, edgeMarginMm, gapMm)) {
+        const price = m.rollWidths.find((w) => w.widthMm === t.widthMm)?.pricePerMeter;
+        const entry = price ? gridEntry(cutline, t.spec, m.allowRotate) : null;
+        if (!entry || !price) continue;
+        cutByWidth.set(t.widthMm, { entry, segment: { widthMm: t.widthMm, pricePerMeter: price, marginMm: entry.marginMm, bottomsMm: entry.bottomsMm, overMachineWidth: config.machineWorkWidthMm !== null && t.widthMm > config.machineWorkWidthMm } });
+      }
     }
+    const rc = input.rollChoice;
+    const choice = rc ? rollKey(rc) : null;
+    const choiceUsable = !rc ? true : rc.cut ? cutByWidth.has(rc.widthMm) : layouts.some((l) => rollKey(l) === choice);
+    if (rc && !rc.cut && !choiceUsable) {
+      return { ok: false, reason: "NESTING", error: `${LOGO_NOT_FIT_ROLL} đã chọn (khổ ${rollWidthText(rc.widthMm)}${rc.rotated ? ", xoay 90°" : ""}). Hãy chọn phương án khác.` };
+    }
+    // Chọn "cắt từng đoạn" mà không xếp được hàng lối (logo quá to so với đoạn, hoặc đang dùng cách xếp cũ): tạm dùng phương án mặc định thay vì báo lỗi
+    const wantKey = choiceUsable ? choice : null;
     const lines = quantities.map((quantity) => {
-      const options = rollOptions(rollInput, quantity, layouts);
-      const used = (choice ? options.find((o) => rollKey(o) === choice) : undefined) ?? options[0];
+      const calc: RollOptionCalc[] = rollOptions(rollInput, quantity, layouts);
+      for (const { segment } of cutByWidth.values()) {
+        const o = rollCutOption(segment, quantity, wastePct);
+        if (o) calc.push(o);
+      }
+      calc.sort(betterRollOption);
+      // Mặc định: xếp hàng lối ở khổ rẻ nhất nằm trong vùng làm việc của máy (cuộn được cắt từng đoạn trong máy). Mọi khổ đều rộng hơn vùng máy thì
+      // cũng lấy xếp hàng lối (chỉ cảnh báo). Còn lại (logo to quá không xếp hàng lối được ở khổ nào vừa máy) thì rẻ nhất trong mọi phương án.
+      // Các phương án khác vẫn nằm trong bảng để sale đổi khổ (ví dụ hết cuộn).
+      const cuts = grid ? calc.filter((o) => o.cut) : [];
+      const preferred = cuts.find((o) => !o.overMachineWidth) ?? (calc.every((o) => o.overMachineWidth) ? cuts[0] : undefined);
+      const used = (wantKey ? calc.find((o) => rollKey(o) === wantKey) : undefined) ?? preferred ?? calc[0];
       if (used.overMachineWidth) warnings.push(`Khổ ${rollWidthText(used.widthMm)} rộng hơn bề ngang vùng làm việc của máy (${rollWidthText(config.machineWorkWidthMm)}).`);
-      return lineOf(quantity, { amountExact: used.amountExact, amount: used.amount, sheetsNeeded: 0, roll: publicOption(used), rollOptions: options.map(publicOption) });
+      return lineOf(quantity, { amountExact: used.amountExact, amount: used.amount, sheetsNeeded: 0, roll: publicOption(used), rollOptions: calc.map(publicOption) });
     });
     const first = lines[0]?.roll;
     const logoArea = logo.areaMm2 > 0 ? logo.areaMm2 : logo.widthMm * logo.heightMm;
     const efficiencyPct = first ? (first.perRow * logoArea * 100) / (first.widthMm * first.rowPitchMm) : 0;
-    return done({ form: "ROLL", nesting: null, perSheet: 0, efficiencyPct, stock: null, lines });
+    let rollCut: Extract<QuoteComputation, { ok: true }>["rollCut"] = null;
+    const firstCut = first?.cut ? cutByWidth.get(first.widthMm) : undefined;
+    if (firstCut && cutline) {
+      const seg = rollCutSegmentLength(firstCut.segment);
+      rollCut = {
+        stock: { widthMm: firstCut.entry.widthMm, heightMm: seg, edgeMarginMm, gapMm },
+        count: firstCut.entry.placements.length,
+        label: `Cuộn cắt từng đoạn, xếp hàng lối (${firstCut.entry.placements.length} logo mỗi đoạn dài ${seg} mm, lề ${mmText(firstCut.entry.marginMm)} mm, khe ${mmText(firstCut.entry.gapMm)} mm)`,
+        placements: boxesOf(cutline, firstCut.entry),
+        cut: payloadOf(cutline, firstCut.entry),
+      };
+    }
+    return done({ form: "ROLL", nesting: null, rollCut, perSheet: 0, efficiencyPct, stock: null, lines });
   }
 
   // Vật liệu TẤM: giữ cách xếp hình hiện có
@@ -225,8 +279,23 @@ function compute(input: QuoteInput): QuoteComputation {
     contour: input.contour,
     logoAreaMm2: logo.areaMm2 > 0 ? logo.areaMm2 : undefined,
   };
-  const nesting = nest(nestInput);
+  // Xếp hàng lối (cách xếp của công cụ Xếp hình decal) thay cho lưới chữ nhật; các phương án lưới cũ chỉ còn để so sánh trong bảng phương án.
+  // Logo không xếp hàng lối được (to sát tấm, vì đường cắt nới ra khỏi logo) thì quay về xếp lưới cũ để vẫn ra giá.
+  let nesting = nest(nestInput, DEFAULT_STRATEGIES);
+  let gridFallback = false;
+  if (input.layout === "grid") {
+    const cutline = input.cutline ?? rectCutline(logo.widthMm, logo.heightMm, CUT_OFFSET_MM);
+    const target = cutTargets(m, config, edgeMarginMm, gapMm)[0];
+    const entry = target ? gridEntry(cutline, target.spec, m.allowRotate) : null;
+    const gridResult = entry ? nest(nestInput, [gridStrategy(cutline, entry)]) : null;
+    if (gridResult && gridResult.count > 0) {
+      nesting = { ...gridResult, candidates: [...gridResult.candidates, ...nesting.candidates] };
+    } else {
+      gridFallback = nesting.count > 0;
+    }
+  }
   if (nesting.count === 0) return { ok: false, reason: "NESTING", error: nesting.error ?? "Không xếp được logo nào lên tấm.", nesting };
+  if (gridFallback) warnings.push(`Logo quá lớn để xếp hàng lối trên tấm (đường cắt nới ${CUT_OFFSET_MM} mm ra khỏi logo, lề ${mmText(edgeMarginMm)} mm): đã xếp lưới thường.`);
   warnings.push(...nesting.warnings);
 
   const lines = quantities.map((quantity) => {

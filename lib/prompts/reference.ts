@@ -19,12 +19,33 @@ import { finishKindOf } from "./finish";
 
 const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
 
-const LOGO_ART = `Reference image 1 is the customer's logo (a clean graphic, or a photo of a physical sample). Use only its artwork: reproduce the symbol, letterforms, proportions and spacing exactly, without redrawing, restyling, adding or replacing anything. Never copy its plain background or the surface it lies on, its perspective or its lighting. If it is a photo of a finished piece (patch, plate, label, badge), take only its symbol and lettering: its outline, frame, backing, base colour, texture and relief are not artwork; the new piece takes those from reference image 2.`;
+/**
+ * D188. Hai ảnh, hai VAI, nói thẳng ngay đầu lời dặn. Đo bằng model thật (kie.ai, gpt-image-2-5): khi chỉ dặn "ảnh 1 là logo,
+ * ảnh 2 là mẫu" thì model hay trộn vai, và hỏng theo hai kiểu khách đã gặp:
+ *  - logo của khách là ảnh chụp một tấm thành phẩm (patch, tem, huy hiệu): model lấy luôn hình dạng, màu nền, khung của tấm
+ *    đó và chỉ "đặt hình của mẫu" lên, tức là NGƯỢC (hình của mẫu mặc áo của logo);
+ *  - chỉ đổi kiểu vẽ, không đổi chất liệu (mẫu in nổi trên giấy mà ra miếng thêu).
+ * Cách sửa đã thử đúng: ảnh 1 = "tệp hình" (chỉ biểu tượng và chữ, bỏ hết cái tấm vật lý trong ảnh), ảnh 2 = "mảnh để bắt
+ * chước" (cả hình dạng, nền, chất liệu, bề mặt, cách áp hình), thêm câu kiểm tra cuối. Thứ tự gửi ảnh vẫn là logo trước,
+ * mẫu sau (lib/jobs/process.ts), không đổi.
+ */
+const ROLES_HEAD = `TWO IMAGES, TWO ROLES. Read this first.
 
-const SAMPLE_HOW = `Reference image 2 is the design sample the customer wants to follow: a photo of a finished piece that carries someone else's artwork. Study HOW it is made and reproduce that faithfully: the kind of piece (for example a woven label, embroidered patch, rubber or silicone patch, metal plate, leather tag, printed or heat-transfer label), its surface texture and gloss, its thickness and any relief (raised or recessed parts, embossing, stitching, thread direction), how the artwork is rendered on it (printed, engraved, embroidered, moulded, cut out), its outline style, border, backing and edge finish.
-Never copy the sample's own artwork: its logo, lettering, brand name, symbols and wording must not appear anywhere in the result. Only the way the piece is made carries over. If the sample photo shows several pieces or other objects, follow only its main piece.`;
+IMAGE 1 = ARTWORK FILE (the customer's logo). Treat it as a flat digital file that contains only a symbol and/or lettering. If it looks like a photo of a physical piece (patch, plate, coin, label, badge, sticker), IGNORE the piece completely: its shape, outline, border, frame, corner marks, background panel, base colour, material, texture, relief and shadow are NOT part of the artwork and must not appear in the result. Only the symbol and the lettering are taken.
 
-const FIT = `Fit the customer's logo into the piece the way the sample's artwork sits in the sample, keeping the logo's own proportions. If the sample is cut to the shape of its artwork, cut the new piece to the shape of the customer's logo. If the sample is a shaped patch or plate with the artwork inside it (rectangle, circle, oval, shield...), keep that kind of outline and place the customer's logo inside it with a similar margin.`;
+IMAGE 2 = PIECE TO IMITATE (the design sample the customer wants to follow, made by a workshop). It supplies the whole physical piece: its kind, shape and outline, base colour, material, surface texture and gloss, thickness, relief, border and edge finish, and the technique by which its artwork is applied (ink, deboss, emboss, embroidery, engraving, moulding...). The artwork on the sample (its logo, symbols, letters, brand name) is NOT used and must not appear anywhere in the result. If the sample photo shows several pieces or other objects, follow only its main piece.`;
+
+const ROLES_IMAGE_3 = `IMAGE 3 = MATERIAL SAMPLE from our workshop (described under Material below): the piece is made from this material instead of the sample's own material.`;
+
+/**
+ * Cố ý KHÔNG liệt kê loại tấm ("nhãn dệt, miếng thêu, patch...") và KHÔNG có đoạn "vừa khít hình vào tấm": thử thật cho thấy
+ * những chữ đó kéo model về miếng thêu / đĩa kim loại ngay cả khi mẫu là chữ in nổi trên giấy (ca mẫu Pinterest đầu tiên của
+ * khách). Hình dạng của tấm đã nằm trong "shape and outline" của ảnh 2.
+ */
+const TASK = `TASK: photograph one finished piece that is the piece of image 2 (same kind, same material, same finish, same way of applying artwork) but carrying the artwork of image 1 instead of its own. Reproduce the artwork of image 1 exactly: symbol, letterforms, proportions and spacing, without redrawing, restyling or adding anything. Render it with the technique of the sample's artwork, in the same place, with a similar margin.`;
+
+const finalCheck = (hasMaterial: boolean) =>
+  `FINAL CHECK before answering: (1) the symbol and letters are those of image 1 and nothing of image 2's artwork; (2) the piece has no shape, frame, corner marks or base colour taken from image 1; (3) ${hasMaterial ? "the construction and finish are those of image 2 and the material is that of image 3" : "the material and finish are those of image 2"}.`;
 
 const COMPOSITION = `Composition: exactly ONE finished piece, shown whole and centred, photographed straight from above (flat lay, no tilt, everything in focus), lying on a clean, plain light-grey surface with soft, even lighting and a small natural contact shadow. Leave a generous empty margin all around the piece. Nothing else is in the frame: no hands, tools, rulers, tags, packaging, second piece or props. It must look like a real photographed product, not a 3D render or a flat graphic.`;
 
@@ -32,8 +53,8 @@ const NO_TEXT = `Do not write any text, numbers or captions in the image. The lo
 
 const COLOUR_RULE: Record<"sample" | "logo", string> = {
   sample:
-    "Colours: follow the sample. Use the colour scheme of reference image 2 (its base colour, artwork colour, border, thread or metal tones) and map the parts of the customer's logo onto it in the most natural way. Do not use the colours of the logo graphic.",
-  logo: "Colours: follow the customer's logo. Keep the logo's own colours for its artwork, and choose the base and border colours of the piece so that they suit those colours, while the material, finish and construction stay true to the sample.",
+    "Colours: follow the sample. Use the colour scheme of image 2 (its base colour, artwork colour, border, thread or metal tones) and map the parts of the customer's logo onto it in the most natural way. Do not use the colours of the logo graphic.",
+  logo: "Colours: keep the logo's own colours for its artwork where the technique allows; the piece itself stays in the sample's material and base colour.",
 };
 
 export type RefLogoMaterial = { printTech: string; technique?: string | null } & FaceInfo;
@@ -68,15 +89,17 @@ function materialRule(m: RefLogoMaterial): string {
 export function renderRefLogoPrompt(input: { material: RefLogoMaterial | null; colorFrom: "sample" | "logo"; note: string }): string {
   const note = clean(input.note) || "none";
   return [
-    "Create one realistic product photo of a single finished logo piece (a label, patch, badge or emblem) that our workshop will produce for a customer. It is made the same way as the sample piece in reference image 2, but it carries the customer's logo from reference image 1.",
-    LOGO_ART,
-    SAMPLE_HOW,
-    input.material ? materialRule(input.material) : `Material: the same material and finish as the sample.\n${COLOUR_RULE[input.colorFrom]}`,
-    FIT,
+    // Vai của từng ảnh nói ngay đầu (D188), câu kiểm tra cuối đặt sau cùng để model nhớ lúc vẽ.
+    input.material ? `${ROLES_HEAD}\n\n${ROLES_IMAGE_3}` : ROLES_HEAD,
+    input.material ? TASK : `${TASK} ${COLOUR_RULE[input.colorFrom]}`,
+    input.material ? materialRule(input.material) : "",
     COMPOSITION,
     `Extra notes from the sales team: ${note}`,
     NO_TEXT,
-  ].join("\n\n");
+    finalCheck(!!input.material),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 /**

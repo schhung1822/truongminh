@@ -1,4 +1,6 @@
 import type { Placement } from "@/lib/nesting";
+import { ringsToPath } from "@/lib/nesting/cut/rings";
+import type { CutPayload } from "@/lib/nesting/types";
 import { fmtCm } from "./format";
 
 /**
@@ -15,6 +17,10 @@ export type QuoteLayout = {
   placements: Placement[];
   /** tên phương án xếp, ví dụ "Lưới thẳng 9 x 6" */
   label?: string;
+  /** xếp theo viền thật: vẽ đường cắt của từng logo thay cho khung chữ nhật */
+  cut?: CutPayload;
+  /** cuộn cắt từng đoạn: hình là MỘT đoạn cuộn, không phải cả tấm */
+  segment?: boolean;
 };
 
 /** Thoát ký tự đặc biệt của XML để tiêu đề do người dùng nhập không phá được SVG. */
@@ -50,13 +56,15 @@ export function layoutToSvg(layout: QuoteLayout, opts?: { title?: string }): str
   const ox = pad;
   const oy = pad + headerH;
 
-  const straight = items.filter((p) => p.rotation !== 90).length;
-  const rotated = items.length - straight;
+  const cutItems = layout.cut ? layout.cut.items.filter((c) => [c.deg, c.tx, c.ty].every((v) => Number.isFinite(v))) : null;
+  const total = cutItems ? cutItems.length : items.length;
+  const rotated = cutItems ? cutItems.filter((c) => c.deg % 360 !== 0).length : items.filter((p) => p.rotation === 90).length;
+  const straight = total - rotated;
   const sub = [
-    `Tấm ${fmtCm(W)} x ${fmtCm(H)} cm`,
+    `${layout.segment ? "Đoạn" : "Tấm"} ${fmtCm(W)} x ${fmtCm(H)} cm`,
     `lề ${fmtCm(margin)} cm`,
     `khoảng cách ${fmtCm(gap)} cm`,
-    `${items.length} logo`,
+    `${total} logo`,
     ...(layout.label ? [layout.label] : []),
   ].join(" · ");
 
@@ -74,23 +82,34 @@ export function layoutToSvg(layout: QuoteLayout, opts?: { title?: string }): str
       `<rect data-role="margin" x="${r2(margin)}" y="${r2(margin)}" width="${r2(W - margin * 2)}" height="${r2(H - margin * 2)}" fill="none" stroke="#9ca3af" stroke-width="${r2(sw)}" stroke-dasharray="${r2(sw * 4)} ${r2(sw * 3)}"/>`,
     );
   }
-  items.forEach((p, i) => {
-    const isRot = p.rotation === 90;
-    const fill = isRot ? "#ffedd5" : "#dbeafe";
-    const stroke = isRot ? "#ea580c" : "#2563eb";
-    const nfs = Math.max(1, Math.min(fs, Math.min(p.width, p.height) * 0.4));
-    out.push(
-      `<g><rect data-logo="${i + 1}" data-rotation="${isRot ? 90 : 0}" x="${r2(p.x)}" y="${r2(p.y)}" width="${r2(p.width)}" height="${r2(p.height)}" fill="${fill}" stroke="${stroke}" stroke-width="${r2(sw * 0.8)}"/>` +
-        `<text x="${r2(p.x + p.width / 2)}" y="${r2(p.y + p.height / 2 + nfs * 0.35)}" font-size="${r2(nfs)}" text-anchor="middle" fill="#1f2937">${i + 1}</text></g>`,
-    );
-  });
+  if (layout.cut && cutItems) {
+    // đường cắt của MỘT logo được khai báo một lần, mỗi logo chỉ là một <use> với phép dời và xoay
+    out.push(`<defs><path id="cut-shape" d="${ringsToPath(layout.cut.rings)}"/></defs>`);
+    cutItems.forEach((c, i) => {
+      const isRot = c.deg % 360 !== 0;
+      const fill = isRot ? "#ffedd5" : "#dbeafe";
+      const stroke = isRot ? "#ea580c" : "#2563eb";
+      out.push(`<use href="#cut-shape" data-logo="${i + 1}" data-rotation="${r2(c.deg)}" transform="translate(${r2(c.tx)} ${r2(c.ty)})${c.deg % 360 === 0 ? "" : ` rotate(${r2(c.deg)})`}" fill="${fill}" stroke="${stroke}" stroke-width="${r2(sw * 0.8)}"/>`);
+    });
+  } else {
+    items.forEach((p, i) => {
+      const isRot = p.rotation === 90;
+      const fill = isRot ? "#ffedd5" : "#dbeafe";
+      const stroke = isRot ? "#ea580c" : "#2563eb";
+      const nfs = Math.max(1, Math.min(fs, Math.min(p.width, p.height) * 0.4));
+      out.push(
+        `<g><rect data-logo="${i + 1}" data-rotation="${isRot ? 90 : 0}" x="${r2(p.x)}" y="${r2(p.y)}" width="${r2(p.width)}" height="${r2(p.height)}" fill="${fill}" stroke="${stroke}" stroke-width="${r2(sw * 0.8)}"/>` +
+          `<text x="${r2(p.x + p.width / 2)}" y="${r2(p.y + p.height / 2 + nfs * 0.35)}" font-size="${r2(nfs)}" text-anchor="middle" fill="#1f2937">${i + 1}</text></g>`,
+      );
+    });
+  }
   out.push(`</g>`);
 
   const fy = oy + H + pad + fs;
   out.push(`<text x="${r2(pad)}" y="${r2(fy)}" font-size="${r2(fs * 0.9)}" font-weight="bold" fill="#b91c1c">${escapeXml(SVG_NOTE)}</text>`);
   out.push(
     `<text x="${r2(pad)}" y="${r2(fy + fs * 1.3)}" font-size="${r2(fs * 0.75)}" fill="#374151">${escapeXml(
-      `Ô xanh: xếp thẳng (${straight}) · Ô cam: xoay 90° (${rotated}) · Nét đứt: vùng lề tấm`,
+      `${cutItems ? "Hình" : "Ô"} xanh: xếp thẳng (${straight}) · ${cutItems ? "Hình" : "Ô"} cam: xoay${cutItems ? "" : " 90°"} (${rotated}) · Nét đứt: vùng lề tấm`,
     )}</text>`,
   );
   out.push(`<text x="${r2(pad)}" y="${r2(fy + fs * 2.4)}" font-size="${r2(fs * 0.75)}" fill="#374151">${escapeXml("Đơn vị mm, tỉ lệ 1:1; gốc ở góc trên-trái của tấm.")}</text>`);

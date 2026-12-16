@@ -91,7 +91,7 @@ describe("8.1 Giá vật liệu cuộn", () => {
     expect(opt(l, 450)).toMatchObject({ perRow: 6, rows: 84, lengthMm: 5465, amount: 546_500 });
     expect(opt(l, 670)).toMatchObject({ perRow: 10, rows: 50, lengthMm: 3255, amount: 488_250 });
     expect(l.roll?.widthMm).toBe(670);
-    expect(r.warnings.join(" ")).toBe("Khổ 67 cm rộng hơn bề ngang vùng làm việc của máy (50 cm).");
+    expect(r.warnings.join(" ")).toBe("Khổ 67 cm rộng hơn bề ngang vùng làm việc của máy (45 cm).");
     expect(l.unitPrice).toBe(980);
     expect(l.totalPrice).toBe(490_000);
   });

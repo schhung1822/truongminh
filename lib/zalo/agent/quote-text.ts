@@ -192,7 +192,7 @@ const sizeText = (i: Pick<QuoteTextInput, "widthMm" | "heightMm">) => `${cm(i.wi
 const holdNote = (tolerancePct: number) => `Giá chốt giữ nguyên nếu thời gian máy thực tế chênh không quá ±${tolerancePct}%.`;
 
 function usedRoll(l: QuoteLine): string {
-  if (l.roll) return `khổ ${rollWidthText(l.roll.widthMm)}${l.roll.rotated ? " xoay" : ""}, dài ${meters(l.roll.billableMm)}`;
+  if (l.roll) return `khổ ${rollWidthText(l.roll.widthMm)}${l.roll.cut ? ", cắt từng đoạn, xếp hàng lối" : l.roll.rotated ? " xoay" : ""}, dài ${meters(l.roll.billableMm)}`;
   return l.sheetsNeeded > 0 ? `${num(l.sheetsNeeded)} tấm` : "";
 }
 

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { DEFAULT_PIN_FEED_CAPTION, DEFAULT_PIN_FEED_INTERVAL_SEC, PIN_FEED_INTERVAL_MAX_SEC, PIN_FEED_INTERVAL_MIN_SEC } from "@/lib/pinterest/feed";
 import { DEFAULT_GROUP_FEED_DAILY, DEFAULT_GROUP_FEED_TEXT, GROUP_FEED_DAILY_MAX, GROUP_FEED_DAILY_MIN, GROUP_FEED_TEXT_MAX } from "@/lib/pinterest/group-feed-plan";
+import { ALERT_DEFAULTS } from "./alerts/rules";
 import { isZaloConfigured } from "./index";
 
 /**
@@ -95,6 +96,30 @@ export const zaloSettingsSchema = z.object({
     .max(GROUP_FEED_DAILY_MAX, `Tối đa ${GROUP_FEED_DAILY_MAX}.`),
   /** Màu của logo thành phẩm: "logo" = giữ màu logo của khách, "sample" = lấy màu của ảnh mẫu. */
   groupFeedColorFrom: z.enum(["logo", "sample"]),
+
+  /**
+   * Cảnh báo cho quản lý qua Zalo (D187): bot nhắn vào Zalo của các tài khoản web được chọn khi token kie.ai xuống thấp, một Zalo
+   * cá nhân mất kết nối, kie.ai báo lỗi quá nhiều hoặc máy chủ có vấn đề. Mặc định TẮT cho tới khi chọn người nhận.
+   */
+  alertEnabled: z.boolean(),
+  /** Tài khoản web (quản lý) nhận cảnh báo; mỗi người nhận qua Zalo đã ghép nối của mình (bot trước, Zalo cá nhân sau). */
+  alertUserIds: z.array(z.string().trim().min(1).max(40)).max(20, "Tối đa 20 người nhận cảnh báo."),
+  /** Sự cố chưa hết thì nhắc lại sau mỗi bao nhiêu giờ. */
+  alertRepeatHours: z.coerce.number().int("Phải là số nguyên.").min(1, "Tối thiểu 1 giờ.").max(72, "Tối đa 72 giờ."),
+  alertCredits: z.boolean(),
+  /** Báo khi số dư kie.ai thấp hơn mức này (token). */
+  alertCreditsBelow: z.coerce.number().min(0, "Không được âm.").max(100_000_000, "Quá lớn."),
+  alertAccounts: z.boolean(),
+  /** Zalo cá nhân mất kết nối quá bao nhiêu phút mới báo (kết nối thường tự nối lại trong vài giây). */
+  alertAccountGraceMin: z.coerce.number().int("Phải là số nguyên.").min(1, "Tối thiểu 1 phút.").max(120, "Tối đa 120 phút."),
+  alertKie: z.boolean(),
+  /** Báo khi có từ chừng này ảnh lỗi do kie.ai trong khoảng theo dõi... */
+  alertKieErrors: z.coerce.number().int("Phải là số nguyên.").min(2, "Tối thiểu 2 ảnh lỗi.").max(500, "Tối đa 500 ảnh lỗi."),
+  /** ...tính trong bao nhiêu phút gần nhất... */
+  alertKieWindowMin: z.coerce.number().int("Phải là số nguyên.").min(5, "Tối thiểu 5 phút.").max(1440, "Tối đa 1440 phút."),
+  /** ...và chiếm từ chừng này phần trăm số ảnh đã có kết quả trong khoảng đó. */
+  alertKieRatePct: z.coerce.number().int("Phải là số nguyên.").min(10, "Tối thiểu 10%.").max(100, "Tối đa 100%."),
+  alertSystem: z.boolean(),
 });
 
 export type ZaloSettings = z.infer<typeof zaloSettingsSchema>;
@@ -129,6 +154,18 @@ export const ZALO_SETTING_DEFAULTS: ZaloSettings = {
   groupFeedText: DEFAULT_GROUP_FEED_TEXT,
   groupFeedDailyMax: DEFAULT_GROUP_FEED_DAILY,
   groupFeedColorFrom: "logo",
+  alertEnabled: false,
+  alertUserIds: [],
+  alertRepeatHours: ALERT_DEFAULTS.repeatHours,
+  alertCredits: true,
+  alertCreditsBelow: ALERT_DEFAULTS.creditsBelow,
+  alertAccounts: true,
+  alertAccountGraceMin: ALERT_DEFAULTS.accountGraceMin,
+  alertKie: true,
+  alertKieErrors: ALERT_DEFAULTS.kieErrors,
+  alertKieWindowMin: ALERT_DEFAULTS.kieWindowMin,
+  alertKieRatePct: ALERT_DEFAULTS.kieRatePct,
+  alertSystem: true,
 };
 
 const KEY_PREFIX = "zalo.";
