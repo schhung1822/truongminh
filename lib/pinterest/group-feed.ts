@@ -2,7 +2,7 @@ import "server-only";
 import type { SessionUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { normalizeRefImage } from "@/lib/imaging/ref-image";
-import { createRefLogoSessions } from "@/lib/jobs/ref-logo";
+import { createRefLogoGroupSession, createRefLogoSessions } from "@/lib/jobs/ref-logo";
 import { once } from "@/lib/jobs/throttle";
 import { getStorage } from "@/lib/storage";
 import { refImageKey } from "@/lib/storage/keys";
@@ -22,6 +22,10 @@ import { fetchPinJpeg } from "./pin-image";
  * 3 logo mới nhất của thư mục (tính chung mọi thương hiệu), cho AI vẽ lại theo ảnh pin (đúng cách "làm logo theo mẫu" của trợ lý và trang web),
  * rồi bộ giao việc của bot (agent/tasks.ts) gửi câu "Bên em có mẫu mới bên mình tham khảo xem ạ" kèm ảnh vào nhóm. Không ai ra lệnh nên bộ giao
  * việc không tag ai và không bao giờ báo lỗi vào nhóm (khách đọc): lỗi chỉ ghi vào nhật ký sự cố của trợ lý.
+ *
+ * MỖI NHÓM, MỖI PIN RA ĐÚNG MỘT ẢNH (D192): thư mục chỉ có một logo thì ảnh một tấm như cũ; có từ hai logo thì các logo (tối đa 3) được vẽ
+ * CHUNG một ảnh, mỗi logo một tấm, model tự xếp bố cục (createRefLogoGroupSession). Trước đó mỗi logo là một ảnh riêng, tốn gấp ba tiền AI
+ * và nhóm nhận ba ảnh rời. Hạn mức 24 giờ vì vậy đếm theo ảnh, tức là theo cặp (pin, nhóm).
  */
 
 const BATCH = 5; // số dòng nhận mỗi nhịp (15 giây)
@@ -89,8 +93,8 @@ function actorOf(ctx: RunContext, userId: string): Promise<SessionUser | null> {
 }
 
 /**
- * Làm một dòng. Trả về số ảnh đã giao việc (trừ vào hạn mức). Chưa làm được vì lý do tạm thời (tài khoản Zalo chưa kết nối) thì để dòng
- * ở PENDING, không tính; lý do vĩnh viễn thì đóng dòng.
+ * Làm một dòng. Trả về số ảnh đã giao việc (0 hoặc 1, trừ vào hạn mức). Chưa làm được vì lý do tạm thời (tài khoản Zalo chưa kết nối) thì
+ * để dòng ở PENDING, không tính; lý do vĩnh viễn thì đóng dòng.
  */
 async function startRow(row: Row, ctx: RunContext): Promise<number> {
   const [contact, pin] = await Promise.all([
@@ -113,7 +117,7 @@ async function startRow(row: Row, ctx: RunContext): Promise<number> {
     where: { customerId: contact.customerId! },
     select: { id: true, name: true, logos: { orderBy: { createdAt: "desc" }, take: FEED_MAX_LOGOS_PER_GROUP, select: { id: true, createdAt: true } } },
   });
-  const picked = pickFeedLogos(brands).slice(0, ctx.budget);
+  const picked = pickFeedLogos(brands);
   if (picked.length === 0) {
     await closeRow(row, "SKIPPED", "Thư mục khách chưa có logo nào.");
     return 0;
@@ -143,36 +147,35 @@ async function startRow(row: Row, ctx: RunContext): Promise<number> {
     return fail(`Không lấy được ảnh pin: ${errText(e)}`);
   }
 
-  let made = 0;
-  let lastError = "";
-  const keys = new Map<string, string>(); // thương hiệu -> khóa ảnh mẫu đã lưu
-  for (const logo of picked) {
-    try {
-      // mỗi thương hiệu một bản ảnh mẫu riêng (kho ảnh mẫu của hệ thống gắn theo thương hiệu); nhiều logo cùng thương hiệu dùng chung một bản
-      let key = keys.get(logo.brandId);
-      if (!key) {
-        key = refImageKey(logo.brandId);
-        await getStorage().put(key, sample, { contentType: "image/jpeg" });
-        keys.set(logo.brandId, key);
-      }
-      const r = await createRefLogoSessions(actor, { logoIds: [logo.logoId], samplePath: key, materialIds: [], variants: 1, colorFrom: ctx.settings.groupFeedColorFrom, note: "" });
-      const sessionId = r.sessionIds?.[0];
-      if (!sessionId) {
-        lastError = r.error ?? "Không tạo được phiên ảnh.";
-        continue;
-      }
-      const task = await db.zaloBotTask.create({
-        data: { chatId: contact.chatId, chatType: "GROUP", kind: "DESIGN", sessionId, userId: actor.id, logoId: logo.logoId, feedId: row.id },
-      });
-      startTaskWatch(task.id);
-      made++;
-    } catch (e) {
-      lastError = errText(e);
+  // Một ảnh cho cả nhóm (D192). Phiên gắn với logo mới nhất; ảnh mẫu lưu vào kho ảnh mẫu của thương hiệu logo đó.
+  const first = picked[0];
+  try {
+    const key = refImageKey(first.brandId);
+    await getStorage().put(key, sample, { contentType: "image/jpeg" });
+    const colorFrom = ctx.settings.groupFeedColorFrom;
+    let sessionId: string | undefined;
+    let error: string | undefined;
+    if (picked.length === 1) {
+      const r = await createRefLogoSessions(actor, { logoIds: [first.logoId], samplePath: key, materialIds: [], variants: 1, colorFrom, note: "" });
+      sessionId = r.sessionIds?.[0];
+      error = r.error;
+    } else {
+      // từ hai logo: vẽ chung một ảnh, mỗi logo một tấm, model tự xếp bố cục
+      const r = await createRefLogoGroupSession(actor, { logoIds: picked.map((l) => l.logoId), samplePath: key, colorFrom, note: "" });
+      sessionId = r.sessionId;
+      error = r.error;
     }
+    if (!sessionId) return fail(error ?? "Không tạo được phiên ảnh.");
+    const task = await db.zaloBotTask.create({
+      data: { chatId: contact.chatId, chatType: "GROUP", kind: "DESIGN", sessionId, userId: actor.id, logoId: first.logoId, feedId: row.id },
+    });
+    startTaskWatch(task.id);
+  } catch (e) {
+    return fail(errText(e));
   }
-  if (made === 0) return fail(lastError || "Không tạo được ảnh nào.");
-  await db.pinterestGroupDelivery.update({ where: { id: row.id }, data: { logos: made } });
-  return made;
+  // `logos` = số logo có trong ảnh (trang Kết nối > Pinterest hiện "N logo")
+  await db.pinterestGroupDelivery.update({ where: { id: row.id }, data: { logos: picked.length } });
+  return 1;
 }
 
 /** Đóng các dòng quá hạn và chốt các dòng mà mọi việc đã xong (phòng khi hai việc cuối cùng xong cùng lúc, hoặc máy chủ khởi động lại). */

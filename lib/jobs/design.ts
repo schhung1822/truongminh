@@ -17,6 +17,7 @@ import { rebuildRefLogoImage } from "./ref-logo";
 import { rebuildStylizeImage } from "./stylize";
 import { getStyleRefPinIds, type LayoutSnapshot } from "./snapshot";
 import { getActiveTemplate, type Template } from "./template";
+import { ensureLogoShape } from "@/lib/logos/shape";
 
 type MaterialRow = {
   id: string;
@@ -192,7 +193,9 @@ export async function createDirectDesignSession(
   const usable = await db.material.count({ where: { id: { in: materialIds }, isActive: true, referencePath: { not: null } } });
   if (usable !== materialIds.length) return { error: "Có chất liệu đã tắt hoặc chưa có ảnh tham chiếu." };
 
-  return saveDesignSession(user, { logoId: logo.id, parentId: null, logoIsBadge: logo.isBadge, materialIds, productType, variants: input.variants, note, styleRefPinIds, ideas });
+  // thiết kế thẳng từ logo, chưa qua catalog: logo chưa ai xét hình dạng thì AI xem một lần (D191)
+  const logoIsBadge = await ensureLogoShape(logo.id);
+  return saveDesignSession(user, { logoId: logo.id, parentId: null, logoIsBadge, materialIds, productType, variants: input.variants, note, styleRefPinIds, ideas });
 }
 
 /** Phần chung của hai cách tạo phiên thiết kế: dựng ảnh cho từng chất liệu x phương án, kiểm tra hạn mức, lưu phiên và lượt dùng. */

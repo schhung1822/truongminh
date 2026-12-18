@@ -7,7 +7,9 @@
  *   lớp dưới (mặt sau, nửa PHẢI).
  * - CUT (Cắt laser): MỘT lớp phẳng của chất liệu mặt trước cắt theo hình logo, không viền lớp 2, không khắc.
  *
- * Hình dạng tấm khắc phụ thuộc logo, và việc này do NGƯỜI DÙNG chốt trên từng logo (Logo.isBadge, D113), không để AI đoán:
+ * Hình dạng tấm phụ thuộc logo, và việc này được chốt trên từng logo (Logo.isBadge) TRƯỚC khi viết lời dặn, không để model vẽ ảnh
+ * tự đoán (D113). Người dùng tick ô ở trang khách hàng; logo chưa ai xét thì một lượt hỏi AI riêng xem ảnh logo và chốt một lần
+ * (lib/logos/shape.ts, D191):
  * - logo thường: tấm ôm sát hình logo, mặt trước = lớp 1, viền mảnh quanh mép = lớp 2;
  * - logo dạng huy hiệu/bảng (có nền + khung viền riêng): giữ nguyên hình bảng, nhưng vẫn là một tấm decal MỎNG (D134: trong
  *   lời dặn không gọi là "plate" nữa, vì chữ đó làm AI vẽ thành tấm bảng kim loại dày). MẶT BẢNG (nền) là mặt decal gốc được giữ lại

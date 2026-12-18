@@ -35,6 +35,7 @@ export function CustomerBrowser({
   sheets,
   quick,
   initial,
+  initialFavorites = null,
   pin,
 }: {
   customers: CustomerOption[];
@@ -42,10 +43,12 @@ export function CustomerBrowser({
   quick: QuickCreateData;
   /** mở thẳng tới logo này (trang được gọi với ?logoId=) */
   initial: FolderNavInitial | null;
+  /** mở thẳng thư mục Yêu thích của khách này (trang được gọi với ?favorites=) */
+  initialFavorites?: CustomerOption | null;
   /** mẫu Pinterest đã chọn ở trang Mẫu Pinterest (?pin=): chọn logo xong thì hộp thiết kế theo mẫu tự mở với mẫu này */
   pin: PickerPin | null;
 }) {
-  const nav = useFolderNav(customers, initial);
+  const nav = useFolderNav(customers, initial, initialFavorites);
   const [step, setStep] = useState<Step>("browse");
   // tick sẵn các trang mẫu mặc định, giống Trang chính
   const [selectedSheets, setSelectedSheets] = useState<Set<string>>(() => preselectedSheets(sheets));
@@ -66,14 +69,17 @@ export function CustomerBrowser({
   // không bị trả về danh sách khách hàng từ đầu.
   const logoId = logo?.id ?? null;
   const pinId = activePin?.id ?? null;
+  // đang mở thư mục Yêu thích của một khách: cũng ghi lên địa chỉ, để mở một món sang trang phiên rồi Quay lại là về đúng thư mục này
+  const favoritesOf = nav.favorites && customer && !brand ? customer.id : null;
   useEffect(() => {
     const sp = new URLSearchParams();
     if (logoId) sp.set("logoId", logoId);
+    else if (favoritesOf) sp.set("favorites", favoritesOf);
     if (pinId) sp.set("pin", pinId);
     const url = sp.size > 0 ? `/customers?${sp.toString()}` : "/customers";
     if (window.location.pathname + window.location.search !== url)
       window.history.replaceState(null, "", url);
-  }, [logoId, pinId]);
+  }, [logoId, pinId, favoritesOf]);
 
   // Đang chọn trang mẫu / xác nhận cho logo đã chọn: thay khung duyệt thư mục bằng các bước đó, có nút quay lại.
   if (step !== "browse" && customer && brand && logo) {

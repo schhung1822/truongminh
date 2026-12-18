@@ -10,10 +10,11 @@ export const metadata: Metadata = { title: "Khách hàng" };
 /**
  * `?logoId=` mở thẳng tới logo đó (nút Quay lại ở trang phiên, và khi tải lại trang lúc đang xem một logo).
  * `?pin=` là mẫu đã chọn ở trang Mẫu Pinterest (nút "Thiết kế theo mẫu", D125): chọn logo xong thì hộp thiết kế theo mẫu tự mở.
+ * `?favorites=` (mã khách hàng) mở thẳng thư mục Yêu thích của khách đó (nút ở trang phiên ảnh, D190).
  */
-export default async function CustomersPage({ searchParams }: { searchParams: Promise<{ logoId?: string; pin?: string }> }) {
+export default async function CustomersPage({ searchParams }: { searchParams: Promise<{ logoId?: string; pin?: string; favorites?: string }> }) {
   const user = await requireUser();
-  const { logoId, pin: pinId } = await searchParams;
+  const { logoId, pin: pinId, favorites: favoritesOf } = await searchParams;
   const [customers, { sheets, quota, showCost, imageModel, auto, allMaterials, qualityDefault, design }, pin] = await Promise.all([
     loadCustomerOptions(user),
     loadSheetOptions(user),
@@ -21,6 +22,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
   ]);
 
   const initial = logoId ? await loadLogoContext(user, logoId.slice(0, 191), customers) : null;
+  const initialFavorites = !initial && favoritesOf ? (customers.find((c) => c.id === favoritesOf) ?? null) : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -32,6 +34,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
       </div>
       <CustomerBrowser
         initial={initial}
+        initialFavorites={initialFavorites}
         pin={pin}
         customers={customers}
         sheets={sheets}

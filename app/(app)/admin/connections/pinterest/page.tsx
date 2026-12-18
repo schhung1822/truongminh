@@ -295,7 +295,7 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
               )}
               <p className="text-xs text-muted-foreground">
                 Nhóm nhận: nhóm đang bật trợ lý &quot;Có khách&quot;, đã có thư mục khách và chưa tắt &quot;Nhận mẫu mới&quot; (bật tắt từng nhóm ở Kết nối &gt; Zalo &gt; Tài khoản). Mỗi nhóm, mỗi
-                mẫu: tối đa 3 logo mới nhất trong thư mục khách (có ít làm ít, chưa có logo thì bỏ qua). Câu mở đầu, hạn mức ảnh mỗi ngày và nguồn màu chỉnh ở Kết nối &gt; Zalo &gt; Cài đặt chung &gt; Nhóm.
+                mẫu ra một ảnh: tối đa 3 logo mới nhất trong thư mục khách, từ hai logo thì vẽ chung một ảnh (chưa có logo thì bỏ qua). Câu mở đầu, hạn mức ảnh mỗi ngày và nguồn màu chỉnh ở Kết nối &gt; Zalo &gt; Cài đặt chung &gt; Nhóm.
               </p>
             </CardContent>
           </Card>

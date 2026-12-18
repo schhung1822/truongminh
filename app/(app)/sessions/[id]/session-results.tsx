@@ -11,6 +11,7 @@ import {
   CircleHelpIcon,
   DownloadIcon,
   FileTextIcon,
+  HeartIcon,
   Loader2Icon,
   PaletteIcon,
   RefreshCwIcon,
@@ -29,7 +30,9 @@ import { isFinished, type ImageView } from "@/lib/jobs/view";
 import { cn } from "@/lib/utils";
 import { CellSelectImage, type SelectableCell } from "@/components/cell-select-image";
 import { CopyImageIconButton, copySourceUrl } from "@/components/copy-images";
+import { toggleFavoriteAction, type ToggleFavoriteInput } from "@/app/(app)/customers/favorite-actions";
 import { MAX_DESIGN_MATERIALS } from "@/lib/design/assign";
+import { designKey, materialFavKey, stylizeKey } from "@/lib/favorites/keys";
 import type { LabelPos, LabelStyle } from "@/lib/imaging/label-pos";
 import { refinishSessionAction, retryImageAction } from "../actions";
 import { LabelPositionButton } from "./label-position";
@@ -81,9 +84,12 @@ export function SessionResults({
   isDesign,
   labelMode = "overlay",
   defaultLabelPos = "br",
+  initialFavorites = [],
 }: {
   sessionId: string;
   initialImages: ImageView[];
+  /** khóa các món đang nằm trong thư mục Yêu thích của khách này (lib/favorites/keys.ts), để tô trái tim (D190) */
+  initialFavorites?: string[];
   /** người tạo phiên hoặc admin: được vẽ lại khung và nhãn */
   canRefinish: boolean;
   /** đường dẫn sang Bước 2 (thiết kế theo chất liệu khách chọn) */
@@ -105,6 +111,9 @@ export function SessionResults({
   const isOnProduct = !!productHref && !productHref.startsWith(`/sessions/${sessionId}/`);
   const [selected, setSelected] = useState<string[]>([]);
   const [showNumbers, setShowNumbers] = useState(true);
+  // thư mục Yêu thích của khách (D190): khóa các món đang được thả tim, và các món đang chờ máy chủ trả lời
+  const [favs, setFavs] = useState(() => new Set(initialFavorites));
+  const [favBusy, setFavBusy] = useState(() => new Set<string>());
   const [offline, setOffline] = useState(false);
   const [now, setNow] = useState(() => performance.now());
   const [receivedAt, setReceivedAt] = useState(() => performance.now());
@@ -140,6 +149,31 @@ export function SessionResults({
         ready: img.status === "SUCCESS",
       }));
   });
+
+  /** Thả tim hoặc bỏ tim một món: đổi màu ngay, máy chủ báo lỗi thì trả lại như cũ. */
+  async function toggleFav(key: string, input: ToggleFavoriteInput, name: string) {
+    if (favBusy.has(key)) return;
+    const on = input.on;
+    const mark = (set: Set<string>, has: boolean) => {
+      const next = new Set(set);
+      if (has) next.add(key);
+      else next.delete(key);
+      return next;
+    };
+    setFavBusy((s) => mark(s, true));
+    setFavs((s) => mark(s, on));
+    try {
+      const r = await toggleFavoriteAction(input);
+      if (r.error) throw new Error(r.error);
+      toast.success(on ? `Đã thêm ${name} vào thư mục Yêu thích của khách.` : `Đã bỏ ${name} khỏi thư mục Yêu thích.`);
+    } catch (e) {
+      setFavs((s) => mark(s, !on));
+      toast.error(e instanceof Error && e.message ? e.message : "Không lưu được. Vui lòng thử lại.");
+    } finally {
+      setFavBusy((s) => mark(s, false));
+    }
+  }
+  const fav: FavControl = { has: (key) => favs.has(key), busy: (key) => favBusy.has(key), toggle: toggleFav };
 
   function toggleCell(cell: SelectableCell) {
     if (selected.includes(cell.materialId)) return setSelected(selected.filter((id) => id !== cell.materialId));
@@ -341,11 +375,12 @@ export function SessionResults({
                 onZoom={() => setZoom(img)}
                 onRetried={refresh}
                 picker={canPick && img.pick ? { cells: img.pick.cells, selected, onToggle: toggleCell } : null}
+                fav={fav}
               />
             </li>
           ))}
         </ul>
-        {samples.length > 0 && <SampleList samples={samples} selected={selected} onToggle={canPick && done > 0 ? toggleCell : undefined} />}
+        {samples.length > 0 && <SampleList samples={samples} selected={selected} onToggle={canPick && done > 0 ? toggleCell : undefined} fav={fav} sessionId={sessionId} />}
       </div>
 
       {canPick && done > 0 && selected.length > 0 && designUrl && (
@@ -453,11 +488,53 @@ export function SessionResults({
 
 type Sample = SelectableCell & { key: string; groupName?: string; imageLabel: string; continuous: boolean; ready: boolean; variants: number };
 
+/** Thư mục Yêu thích của khách (D190): món nào đang được thả tim, món nào đang lưu dở, và cách bật / tắt một món. */
+type FavControl = {
+  has: (key: string) => boolean;
+  busy: (key: string) => boolean;
+  toggle: (key: string, input: ToggleFavoriteInput, name: string) => void;
+};
+
+/** Nút trái tim nhỏ; có `label` thì là nút "tim + số mẫu" dưới ảnh cách điệu. */
+function FavButton({ on, busy, label, title, onClick }: { on: boolean; busy: boolean; label?: string; title: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      aria-pressed={on}
+      title={title}
+      aria-label={title}
+      className={cn(
+        "flex h-8 shrink-0 items-center justify-center gap-1 rounded-md border text-sm font-semibold tabular-nums transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-60",
+        label ? "min-w-11 px-1.5" : "w-8",
+        on ? "border-rose-300 bg-rose-50 text-rose-600 hover:bg-rose-100" : "bg-card text-muted-foreground hover:bg-muted hover:text-rose-500",
+      )}
+    >
+      <HeartIcon className={cn("size-3.5", on && "fill-current")} />
+      {label}
+    </button>
+  );
+}
+
 /**
  * Danh sách mẫu của phiên catalog, đặt cạnh các ảnh (D155): số in trên ảnh là mẫu nào, mã gì, tên gì. Bấm một dòng để chọn
- * hoặc bỏ chọn chất liệu đó, giống bấm số dưới ảnh. Ảnh cũ đánh số riêng từng ảnh thì chia nhóm theo ảnh.
+ * hoặc bỏ chọn chất liệu đó, giống bấm số dưới ảnh. Ảnh cũ đánh số riêng từng ảnh thì chia nhóm theo ảnh. Trái tim cuối mỗi
+ * dòng đưa chất liệu đó vào thư mục Yêu thích của khách (D190).
  */
-function SampleList({ samples, selected, onToggle }: { samples: Sample[]; selected: string[]; onToggle?: (cell: SelectableCell) => void }) {
+function SampleList({
+  samples,
+  selected,
+  onToggle,
+  fav,
+  sessionId,
+}: {
+  samples: Sample[];
+  selected: string[];
+  onToggle?: (cell: SelectableCell) => void;
+  fav: FavControl;
+  sessionId: string;
+}) {
   const continuous = samples.every((s) => s.continuous);
   return (
     <Card className="lg:sticky lg:top-[4.5rem]">
@@ -466,7 +543,7 @@ function SampleList({ samples, selected, onToggle }: { samples: Sample[]; select
           <p className="font-medium">Danh sách mẫu ({samples.length})</p>
           <p className="text-xs text-muted-foreground">
             {continuous ? "Số trên ảnh ứng với mẫu dưới đây." : "Phiên cũ: số tính riêng trong từng ảnh. Bấm Vẽ lại để đánh số liên tục cả phiên."}
-            {onToggle ? " Bấm một dòng để chọn mẫu khách ưng." : ""}
+            {onToggle ? " Bấm một dòng để chọn mẫu khách ưng." : ""} Bấm trái tim để lưu chất liệu vào thư mục Yêu thích của khách.
           </p>
         </div>
         <ol className="flex max-h-[70vh] flex-col gap-0.5 overflow-y-auto pr-1 lg:max-h-[calc(100vh-12rem)]">
@@ -490,22 +567,34 @@ function SampleList({ samples, selected, onToggle }: { samples: Sample[]; select
                 </span>
               </>
             );
+            const favKey = materialFavKey(s.materialId);
+            const liked = fav.has(favKey);
             return (
               <li key={s.key}>
                 {newImage && <p className="mt-2 mb-1 text-xs font-semibold text-muted-foreground uppercase">{s.imageLabel}</p>}
-                {onToggle && s.ready ? (
-                  <button
-                    type="button"
-                    onClick={() => onToggle(s)}
-                    aria-pressed={on}
-                    aria-label={`Mẫu ${s.number}: ${s.code} - ${s.name}`}
-                    className={cn("flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-muted", on && "bg-primary/5 ring-1 ring-primary/40")}
-                  >
-                    {row}
-                  </button>
-                ) : (
-                  <div className={cn("flex items-center gap-2 px-1.5 py-1", !s.ready && "opacity-60")}>{row}</div>
-                )}
+                <div className="flex items-center gap-1">
+                  {onToggle && s.ready ? (
+                    <button
+                      type="button"
+                      onClick={() => onToggle(s)}
+                      aria-pressed={on}
+                      aria-label={`Mẫu ${s.number}: ${s.code} - ${s.name}`}
+                      className={cn("flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-muted", on && "bg-primary/5 ring-1 ring-primary/40")}
+                    >
+                      {row}
+                    </button>
+                  ) : (
+                    <div className={cn("flex min-w-0 flex-1 items-center gap-2 px-1.5 py-1", !s.ready && "opacity-60")}>{row}</div>
+                  )}
+                  {s.ready && (
+                    <FavButton
+                      on={liked}
+                      busy={fav.busy(favKey)}
+                      title={liked ? `Bỏ ${s.code} khỏi Yêu thích của khách` : `Thêm ${s.code} - ${s.name} vào Yêu thích của khách`}
+                      onClick={() => fav.toggle(favKey, { sessionId, materialId: s.materialId, number: s.continuous ? s.number : null, on: !liked }, `chất liệu ${s.code}`)}
+                    />
+                  )}
+                </div>
               </li>
             );
           })}
@@ -529,7 +618,9 @@ function ImageCard({
   onZoom,
   onRetried,
   picker,
+  fav,
 }: {
+  fav: FavControl;
   /** ảnh catalog: các nút số để chọn nhanh chất liệu (null = không chọn được) */
   picker: {
     cells: { number: number; suffix?: string; materialId: string; code: string; name: string }[];
@@ -544,6 +635,10 @@ function ImageCard({
 }) {
   const [pending, startTransition] = useTransition();
   const pickedCount = picker ? picker.cells.filter((c) => picker.selected.includes(c.materialId)).length : 0;
+  // ảnh cách điệu đã có các kiểu: thả tim từng mẫu theo số in trên ảnh; ảnh thiết kế khác: thả tim cả ảnh (D190)
+  const styles = img.status === "SUCCESS" && img.stylize ? img.stylize.styles : [];
+  const wholeKey = designKey(img.id);
+  const canLikeWhole = img.status === "SUCCESS" && img.kind === "DESIGN" && !img.stylize;
 
   function retry() {
     if (!window.confirm("Tạo lại ảnh này sẽ tốn thêm một lượt. Tiếp tục?")) return;
@@ -613,6 +708,25 @@ function ImageCard({
         {/* một hàng: dấu hỏi xem nhận xét của AI hoặc các số để chọn chất liệu (bên trái), các biểu tượng thao tác (bên phải) */}
         <div className="flex flex-wrap items-center gap-1.5">
           {img.stylize && img.status === "SUCCESS" && img.stylize.styles.length > 0 && <StylizeNotes stylize={img.stylize} label={img.label} />}
+          {styles.length > 0 && (
+            <div className="flex flex-wrap gap-1" role="group" aria-label={`Mẫu khách ưng trong ${img.label}`}>
+              {styles.map((s, i) => {
+                const key = stylizeKey(img.id, i);
+                const number = (img.stylize?.first ?? 1) + i;
+                const liked = fav.has(key);
+                return (
+                  <FavButton
+                    key={key}
+                    on={liked}
+                    busy={fav.busy(key)}
+                    label={String(number)}
+                    title={liked ? `Bỏ mẫu ${number} (${s.name}) khỏi Yêu thích của khách` : `Khách ưng mẫu ${number} (${s.name}): thêm vào Yêu thích`}
+                    onClick={() => fav.toggle(key, { imageId: img.id, panel: i, on: !liked }, `mẫu ${number}`)}
+                  />
+                );
+              })}
+            </div>
+          )}
           {img.status === "SUCCESS" && picker && (
             <div className="flex flex-wrap gap-1" role="group" aria-label={`Chọn chất liệu khách ưng ý trong ${img.label}`}>
               {picker.cells.map((cell) => {
@@ -638,6 +752,14 @@ function ImageCard({
             </div>
           )}
           <div className="ml-auto flex items-center gap-1.5">
+            {canLikeWhole && (
+              <FavButton
+                on={fav.has(wholeKey)}
+                busy={fav.busy(wholeKey)}
+                title={fav.has(wholeKey) ? "Bỏ ảnh này khỏi Yêu thích của khách" : "Khách ưng ảnh này: thêm vào Yêu thích"}
+                onClick={() => fav.toggle(wholeKey, { imageId: img.id, on: !fav.has(wholeKey) }, "ảnh này")}
+              />
+            )}
             {img.downloadUrl && (
               <a
                 href={img.downloadUrl}

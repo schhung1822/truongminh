@@ -61,3 +61,58 @@ export function pieceAspect(logoWidth: number, logoHeight: number): AspectRatio 
   const pick = r >= 2.2 ? "16:9" : r >= 1.25 ? "4:3" : r <= 0.8 ? "3:4" : "1:1";
   return (ASPECT_RATIOS as readonly string[]).includes(pick) ? pick : "1:1";
 }
+
+/** Khoảng hở giữa hai tấm khi ước lượng khung ảnh gộp, tính theo cạnh của một tấm vuông cùng diện tích. */
+const GROUP_GAP = 0.25;
+/** Khung dọc 9:16 không dùng cho ảnh gộp: vào khung chat Zalo thì ảnh quá hẹp, tấm nào cũng nhỏ. */
+const GROUP_ASPECTS = ASPECT_RATIOS.filter((r) => r !== "9:16");
+
+/**
+ * Khung ảnh khi vẽ NHIỀU tấm logo chung một ảnh (D192, "mẫu mới" gửi nhóm Zalo). Model ảnh tự xếp bố cục, nhưng khung phải do ta
+ * chọn trước khi gửi: coi mỗi tấm có cùng diện tích và có dáng của logo nó mang, thử mọi cách chia các tấm thành hàng (tấm dài xếp
+ * trước), với mỗi cách thử mọi khung, rồi lấy khung mà các tấm chiếm nhiều diện tích nhất. Ba dòng chữ ngang ra khung vuông (xếp
+ * chồng), ba biểu tượng vuông ra khung ngang, một dòng chữ với hai biểu tượng ra 4:3. Một logo thì dùng pieceAspect.
+ */
+export function groupAspect(logos: { width: number; height: number }[]): AspectRatio {
+  if (logos.length === 0) return "1:1";
+  if (logos.length === 1) return pieceAspect(logos[0].width, logos[0].height);
+  const boxes = logos
+    .map((l) => (l.width > 0 && l.height > 0 ? Math.min(4, Math.max(0.5, l.width / l.height)) : 1))
+    .sort((a, b) => b - a)
+    .map((a) => ({ w: Math.sqrt(a), h: 1 / Math.sqrt(a) }));
+  const n = boxes.length;
+  let best: AspectRatio = "1:1";
+  let bestFill = 0;
+  // mỗi bit của `cuts` = có xuống hàng sau tấm thứ i hay không
+  for (let cuts = 0; cuts < 1 << (n - 1); cuts++) {
+    let width = 0;
+    let height = 0;
+    let rowW = 0;
+    let rowH = 0;
+    let rows = 0;
+    for (let i = 0; i < n; i++) {
+      rowW += boxes[i].w + (rowW > 0 ? GROUP_GAP : 0);
+      rowH = Math.max(rowH, boxes[i].h);
+      if (i === n - 1 || cuts & (1 << i)) {
+        width = Math.max(width, rowW);
+        height += rowH;
+        rows++;
+        rowW = 0;
+        rowH = 0;
+      }
+    }
+    height += GROUP_GAP * (rows - 1);
+    for (const r of GROUP_ASPECTS) {
+      const [rw, rh] = r.split(":").map(Number);
+      const c = rw / rh;
+      // khung nhỏ nhất có tỉ lệ c chứa trọn cách xếp này
+      const area = width / height > c ? (width * width) / c : height * height * c;
+      const fill = n / area;
+      if (fill > bestFill + 1e-9) {
+        bestFill = fill;
+        best = r;
+      }
+    }
+  }
+  return best;
+}

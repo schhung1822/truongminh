@@ -43,6 +43,8 @@ export async function createLogoFromBuffer(input: {
       brandId: input.brandId,
       note: input.note || null,
       isBadge: input.isBadge === true,
+      // người tải lên đã tick ô "dạng huy hiệu" thì coi như đã chốt; không tick thì để AI xét ở lần tạo ảnh đầu (D191)
+      badgeCheckedAt: input.isBadge === true ? new Date() : null,
       originalPath: "pending",
       normalizedPath: "pending",
       width: normalized.width,

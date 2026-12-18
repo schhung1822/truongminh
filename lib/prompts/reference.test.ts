@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderOnProductPrompt, renderRefLogoPrompt } from "./reference";
+import { REF_GROUP_MAX_LOGOS, renderOnProductPrompt, renderRefLogoGroupPrompt, renderRefLogoPrompt } from "./reference";
 
 const engraved = { printTech: "Khắc laser", technique: "khac-laser", frontColorName: "bạc gương", frontColorFamily: "bac", backColorName: "đen", backColorFamily: "den", surfaceFinish: "guong" };
 const cut = { printTech: "Cắt laser", technique: "cat-laser", frontColorName: "đỏ nhung", frontColorFamily: "do", surfaceFinish: "nhung-long" };
@@ -20,6 +20,23 @@ describe("renderRefLogoPrompt", () => {
       const p = renderRefLogoPrompt({ material, colorFrom: "logo", note: "" });
       expect(p.startsWith("TWO IMAGES, TWO ROLES.")).toBe(true);
       expect(p.split("\n\n").at(-1)).toMatch(/^FINAL CHECK before answering: \(1\) the symbol and letters are those of image 1 and nothing of image 2's artwork;/);
+    }
+  });
+
+  it("logo là bản duyệt mẫu của xưởng (D192): bỏ tên người, số mẫu, kích thước ghi quanh logo; logo lặp hai lần chỉ dùng một", () => {
+    const p = renderRefLogoPrompt({ material: null, colorFrom: "sample", note: "" });
+    expect(p).toContain("It is often a workshop approval sheet");
+    expect(p).toContain('a person\'s name or nickname with a sample number (for example "a sơn 12"), a size ("2x2cm", "5x3cm", "7cm")');
+    expect(p).toContain("If the sheet shows the same logo twice (a drawing and a photo, or two sizes), use it once.");
+    expect(p).toContain("(4) no name, sample number or size note from an approval sheet is on the piece.");
+  });
+
+  it("có chọn chất liệu: câu bỏ ghi chú bản duyệt mẫu dùng bản ngắn để lời dặn còn dưới 5.000 ký tự (D192)", () => {
+    for (const material of [engraved, cut]) {
+      const p = renderRefLogoPrompt({ material, colorFrom: "sample", note: "" });
+      expect(p).toContain('Notes around the logo on an approval sheet (a name with a number like "a sơn 12", a size like "2x2cm", measuring lines) are NOT part of the logo: never put them on the piece.');
+      expect(p).not.toContain("It is often a workshop approval sheet");
+      expect(p).not.toContain("(4) no name");
     }
   });
 
@@ -108,5 +125,65 @@ describe("renderOnProductPrompt", () => {
 
   it("dặn bỏ logo của thương hiệu khác trên sản phẩm mẫu", () => {
     expect(renderOnProductPrompt({ productName: "", note: "" })).toContain("remove any other brand's logo or wording");
+  });
+});
+
+describe("renderRefLogoGroupPrompt (D192)", () => {
+  it("ba logo: ảnh 1 đến 3 là logo, ảnh 4 là mẫu, mỗi tấm đúng một logo", () => {
+    const p = renderRefLogoGroupPrompt({ count: 3, colorFrom: "sample", note: "" });
+    expect(p.startsWith("4 IMAGES, TWO ROLES.")).toBe(true);
+    expect(p).toContain("IMAGES 1 to 3 = ARTWORK FILES: 3 different logos of the same customer, ONE logo per image.");
+    expect(p).toContain("IMAGE 4 (the last one) = PIECE TO IMITATE");
+    expect(p).toContain("photograph 3 finished pieces together in one picture");
+    expect(p).toContain("the first piece carries the logo of image 1, the second piece carries the logo of image 2, the third piece carries the logo of image 3");
+    expect(p).toContain("never merge two logos on one piece, never leave a logo out, never show a logo twice");
+    expect(p).toContain("Every piece uses the colour scheme of image 4");
+    expect(p.split("\n\n").at(-1)).toMatch(/^FINAL CHECK before answering: \(1\) there are exactly 3 pieces and each logo of images 1 to 3 is on exactly one of them/);
+  });
+
+  it("hai logo: ảnh mẫu là ảnh 3, không nhắc tới tấm thứ ba", () => {
+    const p = renderRefLogoGroupPrompt({ count: 2, colorFrom: "logo", note: "  viền   mỏng " });
+    expect(p.startsWith("3 IMAGES, TWO ROLES.")).toBe(true);
+    expect(p).toContain("IMAGE 3 (the last one) = PIECE TO IMITATE");
+    expect(p).toContain("exactly 2 pieces");
+    expect(p).not.toContain("third piece");
+    expect(p).toContain("Colours: each logo keeps its own colours for its artwork where the technique allows");
+    expect(p).not.toContain("Colours: follow the sample.");
+    expect(p).toContain("Extra notes from the sales team: viền mỏng");
+  });
+
+  it("model tự xếp bố cục theo hình dáng từng tấm, tấm nào cũng trọn và không chồng nhau", () => {
+    const p = renderRefLogoGroupPrompt({ count: 3, colorFrom: "sample", note: "" });
+    expect(p).toContain("Each piece takes the proportions that suit ITS OWN logo");
+    expect(p).toContain("choose the layout that suits their shapes and fills the frame well");
+    expect(p).toContain("they never touch or overlap and none is cut by the edge of the frame");
+    expect(p).not.toContain("exactly ONE finished piece");
+  });
+
+  it("giữ dáng và bố cục bên trong của từng logo, nhóm tấm chiếm phần lớn khung ảnh (thử thật: mẫu ngang từng kéo nhãn dọc thành nhãn ngang, có lượt các tấm bị nhỏ)", () => {
+    const p = renderRefLogoGroupPrompt({ count: 3, colorFrom: "sample", note: "" });
+    expect(p).toContain("a logo that is taller than it is wide gets an upright piece, taller than wide, even when the sample is a wide piece");
+    expect(p).toContain("Inside each logo every element keeps its place");
+    expect(p).toContain("Never stretch, squeeze, turn or rearrange a logo");
+    expect(p).toContain("together the pieces span about three quarters of its width or of its height");
+  });
+
+  it("ảnh gộp 3 logo kèm ghi chú ngắn vẫn dưới 5.000 ký tự", () => {
+    expect(renderRefLogoGroupPrompt({ count: 3, colorFrom: "sample", note: "a".repeat(50) }).length).toBeLessThan(5000);
+    expect(renderRefLogoGroupPrompt({ count: 3, colorFrom: "logo", note: "a".repeat(50) }).length).toBeLessThan(5000);
+  });
+
+  it("giữ các điều cấm của lời dặn một logo: không chép hình của mẫu, bỏ tấm vật lý và ghi chú bản duyệt mẫu trong ảnh logo", () => {
+    const p = renderRefLogoGroupPrompt({ count: 3, colorFrom: "sample", note: "" });
+    expect(p).toContain("The artwork on the sample (its logo, symbols, letters, brand name) is NOT used and must not appear anywhere in the result");
+    expect(p).toContain("IGNORE the piece completely");
+    expect(p).toContain("It is often a workshop approval sheet");
+    expect(p).toContain("(4) no name, sample number or size note from an approval sheet is on any piece.");
+    expect(p).not.toMatch(/embroidered patch|woven label|rubber or silicone patch/);
+  });
+
+  it("số logo lạ được kẹp về khoảng dùng được", () => {
+    expect(renderRefLogoGroupPrompt({ count: 1, colorFrom: "sample", note: "" })).toContain("exactly 2 pieces");
+    expect(REF_GROUP_MAX_LOGOS).toBe(3);
   });
 });

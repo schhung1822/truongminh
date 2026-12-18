@@ -5,6 +5,7 @@ import { useMemo, useState, useTransition } from "react";
 import { FolderPlusIcon, ImagePlusIcon, Loader2Icon, SearchIcon } from "lucide-react";
 import { toast } from "sonner";
 import { autoCatalogSessionAction } from "@/app/(app)/sessions/actions";
+import { setLogoBadgeAction } from "@/app/(app)/sessions/new/actions";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,12 +20,14 @@ import {
   type CustomerOption,
   type LogoOption,
 } from "@/app/(app)/sessions/new/actions";
+import { FavoriteFolderIcon, FavoritesFolder } from "./favorites-folder";
 import { FolderActions } from "./folder-actions";
 import type { FolderNav } from "./use-folder-nav";
 
 /**
  * Duyệt cây thư mục Khách hàng > Thương hiệu > Logo. Dùng ở Trang chính (chọn logo để tạo phiên)
  * và ở trang Khách hàng (quản lý). `logoFooter` là phần hiện bên dưới các logo (nút tiếp tục, danh sách phiên...).
+ * Trong thư mục mỗi khách, cạnh các thư mục thương hiệu, có thư mục "Yêu thích" (D190).
  */
 export function Explorer({
   nav,
@@ -42,25 +45,31 @@ export function Explorer({
   const { customer, brand } = nav;
   // AI đang phân tích logo vừa tải lên: tạm ẩn các nút tạo phiên bên dưới để không bấm trùng thành hai phiên
   const [analysing, setAnalysing] = useState(false);
+  const inFavorites = !!customer && !brand && nav.favorites;
   const crumbs = [
     { label: "Khách hàng", onClick: customer ? nav.openRoot : undefined },
-    ...(customer ? [{ label: customer.name, onClick: brand ? () => nav.openCustomer(customer) : undefined }] : []),
+    ...(customer ? [{ label: customer.name, onClick: brand || inFavorites ? () => nav.openCustomer(customer) : undefined }] : []),
     ...(brand ? [{ label: brand.name }] : []),
+    ...(inFavorites ? [{ label: "Yêu thích" }] : []),
   ];
 
-  const level = brand ? "logo" : customer ? "brand" : "customer";
+  const level = brand ? "logo" : inFavorites ? "favorites" : customer ? "brand" : "customer";
   const title =
     level === "customer"
       ? `${stepPrefix}Mở thư mục khách hàng`
       : level === "brand"
         ? `${stepPrefix}Mở thư mục thương hiệu của ${customer!.name}`
-        : `${stepPrefix}Chọn logo của ${brand!.name}`;
+        : level === "favorites"
+          ? `Thư mục Yêu thích của ${customer!.name}`
+          : `${stepPrefix}Chọn logo của ${brand!.name}`;
   const hint =
     level === "customer"
       ? "Mỗi khách hàng là một thư mục, bên trong là các thương hiệu, bên trong thương hiệu là các logo."
       : level === "brand"
-        ? "Mở thư mục thương hiệu để xem các logo, hoặc tạo thư mục thương hiệu mới."
-        : "Bấm vào logo để chọn, hoặc tải logo mới lên thư mục này. Tải xong thì chọn cách tạo ảnh ở các nút bên dưới.";
+        ? "Mở thư mục thương hiệu để xem các logo, hoặc tạo thư mục thương hiệu mới. Thư mục Yêu thích giữ các mẫu khách đã ưng."
+        : level === "favorites"
+          ? "Ảnh cách điệu, chất liệu và thiết kế khách đã ưng. Bấm vào một món để xem lớn, bấm trái tim để bỏ."
+          : "Bấm vào logo để chọn, hoặc tải logo mới lên thư mục này. Tải xong thì chọn cách tạo ảnh ở các nút bên dưới.";
 
   return (
     <Card>
@@ -85,12 +94,15 @@ export function Explorer({
             customer={customer!}
             brands={nav.brands}
             loading={nav.loading}
+            favoriteCount={nav.favoriteCount}
+            onOpenFavorites={nav.openFavorites}
             onOpen={nav.openBrand}
             onCreated={nav.onBrandCreated}
             onRenamed={nav.onBrandRenamed}
             onDeleted={nav.onBrandDeleted}
           />
         )}
+        {level === "favorites" && <FavoritesFolder key={customer!.id} customerId={customer!.id} customerName={customer!.name} onCount={nav.setFavoriteCount} />}
         {level === "logo" && (
           <LogoFiles
             brand={brand!}
@@ -100,6 +112,7 @@ export function Explorer({
             selected={nav.logo}
             onSelect={nav.setLogo}
             onUploaded={nav.onLogoUploaded}
+            onUpdated={nav.onLogoUpdated}
             autoCreate={autoCreate}
             analysing={analysing}
             onAnalysing={setAnalysing}
@@ -251,6 +264,8 @@ function BrandFolders({
   customer,
   brands,
   loading,
+  favoriteCount,
+  onOpenFavorites,
   onOpen,
   onCreated,
   onRenamed,
@@ -259,6 +274,9 @@ function BrandFolders({
   customer: CustomerOption;
   brands: BrandOption[];
   loading: boolean;
+  /** số món trong thư mục Yêu thích của khách này; null = chưa biết */
+  favoriteCount: number | null;
+  onOpenFavorites: () => void;
   onOpen: (b: BrandOption) => void;
   onCreated: (b: BrandOption) => void;
   onRenamed: (id: string, name: string) => void;
@@ -314,6 +332,15 @@ function BrandFolders({
           {customer.editable && !showNew && (
             <NewTile label="Thương hiệu mới" icon={<FolderPlusIcon />} onClick={() => setShowNew(true)} />
           )}
+          {/* thư mục Yêu thích của khách (D190): luôn có, kể cả khi còn trống, để nhân viên biết chỗ xem lại mẫu khách ưng */}
+          <FolderTile
+            name="Yêu thích"
+            subtitle="Mẫu khách đã ưng"
+            icon={<FavoriteFolderIcon className="size-14 transition-transform group-hover:scale-105" />}
+            count={favoriteCount ?? undefined}
+            countLabel="món"
+            onClick={onOpenFavorites}
+          />
           {brands.map((b) => (
             <FolderTile
               key={b.id}
@@ -360,6 +387,7 @@ function LogoFiles({
   selected,
   onSelect,
   onUploaded,
+  onUpdated,
   autoCreate,
   analysing,
   onAnalysing,
@@ -371,6 +399,7 @@ function LogoFiles({
   selected: LogoOption | null;
   onSelect: (l: LogoOption) => void;
   onUploaded: (l: LogoOption) => void;
+  onUpdated: (l: LogoOption) => void;
   autoCreate: boolean;
   analysing: boolean;
   onAnalysing: (busy: boolean) => void;
@@ -384,6 +413,21 @@ function LogoFiles({
   // Mặc định TẮT (D128): tải logo lên chỉ lưu logo, người dùng tự bấm nút tạo ảnh mình muốn. Tick ô trong "Tùy chọn khi tải
   // logo mới" thì tải xong AI chọn chất liệu và tạo ảnh mẫu luôn.
   const [autoRun, setAutoRun] = useState(false);
+  const [savingBadge, startSavingBadge] = useTransition();
+
+  /** Sửa tay "logo dạng nhãn / huy hiệu" của logo đang chọn (D191): AI tự xét lúc tạo ảnh lần đầu, ô này để chốt lại khi AI xét sai. */
+  function toggleBadge(logo: LogoOption, isBadge: boolean) {
+    setError(null);
+    startSavingBadge(async () => {
+      const r = await setLogoBadgeAction(logo.id, isBadge);
+      if (r.error) {
+        setError(r.error);
+        return;
+      }
+      onUpdated({ ...logo, isBadge });
+      toast.success(isBadge ? "Đã đánh dấu logo dạng nhãn: ảnh tạo từ giờ giữ nguyên hình tấm nền." : "Đã bỏ đánh dấu: ảnh tạo từ giờ cắt ôm theo chữ và biểu tượng.");
+    });
+  }
 
   /** Logo vừa tải lên: AI chọn chất liệu hợp rồi tạo ảnh mẫu, xong thì sang trang kết quả. Lỗi thì ở lại để tự bấm nút tạo ảnh. */
   async function runAuto(logo: LogoOption) {
@@ -481,7 +525,7 @@ function LogoFiles({
             <ImageTile
               key={l.id}
               src={l.url}
-              caption={`${l.width}x${l.height}px${l.isBadge ? " · Huy hiệu" : ""}${l.note ? ` · ${l.note}` : ""}`}
+              caption={`${l.width}x${l.height}px${l.isBadge ? " · Dạng nhãn" : ""}${l.note ? ` · ${l.note}` : ""}`}
               selected={selected?.id === l.id}
               onClick={() => onSelect(l)}
             />
@@ -491,7 +535,21 @@ function LogoFiles({
 
       {!loading && logos.length === 0 && <p className="text-sm text-muted-foreground">Thư mục này chưa có logo nào.</p>}
 
-      {/* Tùy chọn tải lên ít khi cần đổi nên thu gọn, bấm mới mở. Công tắc "logo đang chọn là dạng huy hiệu" đã bỏ (D126): AI tự nhận khi chọn chất liệu. */}
+      {/* AI tự xét logo có phải dạng nhãn không ở lần tạo ảnh đầu (D191); ô này để người phụ trách chốt lại khi AI xét sai */}
+      {!loading && selected && canUpload && (
+        <label className="flex items-start gap-2 text-sm sm:max-w-xl">
+          <input type="checkbox" checked={selected.isBadge} disabled={savingBadge} onChange={(e) => toggleBadge(selected, e.target.checked)} className="mt-0.5 size-4 shrink-0" />
+          <span>
+            Logo đang chọn là dạng nhãn / huy hiệu
+            <span className="block text-xs text-muted-foreground">
+              Logo có tấm nền riêng (chữ nhật, tròn, khiên...) thì ảnh mẫu giữ nguyên hình tấm đó; không tick thì ảnh mẫu cắt ôm theo chữ và biểu tượng. AI tự nhận ở lần
+              tạo ảnh đầu tiên, tick hoặc bỏ tick để sửa. Chỉ ảnh tạo sau khi đổi mới theo.
+            </span>
+          </span>
+        </label>
+      )}
+
+      {/* Tùy chọn tải lên ít khi cần đổi nên thu gọn, bấm mới mở. */}
       {canUpload ? (
         <details className="text-sm">
           <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Tùy chọn khi tải logo mới</summary>
@@ -506,11 +564,11 @@ function LogoFiles({
             )}
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={badge} onChange={(e) => setBadge(e.target.checked)} className="size-4" />
-              Logo sắp tải lên là dạng huy hiệu / bảng
+              Logo sắp tải lên là dạng nhãn / huy hiệu (có tấm nền riêng)
             </label>
             <p className="text-xs text-muted-foreground">
               PNG, JPG, WEBP hoặc SVG, tối đa 15MB.
-              {autoCreate && autoRun ? " Không tick ô huy hiệu thì AI tự nhận xét logo có phải dạng huy hiệu không." : ""}
+              {" Không tick ô dạng nhãn thì AI tự xem logo có phải dạng nhãn không khi tạo ảnh lần đầu."}
             </p>
           </div>
         </details>

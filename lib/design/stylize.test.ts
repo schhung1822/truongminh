@@ -265,6 +265,16 @@ describe("buildStylizeMessages", () => {
     expect(user).toContain("(hàng khắc)");
     expect(user).toContain("Hãy đề xuất đúng 4 kiểu cách điệu.");
   });
+  it("gu của khách (thư mục Yêu thích, D190): một mẫu đi theo kiểu khách đã ưng, các mẫu còn lại vẫn khác nhau", () => {
+    const liked = [{ name: "Viền may đôi", desc: "Hai đường chỉ chạy quanh mép\nnhư mác quần jean" }, { name: "Khắc chìm", desc: null }, { name: "  " }];
+    const { user } = buildStylizeMessages({ ...base, kind: "ENGRAVE", liked });
+    expect(user).toContain('GU CỦA KHÁCH (dữ liệu): ở những lần trước khách này đã ưng các kiểu: "Viền may đôi" (Hai đường chỉ chạy quanh mép như mác quần jean); "Khắc chìm".');
+    expect(user).toContain("Dành MỘT mẫu đi đúng tinh thần khách đã ưng");
+    // lời nhờ không đổi khi khách chưa có gì trong thư mục Yêu thích
+    expect(buildStylizeMessages({ ...base, kind: "ENGRAVE", liked: [] }).user).toBe(buildStylizeMessages({ ...base, kind: "ENGRAVE" }).user);
+    // ảnh chỉ có một mẫu: không ép theo gu cũ
+    expect(buildStylizeMessages({ ...base, kind: "ENGRAVE", count: 1, liked }).user).not.toContain("GU CỦA KHÁCH");
+  });
   it("hàng cắt: cấm khắc, không nhắc màu mặt sau", () => {
     const { system, user } = buildStylizeMessages({ ...base, kind: "CUT", count: 3, directions: shortlistDirections("CUT", PLAIN, "seed") });
     expect(system).toContain("KHÔNG khắc");

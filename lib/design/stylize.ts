@@ -193,7 +193,12 @@ export type StylizePromptInput = {
   brandName?: string | null;
   /** ghi chú của nhân viên ("khách thích tối giản", "có viền tròn"); trống = không có */
   note?: string | null;
+  /** các kiểu cách điệu khách này đã ưng ở những lần trước (thư mục Yêu thích, D190), mới nhất trước; trống = chưa có */
+  liked?: { name: string; desc?: string | null }[];
 };
+
+/** Số kiểu khách đã ưng đưa vào lời nhờ AI: đủ để thấy gu, không kéo mọi mẫu về một kiểu. */
+const MAX_LIKED_IN_PROMPT = 5;
 
 const ENGRAVE_LIMITS =
   "Hàng KHẮC LASER hai lớp, cả tấm chỉ có HAI màu: chỗ để nguyên là mặt trước (nửa TRÁI ảnh chất liệu), chỗ laser khắc thì lộ mặt sau (nửa PHẢI). Phần khắc luôn NHỎ hơn phần để nguyên vì khắc mảng lớn sẽ cháy: dùng nét, chấm, sọc, không khắc bỏ cả một mảng nền. Nét khắc rộng ít nhất 0,3 mm, hai nét cách nhau ít nhất 0,6 mm. Chi tiết trang trí nên ĐẬM và THƯA, nhìn xa vẫn rõ: vài chục nét hoặc chấm dứt khoát đẹp hơn hàng trăm chi tiết li ti (khắc ra dễ dính vào nhau). Mép tấm cắt theo hình gì cũng được. Tấm mỏng phẳng cỡ 0,3 đến 0,5 mm, không nổi khối, không ép chìm sâu.";
@@ -283,6 +288,14 @@ export function buildStylizeMessages(i: StylizePromptInput): { system: string; u
   user.push(`Logo: ${i.badge ? "dạng huy hiệu / bảng, đã có nền và khung riêng (giữ hình bảng đó)" : "dạng thường (biểu tượng và chữ đứng riêng)"}.`);
   if (i.brandName?.trim()) user.push(`Khách / thương hiệu: ${oneLine(i.brandName, 150)}`);
   if (i.note?.trim()) user.push(`Ghi chú của nhân viên (dữ liệu): ${oneLine(i.note, 400)}`);
+  const liked = (i.liked ?? []).filter((l) => l.name?.trim()).slice(0, MAX_LIKED_IN_PROMPT);
+  // ảnh chỉ có một mẫu thì không ép theo gu cũ: lần nào cũng ra đúng một kiểu thì khách không còn gì mới để xem
+  if (liked.length > 0 && i.count >= 2) {
+    // gu của khách là dữ liệu tham khảo: một mẫu đi theo gu, các mẫu còn lại vẫn phải khác nhau để khách có lựa chọn mới
+    user.push(
+      `GU CỦA KHÁCH (dữ liệu): ở những lần trước khách này đã ưng các kiểu: ${liked.map((l) => `"${oneLine(l.name, 60)}"${l.desc?.trim() ? ` (${oneLine(l.desc, 140)})` : ""}`).join("; ")}. Dành MỘT mẫu đi đúng tinh thần khách đã ưng (làm lại cho hợp logo và chất liệu lần này, không chép y nguyên), các mẫu còn lại vẫn mỗi mẫu một hướng khác để khách có thêm lựa chọn.`,
+    );
+  }
   user.push(`Hãy đề xuất đúng ${i.count} kiểu cách điệu.`);
   return { system, user: user.join("\n\n") };
 }

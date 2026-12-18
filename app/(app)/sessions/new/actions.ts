@@ -52,14 +52,18 @@ export async function createCustomerAction(
   return { customer: { id: c.id, name: c.name, phone: c.phone, ownerName: user.name, editable: true, brandCount: 0 } };
 }
 
-export async function listBrandsAction(customerId: string): Promise<{ error?: string; brands?: BrandOption[] }> {
+/** Các thư mục thương hiệu của một khách, kèm số món đang có trong thư mục Yêu thích của khách đó (D190). */
+export async function listBrandsAction(customerId: string): Promise<{ error?: string; brands?: BrandOption[]; favoriteCount?: number }> {
   await requireUser();
-  const brands = await db.brand.findMany({
-    where: { customerId },
-    orderBy: { createdAt: "desc" },
-    include: { _count: { select: { logos: true } } },
-  });
-  return { brands: brands.map((b) => ({ id: b.id, name: b.name, logoCount: b._count.logos })) };
+  const [brands, favoriteCount] = await Promise.all([
+    db.brand.findMany({
+      where: { customerId },
+      orderBy: { createdAt: "desc" },
+      include: { _count: { select: { logos: true } } },
+    }),
+    db.customerFavorite.count({ where: { customerId } }),
+  ]);
+  return { brands: brands.map((b) => ({ id: b.id, name: b.name, logoCount: b._count.logos })), favoriteCount };
 }
 
 export async function createBrandAction(
@@ -105,7 +109,8 @@ export async function setLogoBadgeAction(logoId: string, isBadge: boolean): Prom
   if (!canEditCustomer(user, logo.brand.customer)) {
     return { error: "Khách hàng này do người khác phụ trách, bạn không sửa logo được." };
   }
-  await db.logo.update({ where: { id: logoId }, data: { isBadge: isBadge === true } });
+  // người dùng chốt bằng tay: ghi mốc đã xét để AI không xét lại và đổi ngược (D191)
+  await db.logo.update({ where: { id: logoId }, data: { isBadge: isBadge === true, badgeCheckedAt: new Date() } });
   return {};
 }
 

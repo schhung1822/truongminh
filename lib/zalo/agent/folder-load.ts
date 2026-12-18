@@ -63,6 +63,7 @@ export async function loadGroupFolder(input: {
       lastSessionAt: history?.sessions[0]?.createdAt ?? null,
       lastProduct: history?.lastProductType ?? null,
       insight: input.chat.learnedInsight,
+      favorites: history && history.favorites.total > 0 ? { total: history.favorites.total, styles: history.favorites.styles.map((s) => s.name), materials: history.favorites.materials.length, designs: history.favorites.designs.length } : null,
     };
     return { customerId, name: customer.name, info };
   } catch (e) {

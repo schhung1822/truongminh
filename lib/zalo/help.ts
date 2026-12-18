@@ -232,6 +232,8 @@ const TOPIC_TEXT: Record<HelpTopic, (c: HelpCtx) => string> = {
       "   làm bảng tên cho Cà phê Gió bằng ZY-12 và SU-BAC",
       "5) Theo mẫu khách từng ưng:",
       "   tạo ảnh cho Cà phê Gió theo mẫu khách từng ưng",
+      "6) Khách ưng mẫu nào (số in trên ảnh bot vừa gửi) thì lưu vào thư mục Yêu thích của khách, không tốn lượt:",
+      "   thích mẫu 3 và 5 · bỏ mẫu 3 khỏi yêu thích",
       "",
       "Bot nhận việc là làm luôn rồi báo lại, dù ít hay nhiều ảnh. Chỉ khi ảnh dùng đã gửi từ lâu, hoặc bot tự suy ra việc để gửi sang nhóm khác, bot nêu đề xuất trước, bạn nhắn:",
       "   ok → làm · thôi → bỏ · hoặc nói cần đổi gì",

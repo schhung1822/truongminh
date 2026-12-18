@@ -18,6 +18,7 @@ import { canEditOwned } from "@/lib/permissions";
 import { fallbackImageNumber } from "./finish";
 import { assertQuota, todayKey } from "./limits";
 import { getUsedPinIds, MAX_IMAGES_PER_SESSION, type LayoutSnapshot } from "./snapshot";
+import { ensureLogoShape } from "@/lib/logos/shape";
 
 type SheetRow = NonNullable<Awaited<ReturnType<typeof findSheet>>>;
 type UsableMaterial = SheetRow["materials"][number]["material"];
@@ -238,6 +239,8 @@ export async function createCatalogSession(
     return { error: e instanceof Error ? e.message : "Thiếu prompt." };
   }
 
+  // logo chưa ai xét hình dạng thì AI xem một lần: logo dạng nhãn phải giữ tấm nền, không cắt ôm theo chữ (D191)
+  const logoIsBadge = await ensureLogoShape(logo.id);
   const built: BuiltImage[] = [];
   // số của mẫu chạy liên tục qua mọi ảnh của phiên (D155): ảnh 1 là 1-8, ảnh 2 là 9-16...; mỗi chất liệu một số dù có nhiều biến thể (D170)
   let firstNumber = 1;
@@ -245,7 +248,7 @@ export async function createCatalogSession(
     for (const [i, part] of parts.entries()) {
       const cells = partCells(part);
       // số thứ tự ảnh trong phiên chạy liên tục qua các trang mẫu: Ảnh 1, Ảnh 2...
-      const r = buildPartImage(sheetLayout(sheet), cells, template, settings.imageModel, built.length + 1, { index: i + 1, total: parts.length }, logo.isBadge, undefined, { quality, firstNumber, tiles: part.tiles });
+      const r = buildPartImage(sheetLayout(sheet), cells, template, settings.imageModel, built.length + 1, { index: i + 1, total: parts.length }, logoIsBadge, undefined, { quality, firstNumber, tiles: part.tiles });
       if ("error" in r) return { error: r.error };
       built.push(r.data);
       firstNumber += numberCount(cells);
@@ -299,6 +302,8 @@ export async function createAllMaterialsSession(
   }
 
   const layout = autoSheetLayout(logo.width, logo.height);
+  // logo chưa ai xét hình dạng thì AI xem một lần: logo dạng nhãn phải giữ tấm nền, không cắt ôm theo chữ (D191)
+  const logoIsBadge = await ensureLogoShape(logo.id);
   const built: BuiltImage[] = [];
   let firstNumber = 1;
   for (const [i, part] of parts.entries()) {
@@ -310,7 +315,7 @@ export async function createAllMaterialsSession(
       settings.imageModel,
       i + 1,
       { index: i + 1, total: parts.length },
-      logo.isBadge,
+      logoIsBadge,
       undefined,
       { quality, firstNumber, tiles: part.tiles },
     );
@@ -371,7 +376,9 @@ export async function retryImage(user: SessionUser, imageId: string): Promise<{ 
       if ("error" in planned) return { error: planned.error };
     }
     if (planned.parts.length !== 1) return { error: "Trang mẫu đã đổi bố cục (hoặc có chất liệu vừa được đổi số biến thể), hãy tạo phiên mới thay vì tạo lại ảnh này." };
-    const session = await db.consultSession.findUnique({ where: { id: old.sessionId }, select: { logo: { select: { isBadge: true } } } });
+    // tạo lại cũng xét hình dạng logo nếu chưa ai xét (D191): ảnh cũ ra sai vì logo dạng nhãn chưa được đánh dấu thì bấm "Tạo lại" là đúng
+    const session = await db.consultSession.findUnique({ where: { id: old.sessionId }, select: { logoId: true } });
+    const logoIsBadge = session ? await ensureLogoShape(session.logoId) : false;
     const r = buildPartImage(
       sheetLayout(loaded.sheet),
       partCells(planned.parts[0]),
@@ -379,7 +386,7 @@ export async function retryImage(user: SessionUser, imageId: string): Promise<{ 
       settings.imageModel,
       oldNumber,
       oldSnap.part ?? { index: 1, total: 1 },
-      session?.logo.isBadge ?? false,
+      logoIsBadge,
       { pos: oldSnap.labelPos, style: oldSnap.labelStyle },
       { quality, firstNumber: oldSnap.firstNumber, tiles: planned.parts[0].tiles },
     );
@@ -399,8 +406,10 @@ export async function retryImage(user: SessionUser, imageId: string): Promise<{ 
     const oldIds = [...new Set(oldSnap.cells.map((c) => c.materialId))];
     const [rows, session] = await Promise.all([
       db.material.findMany({ where: { id: { in: oldIds }, isActive: true, referencePath: { not: null } } }),
-      db.consultSession.findUnique({ where: { id: old.sessionId }, select: { logo: { select: { isBadge: true } } } }),
+      db.consultSession.findUnique({ where: { id: old.sessionId }, select: { logoId: true } }),
     ]);
+    // tạo lại cũng xét hình dạng logo nếu chưa ai xét (D191)
+    const logoIsBadge = session ? await ensureLogoShape(session.logoId) : false;
     const byId = new Map(rows.map((m) => [m.id, m]));
     const materials = oldIds.map((id) => byId.get(id)).filter((m): m is NonNullable<typeof m> => !!m);
     if (materials.length === 0) return { error: "Các chất liệu của ảnh này không còn dùng được, hãy tạo phiên mới." };
@@ -414,7 +423,7 @@ export async function retryImage(user: SessionUser, imageId: string): Promise<{ 
       settings.imageModel,
       oldSnap.imageNumber ?? (await fallbackImageNumber(old.sessionId, old.id)),
       oldSnap.part ?? { index: 1, total: 1 },
-      session?.logo.isBadge ?? false,
+      logoIsBadge,
       { pos: oldSnap.labelPos, style: oldSnap.labelStyle },
       { quality, firstNumber: oldSnap.firstNumber, tiles: planned[0].tiles },
     );

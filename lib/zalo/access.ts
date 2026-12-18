@@ -17,7 +17,7 @@ export const BOT_ACCESS_LABELS: Record<ZaloBotAccess, string> = {
 
 export const BOT_ACCESS_DESC: Record<ZaloBotAccess, string> = {
   FULL: "Tra cứu, tính giá, tạo catalog, ảnh thiết kế, logo theo ảnh mẫu và ảnh gắn logo lên sản phẩm (ảnh tính vào hạn mức ngày của người đó), lên và đăng kịch bản chăm sóc nhóm.",
-  LOOKUP: "Tìm khách, xem lịch sử, tính giá và lưu báo giá, hỏi kỹ thuật, gửi lại ảnh cũ, xem kịch bản chăm sóc. Không tạo ảnh mới, không sửa hay đăng kịch bản.",
+  LOOKUP: "Tìm khách, xem lịch sử, tính giá và lưu báo giá, hỏi kỹ thuật, gửi lại ảnh cũ, lưu mẫu khách ưng vào thư mục Yêu thích, xem kịch bản chăm sóc. Không tạo ảnh mới, không sửa hay đăng kịch bản.",
   NONE: "Bot không nhận lệnh của người này, mã ghép nối không dùng được.",
 };
 

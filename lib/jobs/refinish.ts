@@ -7,6 +7,7 @@ import { getStorage } from "@/lib/storage";
 import { mockupKey, thumbKey } from "@/lib/storage/keys";
 import { mapLimit } from "./async";
 import { renderFinal } from "./finish";
+import { refLogoBrandLabel } from "./ref-logo";
 import { compareSessionImages } from "./order";
 import { numberCount, type LayoutSnapshot } from "./snapshot";
 
@@ -66,7 +67,7 @@ export async function refinishSession(
         frame: FRAME_VERSION,
       };
       const { brand } = img.session.logo;
-      const final = await renderFinal({ ...img, layoutSnapshot: snapshot }, { brand: brand.name, customer: brand.customer.name }, original);
+      const final = await renderFinal({ ...img, layoutSnapshot: snapshot }, { brand: await refLogoBrandLabel(snapshot, brand.name), customer: brand.customer.name }, original);
       // key mới mỗi lần (ngẫu nhiên) để trình duyệt không dùng lại ảnh cũ đã lưu đệm
       const key = mockupKey(img.session.logo.brandId);
       await storage.put(key, final, { contentType: "image/webp" });

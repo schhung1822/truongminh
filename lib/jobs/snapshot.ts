@@ -54,8 +54,10 @@ export type LayoutSnapshot = {
     /**
      * Ảnh "logo làm theo mẫu tham chiếu" (D146): key ảnh mẫu người dùng tải lên và màu lấy theo mẫu hay theo logo. Ảnh tham
      * chiếu gửi AI: 1 = logo, 2 = ảnh mẫu, 3 = chất liệu (nếu có chọn). Xem lib/jobs/ref-logo.ts.
+     * `logoIds` (D192) chỉ có ở ẢNH GỘP: nhiều logo của một khách vẽ chung một ảnh, mỗi logo một tấm. Khi đó ảnh tham chiếu gửi AI
+     * là các logo này theo đúng thứ tự, rồi tới ảnh mẫu. Đọc bằng getRefLogoGroupIds().
      */
-    refLogo?: { samplePath: string; colorFrom: "sample" | "logo" };
+    refLogo?: { samplePath: string; colorFrom: "sample" | "logo"; logoIds?: string[] };
     /**
      * Ảnh "gắn logo lên sản phẩm" (D146): `sourceImageId` là ảnh logo đã tạo (GeneratedImage.id, lấy ảnh gốc AI của nó), sản
      * phẩm là ảnh tải lên (`productPath`) hoặc một mẫu Pinterest (`pinId`). Ảnh tham chiếu gửi AI: 1 = ảnh logo, 2 = ảnh
@@ -109,6 +111,14 @@ export function getUsedPinIds(snap: Pick<LayoutSnapshot, "design">): string[] {
 export function getStyleRefPinIds(snap: Pick<LayoutSnapshot, "design">): string[] {
   if (snap.design?.pinterestPinIds?.length) return snap.design.pinterestPinIds;
   return snap.design?.pinterestPinId ? [snap.design.pinterestPinId] : [];
+}
+
+/** Các logo vẽ chung trong một ảnh gộp "logo theo mẫu" (D192), đúng thứ tự gửi AI. Ảnh chỉ có một logo thì trả null. */
+export function getRefLogoGroupIds(snap: Pick<LayoutSnapshot, "design"> | null | undefined): string[] | null {
+  const ids = snap?.design?.refLogo?.logoIds;
+  if (!Array.isArray(ids)) return null;
+  const clean = ids.filter((x): x is string => typeof x === "string" && x.length > 0);
+  return clean.length > 1 ? clean : null;
 }
 
 /** Số ảnh tối đa trong một phiên (một trang mẫu dài có thể ra nhiều ảnh). */

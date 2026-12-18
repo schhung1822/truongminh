@@ -16,7 +16,8 @@ import { ensureStoredImageUrl, InputImageError } from "./extra-refs";
 import { ensurePinterestPinUrl, PinterestReferenceError } from "./pinterest-reference";
 import { finishKindOf } from "@/lib/prompts/finish";
 import { ensureLogoUrl, ensureMaterialUrl, ensureTaggedMaterialUrl, MissingReferenceFileError, missingReferenceMessage, NoReferenceError } from "./references";
-import { getStyleRefPinIds, MAX_ATTEMPTS, type LayoutSnapshot } from "./snapshot";
+import { refLogoBrandLabel } from "./ref-logo";
+import { getRefLogoGroupIds, getStyleRefPinIds, MAX_ATTEMPTS, type LayoutSnapshot } from "./snapshot";
 import { ensureStylizeAnalysis } from "./stylize";
 import { readTiles, TILE_ASPECT, type ImageTile } from "./tiles";
 import { MAX_REFERENCE_IMAGES } from "@/lib/image-options";
@@ -219,8 +220,10 @@ export async function submitImage(imageId: string): Promise<void> {
     const pinterestPinIds = img.kind === "DESIGN" ? getStyleRefPinIds(snapshot) : [];
     // Logo theo mẫu tham chiếu (D146): ảnh mẫu người dùng tải lên là ảnh tham chiếu số 2, ngay sau logo
     const sampleRef = img.kind === "DESIGN" ? snapshot.design?.refLogo : undefined;
+    // Ảnh gộp (D192): nhiều logo của một khách vẽ chung một ảnh, mỗi logo là một ảnh tham chiếu, theo đúng thứ tự đã ghi
+    const groupLogoIds = sampleRef ? getRefLogoGroupIds(snapshot) : null;
     const distinctMaterials = new Set(snapshot.cells.map((c) => c.materialId)).size; // biến thể của một chất liệu dùng chung một ảnh
-    if (1 + (sampleRef ? 1 : 0) + distinctMaterials + pinterestPinIds.length > MAX_REFERENCE_IMAGES) {
+    if ((groupLogoIds?.length ?? 1) + (sampleRef ? 1 : 0) + distinctMaterials + pinterestPinIds.length > MAX_REFERENCE_IMAGES) {
       throw new NoReferenceError(`(quá giới hạn ${MAX_REFERENCE_IMAGES} ảnh tham chiếu)`);
     }
     const materials = await db.material.findMany({ where: { id: { in: snapshot.cells.map((c) => c.materialId) } } });
@@ -284,8 +287,16 @@ export async function submitImage(imageId: string): Promise<void> {
     }
 
     const sampleUrls = sampleRef ? [await ensureStoredImageUrl(sampleRef.samplePath, "Ảnh mẫu tham chiếu")] : [];
-    // ảnh 1 là logo, (ảnh mẫu tham chiếu nếu là logo theo mẫu), sau đó theo đúng thứ tự ô, cuối cùng (các) ảnh phong cách tham khảo nếu có
-    await send([logoUrl, ...sampleUrls, ...refUrls(materialUrls, 0, materialUrls.length), ...styleRefUrls]);
+    // ảnh gộp: lời dặn đánh số các logo theo thứ tự này, thiếu một logo (đã bị xóa) thì không gửi được, người dùng bấm Tạo lại để vẽ với các logo còn lại
+    let logoUrls = [logoUrl];
+    if (groupLogoIds) {
+      const rows = await db.logo.findMany({ where: { id: { in: groupLogoIds } } });
+      const ordered = groupLogoIds.map((id) => rows.find((l) => l.id === id));
+      if (ordered.some((l) => !l)) throw new NoReferenceError("logo", "Một logo của ảnh gộp đã bị xóa. Hãy bấm Tạo lại để vẽ với các logo còn lại.");
+      logoUrls = await Promise.all(ordered.map((l) => ensureLogoUrl(l!)));
+    }
+    // ảnh 1 là logo (ảnh gộp: các logo), (ảnh mẫu tham chiếu nếu là logo theo mẫu), sau đó theo đúng thứ tự ô, cuối cùng (các) ảnh phong cách tham khảo nếu có
+    await send([...logoUrls, ...sampleUrls, ...refUrls(materialUrls, 0, materialUrls.length), ...styleRefUrls]);
   } catch (e) {
     if (e instanceof ProviderRateLimitError) {
       // kie.ai báo gửi quá nhanh: cả hệ thống nghỉ một lúc, ảnh này chờ lâu dần rồi gửi lại (không tính lần thử lại)
@@ -459,7 +470,7 @@ async function finalizeWith(imageId: string, getOriginal: (img: FinalizeRow) => 
     await storage.put(originalKey, await toWebp(buffer), { contentType: "image/webp" }); // giữ ảnh gốc ngay: link của nhà cung cấp sẽ hết hạn
 
     const { brand } = img.session.logo;
-    const final = await renderFinal(img, { brand: brand.name, customer: brand.customer.name }, buffer); // vẽ từ ảnh gốc chưa nén, đã ra WebP
+    const final = await renderFinal(img, { brand: await refLogoBrandLabel(img.layoutSnapshot, brand.name), customer: brand.customer.name }, buffer); // vẽ từ ảnh gốc chưa nén, đã ra WebP
     const finalKey = mockupKey(brandId);
     await storage.put(finalKey, final, { contentType: "image/webp" });
 

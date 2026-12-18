@@ -313,3 +313,20 @@ describe("catalog đánh số mẫu liên tục (D155)", () => {
     expect(p).not.toContain("LIÊN TỤC");
   });
 });
+
+describe("buildSystemPrompt: thư mục Yêu thích (D190)", () => {
+  const facts = { workshopName: "Xưởng A", staffName: "Lan", staffRole: "Sale", groupName: null, hasRecentImage: false, lastCatalogImages: 0, sheetNames: [], pending: null, knownRefs: [], now: "thứ Sáu 18/12/2026 09:00" };
+  const fav = [{ name: "luu_yeu_thich", usage: "mau[số in trên ảnh], bo", description: "Lưu yêu thích." }];
+  it('sau ảnh cách điệu "thích mẫu 3" là lưu yêu thích, số lạ cũng không đổi sang lệnh thiết kế; sau catalog nhắn số vẫn là chọn chất liệu', () => {
+    const p = buildSystemPrompt(fav, { ...facts, lastBatch: "mẫu cách điệu số 1 đến 4" });
+    expect(p).toContain("Thư mục YÊU THÍCH của khách");
+    expect(p).toContain('"thích mẫu 3"');
+    expect(p).toContain("kể cả khi số đó không nằm trong lượt ảnh ấy");
+    expect(p).toContain("Lượt ảnh gần nhất là CATALOG mà họ chỉ nhắn số hay nói ưng số nào thì vẫn là chọn chất liệu để thiết kế");
+    expect(p).toContain("- LƯỢT ẢNH GẦN NHẤT em đã gửi vào cuộc chat này: mẫu cách điệu số 1 đến 4.");
+  });
+  it("bot không có lệnh lưu yêu thích thì không tốn dòng dặn; chưa gửi lượt ảnh nào thì không có dòng bối cảnh", () => {
+    expect(buildSystemPrompt([{ name: "tim_khach", usage: "ten*", description: "Tìm khách." }], facts)).not.toContain("YÊU THÍCH");
+    expect(buildSystemPrompt(fav, facts)).not.toContain("LƯỢT ẢNH GẦN NHẤT em đã gửi");
+  });
+});

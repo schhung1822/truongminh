@@ -7,6 +7,7 @@ import { AnthropicChat } from "./anthropic-chat";
 import { RoutingChat } from "./routing";
 import { ResilientChat, type ChatPriority } from "./resilient";
 import { MATERIAL_PICK_MARKER } from "@/lib/materials/suggest";
+import { LOGO_SHAPE_MARKER } from "@/lib/logos/badge";
 import { ASSISTANT_MARKER, STEP_SUFFIX, TOOL_RESULT_PREFIX } from "@/lib/zalo/agent/protocol";
 import { LEARN_MARKER } from "@/lib/zalo/care-learn";
 import { PLAN_MARKER, POST_MARKER } from "@/lib/zalo/care-plan";
@@ -227,6 +228,10 @@ export class MockChat implements ChatProvider {
       const want = /YÊU CẦU CỦA NHÂN VIÊN:\n([\s\S]*)$/.exec(usr)?.[1]?.trim() ?? "";
       const rewrite = usr.includes("BÀI ĐANG CÓ:");
       return { text: JSON.stringify({ text: `(Mock) ${rewrite ? "Bài viết lại" : "Bài mới"} theo yêu cầu: ${want.slice(0, 160)}` }), promptTokens: 20, completionTokens: 30 };
+    }
+    // Xét logo có phải dạng nhãn / huy hiệu không (D191): bản giả luôn trả lời "logo thường", bọc thẻ như model thật hay làm
+    if (sys.includes(LOGO_SHAPE_MARKER)) {
+      return { text: '<escape>{"isBadge":false,"reason":"(Mock) Logo chỉ gồm biểu tượng và chữ."}</escape>', promptTokens: 20, completionTokens: 15 };
     }
     // AI chọn chất liệu theo logo: chọn giả các chất liệu đầu danh sách, đủ số lượng được yêu cầu
     if (sys.includes(MATERIAL_PICK_MARKER)) {

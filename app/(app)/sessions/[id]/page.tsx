@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeftIcon, CalculatorIcon } from "lucide-react";
+import { ArrowLeftIcon, CalculatorIcon, HeartIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,6 +10,7 @@ import { FolderTile, TileGrid } from "@/components/folder-ui";
 import { PinThumb } from "@/components/pinterest/pin-thumb";
 import { requireUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
+import { favoriteKeys } from "@/lib/favorites/store";
 import { readAiState, readPinIds, standaloneDesignLabel } from "@/lib/jobs/ai-state";
 import { ON_PRODUCT_LABEL, readSessionMode, REF_LOGO_LABEL, sessionModeLabel } from "@/lib/jobs/session-mode";
 import { STYLIZE_LABEL } from "@/lib/design/stylize";
@@ -54,7 +55,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
   const onProduct = mode?.kind === "onProduct" ? mode : null;
   const productPinIds = onProduct?.pinIds ?? [];
   const batchIds = refLogo ? refLogo.batch.filter((x) => x !== session.id) : [];
-  const [images, settings, quotes, samplePinRows, productPinRows, batchRows] = await Promise.all([
+  const [images, settings, quotes, samplePinRows, productPinRows, batchRows, favorites] = await Promise.all([
     loadSessionViews(session.id, user),
     getSettings(),
     listQuotes({ sessionId: session.id, limit: 5 }),
@@ -67,6 +68,8 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
           select: { id: true, logo: { select: { normalizedPath: true } }, images: { where: { retries: { none: {} } }, select: { status: true } } },
         })
       : [],
+    // thư mục Yêu thích của khách này (D190): để tô trái tim những mẫu đã lưu
+    favoriteKeys(session.logo.brand.customerId),
   ]);
   const samplePins = samplePinIds.map((pinId) => samplePinRows.find((p) => p.id === pinId)).filter((p): p is NonNullable<typeof p> => !!p);
   const productPins = productPinIds.map((pinId) => productPinRows.find((p) => p.id === pinId)).filter((p): p is NonNullable<typeof p> => !!p);
@@ -118,9 +121,14 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
             {brand.name}
             {typeLabel && <Badge variant="secondary">{typeLabel}</Badge>}
           </h1>
-          <p className="text-muted-foreground">
-            {brand.customer.name}
-            {brand.customer.phone ? ` · ${brand.customer.phone}` : ""}
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
+            <span>
+              {brand.customer.name}
+              {brand.customer.phone ? ` · ${brand.customer.phone}` : ""}
+            </span>
+            <Link href={`/customers?favorites=${encodeURIComponent(brand.customer.id)}`} className="inline-flex items-center gap-1 text-sm text-rose-600 underline-offset-4 hover:underline" title="Các mẫu cách điệu, chất liệu và thiết kế khách này đã ưng">
+              <HeartIcon className="size-3.5 fill-current" /> Thư mục Yêu thích
+            </Link>
           </p>
           <p className="text-xs text-muted-foreground">
             Tạo lúc {fmt.format(session.createdAt)} bởi {session.createdBy.name}
@@ -153,6 +161,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
                 <img src={fileUrl(refLogo.samplePath)!} alt="Ảnh mẫu tham chiếu" className="size-full object-cover" />
               </a>
               <span className="text-muted-foreground">{images.some((i) => i.materialId) ? "Chất liệu của xưởng, kiểu dáng theo mẫu" : `Chất liệu theo mẫu, màu theo ${refLogo.colorFrom === "logo" ? "logo của khách" : "mẫu"}`}</span>
+              {refLogo.logoIds.length > 1 && <span className="text-muted-foreground">· Ảnh gộp {refLogo.logoIds.length} logo của khách</span>}
             </div>
           )}
           {onProduct && (onProduct.productPaths.length > 0 || productPins.length > 0) && (
@@ -204,6 +213,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
           isDesign={isDesign}
           labelMode={settings.labelMode}
           defaultLabelPos={settings.labelPos}
+          initialFavorites={favorites}
         />
       )}
 

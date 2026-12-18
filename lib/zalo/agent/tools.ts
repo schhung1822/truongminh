@@ -26,6 +26,8 @@ import { shared } from "@/lib/jobs/throttle";
 import { chatErrorNotice } from "@/lib/ai/chat";
 import { answerWithKnowledge } from "@/lib/knowledge";
 import { createLogoFromBuffer, LogoError } from "@/lib/logos/create";
+import { favoriteRemovedText, favoriteSavedText, pickFavorites, type FavoriteItem } from "@/lib/favorites/pick";
+import { addFavorites, favoriteCounts, favoriteKeys, itemKeyOf, loadFavImages, removeFavorites, type LoadedFavImage } from "@/lib/favorites/store";
 import { canEditCustomer } from "@/lib/permissions";
 import { fetchPinJpeg } from "@/lib/pinterest/pin-image";
 import { probeLogo, quoteForUser, saveQuote } from "@/lib/quoting/store";
@@ -611,13 +613,24 @@ function describeHistory(ctx: ToolCtx, h: CustomerHistory) {
       ...(s.materialCodes.length ? { chat_lieu: s.materialCodes } : {}),
     })),
     san_pham_gan_nhat: h.lastProductType,
+    // thư mục Yêu thích của khách (D190): các kiểu cách điệu, chất liệu và ảnh thiết kế khách đã ưng
+    ...(h.favorites.total > 0
+      ? {
+          thu_muc_yeu_thich: {
+            tong_so: h.favorites.total,
+            mau_cach_dieu: h.favorites.styles.slice(0, 8).map((s) => ({ kieu: preview(s.name, 60), ...(s.desc ? { y_tuong: preview(s.desc, 90) } : {}), ...(s.brandName ? { thuong_hieu: s.brandName } : {}), ...(s.materialCode ? { ma_chat_lieu: s.materialCode } : {}) })),
+            chat_lieu: h.favorites.materials.slice(0, 8).map((m) => ({ ma_chat_lieu: m.code, ten: m.name })),
+            thiet_ke: h.favorites.designs.slice(0, 6).map((d) => ({ anh: preview(d.title, 60), ...(d.detail ? { san_pham: preview(d.detail, 60) } : {}), ...(d.brandName ? { thuong_hieu: d.brandName } : {}) })),
+          },
+        }
+      : {}),
   };
 }
 
 const xemLichSu: ToolDef<{ khach?: string; logo?: string }> = {
   name: "xem_lich_su",
   usage: "khach: mã K hoặc tên | logo: mã L",
-  description: "Lịch sử một khách: chất liệu từng ưng, mẫu Pinterest đã thích, các phiên ảnh gần đây (kèm mã P). Dùng để TRẢ LỜI câu hỏi về lịch sử; muốn tạo ảnh theo lịch sử thì ra thẳng lệnh tao_theo_lich_su.",
+  description: "Lịch sử một khách: chất liệu từng ưng, mẫu Pinterest đã thích, thư mục Yêu thích (mẫu cách điệu, chất liệu, thiết kế khách đã ưng), các phiên ảnh gần đây (kèm mã P). Dùng để TRẢ LỜI câu hỏi về lịch sử; muốn tạo ảnh theo lịch sử thì ra thẳng lệnh tao_theo_lich_su.",
   schema: z.object({ khach: text(NAME_ARG_MAX).optional(), logo: text(NAME_ARG_MAX).optional() }),
   async run(ctx, args) {
     const who = await resolveCustomer(ctx, args);
@@ -1081,6 +1094,15 @@ async function brandOf(logoId: string): Promise<string> {
 
 const DONE_TAIL = "Xong em gửi lại ngay đây.";
 
+/**
+ * Câu báo khi logo được xét là dạng nhãn / huy hiệu (D191): ảnh mẫu sẽ giữ nguyên tấm nền thay vì cắt ôm theo chữ. Nói ra để
+ * người ra lệnh biết ngay nếu AI xét sai (sửa bằng ô tick ở trang khách hàng). Logo thường thì không nói gì.
+ */
+async function shapeNote(logoId: string): Promise<string> {
+  const l = await db.logo.findUnique({ where: { id: logoId }, select: { isBadge: true } });
+  return l?.isBadge ? " Em thấy logo này là dạng nhãn có tấm nền nên các mẫu sẽ giữ nguyên hình tấm." : "";
+}
+
 /** Ghi chú của logo do bot lưu từ ảnh gửi trong cuộc chat: dấu hiệu để sua_thuong_hieu chỉ sửa logo bot tự tạo (D174). */
 const ZALO_LOGO_NOTE = "Nhận từ Zalo";
 
@@ -1136,7 +1158,7 @@ async function runPlan(ctx: ToolCtx, exec: PlanExec): Promise<string> {
       if (!r.sessionId) return r.error ?? "Em chưa tạo được catalog.";
       await startTask(ctx, "CATALOG", r.sessionId, { logoId: exec.logoId });
       const count = await db.generatedImage.count({ where: { sessionId: r.sessionId } });
-      return `Dạ em nhận rồi ạ. Đang tạo catalog cho ${await brandOf(exec.logoId)}: ${count} ảnh, khoảng vài phút. ${DONE_TAIL}`;
+      return `Dạ em nhận rồi ạ. Đang tạo catalog cho ${await brandOf(exec.logoId)}: ${count} ảnh, khoảng vài phút.${await shapeNote(exec.logoId)} ${DONE_TAIL}`;
     }
     case "catalog_new_logo": {
       const made = await logoFromChatImage(ctx, exec);
@@ -1155,7 +1177,7 @@ async function runPlan(ctx: ToolCtx, exec: PlanExec): Promise<string> {
         return `Dạ em nhận rồi ạ. Em đã lưu logo của "${brand.name}" (${customer.name}); AI đang xem logo để chọn chất liệu hợp rồi tạo catalog, khoảng vài phút. ${DONE_TAIL}`;
       }
       const count = await db.generatedImage.count({ where: { sessionId: r.sessionId } });
-      return `Dạ em nhận rồi ạ. Đang tạo catalog cho "${brand.name}" (${customer.name}): ${count} ảnh, khoảng vài phút. ${DONE_TAIL}`;
+      return `Dạ em nhận rồi ạ. Đang tạo catalog cho "${brand.name}" (${customer.name}): ${count} ảnh, khoảng vài phút.${await shapeNote(logoId)} ${DONE_TAIL}`;
     }
     case "design_catalog": {
       if (exec.stylize) {
@@ -1651,6 +1673,109 @@ const luuBaoGia: ToolDef<{ ghi_chu?: string }> = {
   },
 };
 
+/* ---------- Thư mục Yêu thích của khách (D190) ---------- */
+
+/**
+ * Lượt ảnh gần nhất bot ĐÃ GỬI vào cuộc chat: ảnh của việc giao xong gần nhất (tạo mới hoặc gửi lại). Lượt "mẫu mới" (D172) làm
+ * nhiều thương hiệu trong một lần nên gom mọi việc cùng lượt đó. Số người ra lệnh nói ("thích mẫu 3") là số in trên các ảnh này.
+ * Việc còn đang chạy không tính: ảnh của nó chưa tới cuộc chat nên người ra lệnh chưa thể nói về nó.
+ */
+export async function lastSentBatch(chatId: string): Promise<LoadedFavImage[]> {
+  const latest = await db.zaloBotTask.findFirst({ where: { status: "DONE", ...tasksOf(chatId) }, orderBy: [{ finishedAt: "desc" }, { createdAt: "desc" }], select: { sessionId: true, feedId: true } });
+  if (!latest) return [];
+  const sessionIds = latest.feedId
+    ? (await db.zaloBotTask.findMany({ where: { feedId: latest.feedId, status: "DONE", ...tasksOf(chatId) }, orderBy: { createdAt: "asc" }, take: 40, select: { sessionId: true } })).map((t) => t.sessionId)
+    : [latest.sessionId];
+  const images = await loadFavImages(sessionIds);
+  // một lượt ảnh thuộc về một khách: thư mục Yêu thích là của khách đó
+  const owner = images.find((i) => i.sessionId === latest.sessionId)?.customerId;
+  return owner ? images.filter((i) => i.customerId === owner) : images;
+}
+
+/** Các số trong tham số "mau": AI có lúc đưa một chuỗi "3, 5" hoặc "mẫu 3" thay cho mảng số. */
+const numbersArg = z.preprocess(
+  (v) => (v == null || v === "" ? [] : (Array.isArray(v) ? v : [v]).flatMap((x) => (typeof x === "string" ? (x.match(/\d+/g) ?? []).map(Number) : [x]))),
+  z.array(z.number().int().min(1).max(9999)).max(30),
+);
+
+type FavoriteArgs = { mau: number[]; chat_lieu: string[]; thuong_hieu?: string; phien?: string; khach?: string; bo?: boolean };
+
+const luuYeuThich: ToolDef<FavoriteArgs> = {
+  name: "luu_yeu_thich",
+  usage: "mau[số in trên ảnh], chat_lieu[mã], thuong_hieu, phien: mã P, khach, bo",
+  description:
+    'Lưu mẫu khách ƯNG vào thư mục Yêu thích của khách, theo SỐ IN TRÊN ẢNH của lượt ảnh em gửi gần nhất (ảnh cách điệu: lưu mẫu cách điệu; catalog: lưu chất liệu; ảnh thiết kế: lưu cả ảnh). "mau" để trống khi họ nói "mẫu này" mà không nêu số. "chat_lieu": lưu thẳng chất liệu theo mã, không qua số. "thuong_hieu": chỉ khi họ nói kèm tên thương hiệu. "phien": ảnh của một phiên cũ thay cho lượt gần nhất. "bo": true = BỎ khỏi Yêu thích. Lệnh tự báo kết quả. Muốn XEM thư mục Yêu thích thì xem_lich_su.',
+  schema: z.object({ mau: numbersArg, chat_lieu: list(text(60), 12), thuong_hieu: opt(NAME_ARG_MAX), phien: opt(20), khach: opt(NAME_ARG_MAX), bo: flag }),
+  async run(ctx, args) {
+    const f = folderOf(ctx);
+    const items: FavoriteItem[] = [];
+    let customerId: string | null = f?.customerId ?? null;
+
+    // 1. các món chọn theo số in trên ảnh (hoặc "mẫu này" khi lượt ảnh chỉ có một món)
+    const byNumber = args.mau.length > 0 || args.chat_lieu.length === 0;
+    if (byNumber) {
+      let batch: LoadedFavImage[];
+      if (args.phien) {
+        const p = resolveRef(ctx.thread.state, args.phien, "P");
+        if ("error" in p) return p;
+        batch = await loadFavImages([p.id]);
+        if (batch.length === 0) return { error: "Phiên này chưa có ảnh nào tạo xong." };
+        if (f && batch.some((i) => i.customerId !== f.customerId)) return { error: outsideFolder(f) };
+      } else {
+        batch = await lastSentBatch(ctx.chat.chatId);
+        // nhóm có thư mục khách: chỉ nhận ảnh của đúng khách đó (D171)
+        if (f) batch = batch.filter((i) => i.customerId === f.customerId);
+        if (batch.length === 0) {
+          return { final: "Dạ, em chưa gửi lượt ảnh nào vào đây nên chưa biết anh/chị nói mẫu nào ạ. Anh/chị nhờ em làm ảnh trước rồi nhắn số mẫu khách ưng, hoặc thả tim mẫu đó ở trang phiên ảnh trên web." };
+        }
+      }
+      const picked = pickFavorites(batch, args.mau, args.thuong_hieu);
+      if (!picked.ok) return { final: picked.error };
+      items.push(...picked.items);
+      customerId ??= batch[0].customerId;
+    }
+
+    // 2. chất liệu nêu thẳng theo mã ("lưu chất liệu ZY-12 vào yêu thích")
+    if (args.chat_lieu.length > 0) {
+      if (!customerId) {
+        if (args.khach) {
+          const who = await resolveCustomer(ctx, { khach: args.khach });
+          if ("error" in who) return who;
+          customerId = who.customerId;
+        } else {
+          customerId = (await lastSentBatch(ctx.chat.chatId))[0]?.customerId ?? null;
+          if (!customerId) return { error: 'Chưa biết lưu vào thư mục Yêu thích của khách nào: cần "khach" (mã K hoặc tên). Hỏi người ra lệnh tên khách.' };
+        }
+      }
+      const all = await db.material.findMany({ where: args.bo ? {} : { isActive: true }, select: { id: true, code: true, name: true } });
+      for (const raw of args.chat_lieu) {
+        const m = findMaterial(all, raw);
+        if ("error" in m) return m;
+        items.push({ kind: "MATERIAL", material: m, number: null });
+      }
+    }
+    if (!customerId || items.length === 0) return { error: 'Cần "mau" (số in trên ảnh) hoặc "chat_lieu" (mã chất liệu) để biết lưu gì.' };
+
+    const customer = await db.customer.findUnique({ where: { id: customerId }, select: { name: true } });
+    if (!customer) return { error: "Khách này không còn trong hệ thống." };
+
+    if (args.bo) {
+      const had = new Set(await favoriteKeys(customerId));
+      const removed = items.filter((i) => had.has(itemKeyOf(i)));
+      if (removed.length > 0) await removeFavorites({ customerId, itemKeys: removed.map(itemKeyOf) });
+      return { final: favoriteRemovedText({ customerName: customer.name, removed, missing: items.filter((i) => !had.has(itemKeyOf(i))) }) };
+    }
+
+    // cùng hàm với nút thả tim ở trang phiên ảnh trên web
+    const saved = await addFavorites({ customerId, items, userId: ctx.user.id, source: "ZALO" });
+    const counts = (await favoriteCounts([customerId])).get(customerId) ?? {};
+    const appUrl = getEnv().APP_URL.replace(/\/+$/, "");
+    // nhóm Zalo không đưa link web (D158); ở chat riêng thì chỉ đường tới thư mục
+    const where = ctx.isGroup ? "" : appUrl.startsWith("https://") ? `\nXem trên web: ${appUrl}/customers?favorites=${encodeURIComponent(customerId)}` : `\nXem trên web: Khách hàng > ${customer.name} > Yêu thích.`;
+    return { final: `${favoriteSavedText({ customerName: customer.name, added: saved.added, existed: saved.existed, counts })}${where}` };
+  },
+};
+
 /* ---------- Kịch bản chăm sóc nhóm (D138); phần làm việc nằm ở care-tools.ts ---------- */
 
 // `opt` và `flag` (tham số không bắt buộc, cờ đúng/sai) khai báo ở mục "Tiện ích chung" đầu file: các lệnh thiết kế phía trên cũng dùng.
@@ -1967,7 +2092,7 @@ const duyetBai: ToolDef<{ bai?: string[]; nhom?: string; bo_duyet?: boolean }> =
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mỗi công cụ có kiểu tham số riêng; kiểu được kiểm bằng schema lúc chạy
-const TOOLS: ToolDef<any>[] = [timKhach, xemLichSu, taoTheoLichSu, taoThietKe, taoCatalog, taoThietKeTuCatalog, taoLogoTheoMau, ganLogoLenSanPham, suaThuongHieu, xacNhan, huy, tinhGia, luuBaoGia, xemKichBan, lenKichBan, suaBai, themBai, boBai, duyetBai, dangBai, guiLaiAnh, guiMauPinterest, tienDo, hanMuc, xemChatLieu, hoiKienThuc];
+const TOOLS: ToolDef<any>[] = [timKhach, xemLichSu, taoTheoLichSu, taoThietKe, taoCatalog, taoThietKeTuCatalog, taoLogoTheoMau, ganLogoLenSanPham, suaThuongHieu, xacNhan, huy, tinhGia, luuBaoGia, luuYeuThich, xemKichBan, lenKichBan, suaBai, themBai, boBai, duyetBai, dangBai, guiLaiAnh, guiMauPinterest, tienDo, hanMuc, xemChatLieu, hoiKienThuc];
 
 export const TOOL_SPECS: ToolSpec[] = TOOLS.map(({ name, usage, description }) => ({ name, usage, description }));
 export const TOOL_NAMES: ReadonlySet<string> = new Set(TOOLS.map((t) => t.name));

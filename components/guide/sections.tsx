@@ -443,6 +443,12 @@ export function BotInGroup({ n }: { n: number }) {
               <Cmd>@Bot số 3 và 14 làm móc khóa</Cmd> <span className="text-neutral-500">(nêu tên sản phẩm thì bot đặt logo lên sản phẩm đó)</span>
             </>,
           ],
+          [
+            "Lưu mẫu khách ưng vào thư mục Yêu thích",
+            <>
+              <Cmd>@Bot thích mẫu 3 và 5</Cmd> <span className="text-neutral-500">(số in trên lượt ảnh bot vừa gửi: ảnh cách điệu thì lưu mẫu cách điệu, ảnh thiết kế thì lưu cả ảnh; sau ảnh catalog phải nói rõ &quot;lưu mẫu 3 vào yêu thích&quot;, vì nhắn số trơn là chọn chất liệu để thiết kế. Bỏ: &quot;bỏ mẫu 3 khỏi yêu thích&quot;)</span>
+            </>,
+          ],
           ["Tạo ảnh theo mẫu khách từng ưng", <Cmd key="c">@Bot tạo ảnh cho khách Cà phê Gió theo mẫu khách từng ưng</Cmd>],
           ["Tính giá", <Cmd key="c">@Bot tính giá số 3, logo rộng 5 cm, 1000 cái</Cmd>],
           ["Lưu báo giá vừa tính", <Cmd key="c">lưu báo giá</Cmd>],
@@ -593,6 +599,9 @@ export function WebTasks({ n }: { n: number }) {
           Vào <B>Khách hàng</B> (hoặc <B>Trang chính</B>), mở thư mục khách hàng rồi thư mục thương hiệu, <B>bấm vào logo</B> cần làm. Khách mới thì bấm <B>Khách hàng mới</B>, <B>Thương hiệu mới</B> rồi <B>Tải logo mới</B>; bạn chỉ tải được logo cho khách mình phụ trách.
         </li>
         <li>
+          Logo <B>dạng nhãn</B> (chữ và biểu tượng nằm trên một tấm nền riêng: nhãn chữ nhật, huy hiệu tròn, khiên...) được hệ thống tự nhận ở lần tạo ảnh đầu tiên, và ảnh mẫu giữ nguyên hình tấm đó. Nếu ảnh ra sai kiểu (logo dạng nhãn mà bị cắt ôm theo chữ, hoặc logo thường mà bị thêm tấm nền), tick hoặc bỏ tick ô <B>Logo đang chọn là dạng nhãn / huy hiệu</B> ngay dưới các logo rồi bấm <B>Tạo lại</B> ở ảnh sai.
+        </li>
+        <li>
           <B>Chọn cách tạo ảnh</B> bằng một trong bốn nút bên dưới logo:
           <div className="my-2">
           <Bullets>
@@ -618,6 +627,9 @@ export function WebTasks({ n }: { n: number }) {
         </li>
         <li>
           Gửi khách: bấm biểu tượng <B>Copy</B> dưới ảnh rồi dán (Ctrl+V) vào Zalo, hoặc lấy cả bộ bằng nút <B>ZIP</B>, <B>PDF</B>, <B>Copy</B> ở góc trên bên phải.
+        </li>
+        <li>
+          Khách ưng mẫu nào thì bấm <B>trái tim</B>: dưới ảnh cách điệu có tim kèm số từng mẫu, dưới ảnh thiết kế có tim cho cả ảnh, trong <B>Danh sách mẫu</B> có tim cho từng chất liệu. Các món đã thả tim nằm ở thư mục <B>Yêu thích</B> trong thư mục của khách (<MenuPath path={["Khách hàng", "tên khách", "Yêu thích"]} />), để lần sau xem lại gu của khách; bot Zalo và AI cũng đọc thư mục này khi tư vấn chất liệu và nghĩ kiểu cách điệu.
         </li>
       </Steps>
       <Figure name="taoanhchatlieu" caption="Khách hàng: chọn logo, rồi chọn một trong bốn cách tạo ảnh. Các phiên đã làm với logo đó nằm bên dưới." need="Trang Khách hàng: đã chọn logo, thấy bốn nút chọn cách tạo ảnh" />

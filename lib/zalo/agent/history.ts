@@ -5,7 +5,7 @@ import type { MaterialSignal } from "./plan";
 
 /**
  * Lịch sử của một khách hàng mà trợ lý Zalo dùng để biết "khách từng ưng mẫu nào" (D129): các logo, các phiên ảnh gần đây,
- * chất liệu khách đã chọn làm thiết kế hoặc đã nhận/chốt báo giá, và các mẫu Pinterest đã bấm thích.
+ * chất liệu khách đã chọn làm thiết kế hoặc đã nhận/chốt báo giá, các mẫu Pinterest đã bấm thích, và thư mục Yêu thích của khách (D190).
  * Không trả về giá tiền hay nội dung báo giá: trợ lý có thể đang nói trong nhóm có khách.
  */
 
@@ -19,7 +19,61 @@ export type CustomerHistory = {
   favoritePins: { id: string; title: string; boardName: string; logoId: string }[];
   /** loại sản phẩm của lượt thiết kế gần nhất, ưu tiên đúng logo đang làm (để khỏi hỏi lại) */
   lastProductType: string | null;
+  /** thư mục Yêu thích của khách (D190), mới nhất trước: các kiểu cách điệu, chất liệu và ảnh thiết kế khách đã ưng */
+  favorites: CustomerFavorites;
 };
+
+export type CustomerFavorites = {
+  total: number;
+  /** từng mẫu cách điệu khách ưng: tên kiểu, ý tưởng, thương hiệu và mã chất liệu của mẫu */
+  styles: { name: string; desc: string | null; brandName: string | null; materialCode: string | null }[];
+  materials: { code: string; name: string }[];
+  designs: { title: string; detail: string | null; brandName: string | null; materialCode: string | null }[];
+};
+
+const MAX_FAVORITES_READ = 200;
+const MAX_FAVORITES_LISTED = 12;
+
+/** Thư mục Yêu thích của khách: phần chữ để kể lại, và mỗi chất liệu có mặt trong đó một dấu vết "khách ưng". */
+async function loadFavorites(customerId: string, focusLogoId?: string | null): Promise<{ favorites: CustomerFavorites; signals: MaterialSignal[] }> {
+  const rows = await db.customerFavorite.findMany({
+    where: { customerId },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: MAX_FAVORITES_READ,
+    select: {
+      kind: true,
+      panel: true,
+      title: true,
+      detail: true,
+      logoId: true,
+      createdAt: true,
+      material: { select: { id: true, code: true, name: true, isActive: true, referencePath: true } },
+      logo: { select: { brand: { select: { name: true } } } },
+    },
+  });
+  const favorites: CustomerFavorites = { total: rows.length, styles: [], materials: [], designs: [] };
+  const signals = new Map<string, MaterialSignal>();
+  for (const r of rows) {
+    const brandName = r.logo?.brand.name ?? null;
+    const materialCode = r.material?.code ?? null;
+    if (r.kind === "MATERIAL") {
+      if (r.material && favorites.materials.length < MAX_FAVORITES_LISTED) favorites.materials.push({ code: r.material.code, name: r.material.name });
+    } else if (r.kind === "STYLIZE") {
+      // cả tấm ảnh cách điệu không nói lên kiểu nào: chỉ tính vào tổng
+      if (r.panel != null && favorites.styles.length < MAX_FAVORITES_LISTED) favorites.styles.push({ name: r.title, desc: r.detail, brandName, materialCode });
+    } else if (favorites.designs.length < MAX_FAVORITES_LISTED) {
+      favorites.designs.push({ title: r.title, detail: r.detail, brandName, materialCode });
+    }
+    // khách ưng ba mẫu cách điệu trên cùng một chất liệu vẫn chỉ là MỘT dấu vết cho chất liệu đó (không cộng dồn theo số mẫu)
+    if (r.material) {
+      const sameLogo = !!focusLogoId && r.logoId === focusLogoId;
+      const cur = signals.get(r.material.id);
+      if (!cur) signals.set(r.material.id, { materialId: r.material.id, code: r.material.code, name: r.material.name, usable: r.material.isActive && !!r.material.referencePath, source: "favorite", sameLogo, at: r.createdAt.getTime() });
+      else if (sameLogo) cur.sameLogo = true;
+    }
+  }
+  return { favorites, signals: [...signals.values()] };
+}
 
 export async function loadCustomerHistory(customerId: string, focusLogoId?: string | null): Promise<CustomerHistory | null> {
   const customer = await db.customer.findUnique({ where: { id: customerId }, select: { id: true, name: true } });
@@ -31,7 +85,8 @@ export async function loadCustomerHistory(customerId: string, focusLogoId?: stri
     select: { id: true, note: true, createdAt: true, brand: { select: { name: true } } },
   });
   const logoIds = logos.map((l) => l.id);
-  if (logoIds.length === 0) return { customer, logos: [], sessions: [], signals: [], favoritePins: [], lastProductType: null };
+  const liked = await loadFavorites(customerId, focusLogoId);
+  if (logoIds.length === 0) return { customer, logos: [], sessions: [], signals: liked.signals, favoritePins: [], lastProductType: null, favorites: liked.favorites };
 
   const material = { select: { id: true, code: true, name: true, isActive: true, referencePath: true } } as const;
   const [sessions, selected, quotes, favorites] = await Promise.all([
@@ -83,6 +138,7 @@ export async function loadCustomerHistory(customerId: string, focusLogoId?: stri
   const signals: MaterialSignal[] = [
     ...selected.map((s) => ({ materialId: s.material.id, code: s.material.code, name: s.material.name, usable: usable(s.material), source: "design" as const, sameLogo: s.session.logoId === focusLogoId, at: s.session.createdAt.getTime() })),
     ...quotes.map((q) => ({ materialId: q.material.id, code: q.material.code, name: q.material.name, usable: usable(q.material), source: q.status === "WON" ? ("quote_won" as const) : ("quote_sent" as const), sameLogo: q.logoId === focusLogoId, at: q.createdAt.getTime() })),
+    ...liked.signals,
   ];
 
   const seenPins = new Set<string>();
@@ -106,5 +162,6 @@ export async function loadCustomerHistory(customerId: string, focusLogoId?: stri
     signals,
     favoritePins,
     lastProductType: lastDesign?.productType ?? null,
+    favorites: liked.favorites,
   };
 }

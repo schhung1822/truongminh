@@ -88,7 +88,7 @@ export const zaloSettingsSchema = z.object({
    * trong thư mục khách của các nhóm Zalo cá nhân đang nhận mẫu, rồi gửi vào nhóm. Câu mở đầu gửi vào nhóm trước ảnh.
    */
   groupFeedText: z.string().trim().min(1, "Câu mở đầu không được để trống.").max(GROUP_FEED_TEXT_MAX, `Tối đa ${GROUP_FEED_TEXT_MAX} ký tự.`),
-  /** Số ảnh tối đa tự vẽ lại trong 24 giờ cho mọi nhóm cộng lại (mỗi logo một ảnh, tốn tiền AI): chặn lưu hàng loạt pin. */
+  /** Số ảnh tối đa tự vẽ lại trong 24 giờ cho mọi nhóm cộng lại (mỗi nhóm, mỗi pin một ảnh, tốn tiền AI): chặn lưu hàng loạt pin. */
   groupFeedDailyMax: z.coerce
     .number()
     .int("Phải là số nguyên.")

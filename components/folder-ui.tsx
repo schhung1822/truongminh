@@ -24,7 +24,10 @@ export function FolderTile({
   onClick,
   href,
   actions,
+  icon,
 }: {
+  /** biểu tượng thay cho thư mục vàng mặc định (ví dụ thư mục Yêu thích có hình trái tim) */
+  icon?: React.ReactNode;
   name: string;
   subtitle?: string;
   count?: number;
@@ -42,10 +45,12 @@ export function FolderTile({
     "group relative flex h-full min-h-36 w-full flex-col items-center gap-1.5 rounded-xl border bg-card p-3 text-center transition-all hover:-translate-y-0.5 hover:border-amber-300 hover:bg-amber-50/60 hover:shadow-sm focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
   const content = (
     <>
-      <FolderIcon
-        className="size-14 shrink-0 fill-amber-300 text-amber-500 transition-transform group-hover:scale-105"
-        strokeWidth={1.5}
-      />
+      {icon ?? (
+        <FolderIcon
+          className="size-14 shrink-0 fill-amber-300 text-amber-500 transition-transform group-hover:scale-105"
+          strokeWidth={1.5}
+        />
+      )}
       <span className="line-clamp-2 w-full text-sm leading-tight font-medium wrap-break-word">{name}</span>
       {subtitle && <span className="line-clamp-2 w-full text-xs text-muted-foreground">{subtitle}</span>}
       {footer !== undefined ? (

@@ -7,6 +7,7 @@
  * Chất liệu được đánh số thứ tự 1..n trong câu hỏi và AI trả về số đó, không trả mã: mã của xưởng có cái rất ngắn ("5", "7",
  * "123b") nên dễ bị AI chép sai hoặc nhầm với số khác.
  */
+import { BADGE_DEFINITION } from "@/lib/logos/badge";
 
 /** Dấu hiệu trong câu system để bản chat giả (MockChat) nhận ra đây là lượt chọn chất liệu. */
 export const MATERIAL_PICK_MARKER = "[[CHON_CHAT_LIEU]]";
@@ -65,7 +66,8 @@ export function buildPickMessages(input: { count: number; materials: CatalogMate
       : `Ảnh đính kèm ĐẦU TIÊN là logo của khách. ${sample.images === 1 ? "Ảnh thứ hai là MẪU SẢN PHẨM" : `${sample.images} ảnh tiếp theo là các MẪU SẢN PHẨM`} khách thích (ảnh tham khảo, không phải sản phẩm của xưởng).`,
     "",
     "Việc 1. Nhận xét logo: phong cách, tông màu chính, nét mảnh hay đậm, có chữ nhỏ không.",
-    "Việc 2. Logo có phải DẠNG HUY HIỆU/BẢNG không: tức là logo có sẵn một mảng nền riêng (chữ nhật, bo góc, tròn, khiên...) kèm đường khung viền bao quanh biểu tượng và chữ. Logo chỉ gồm biểu tượng và chữ đặt trên nền trống thì KHÔNG phải.",
+    // cùng một định nghĩa với lượt hỏi riêng về hình dạng logo (lib/logos/badge.ts, D191)
+    `Việc 2. Logo có phải dạng nhãn / huy hiệu không. ${BADGE_DEFINITION}`,
     `Việc 3. Chọn đúng ${count} chất liệu hợp nhất trong danh sách bên dưới, xếp từ hợp nhất xuống. Cách chọn:`,
     "- Ưu tiên chất liệu có phong cách, màu và bề mặt hợp với nhận diện của logo và ngành hàng mà logo gợi ra.",
     "- Logo có nét rất mảnh hoặc chữ rất nhỏ: tránh họa tiết rối (caro, hoa văn, lấp lánh) làm khó đọc, ưu tiên bề mặt trơn và tương phản rõ.",

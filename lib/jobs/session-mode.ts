@@ -5,11 +5,12 @@ import { STYLIZE_LABEL } from "@/lib/design/stylize";
  * Hai kiểu phiên thêm ở D146, đều là phiên DESIGN và ghi dấu ở cột consult_sessions.aiAnalysis (cùng cách với phiên thiết kế
  * theo chất liệu chỉ định `{ direct: true }` của D129, nên không phải đổi cấu trúc CSDL):
  * - `{ refLogo: { samplePath, colorFrom, batch } }`: LÀM LOGO THEO MẪU THAM CHIẾU, phiên không có phiên cha. `batch` là các
- *   phiên cùng lượt (một lượt nhiều logo thì mỗi logo một phiên), gồm cả phiên này.
+ *   phiên cùng lượt (một lượt nhiều logo thì mỗi logo một phiên), gồm cả phiên này. Có thêm `logoIds` khi là phiên ẢNH GỘP
+ *   (D192, "mẫu mới" gửi nhóm Zalo): nhiều logo của một khách vẽ chung một ảnh, phiên gắn với logo đầu tiên.
  * - `{ onProduct: { productPaths, pinIds } }`: GẮN LOGO LÊN SẢN PHẨM, phiên con của một phiên "logo theo mẫu".
  * File này chỉ có kiểu và phép đọc thuần, dùng được ở máy chủ lẫn trình duyệt.
  */
-export type RefLogoMode = { kind: "refLogo"; samplePath: string; colorFrom: RefColorSource; batch: string[] };
+export type RefLogoMode = { kind: "refLogo"; samplePath: string; colorFrom: RefColorSource; batch: string[]; logoIds: string[] };
 export type OnProductMode = { kind: "onProduct"; productPaths: string[]; pinIds: string[] };
 /** CÁCH ĐIỆU LOGO TRÊN CHẤT LIỆU (D154): `{ stylize: { count } }`, phiên con của một phiên catalog hoặc đi thẳng từ logo (kèm `direct: true`). */
 export type StylizeMode = { kind: "stylize"; count: number };
@@ -22,9 +23,9 @@ export function readSessionMode(raw: unknown): SessionMode | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const o = raw as { refLogo?: unknown; onProduct?: unknown; stylize?: unknown };
   if (o.refLogo && typeof o.refLogo === "object") {
-    const r = o.refLogo as { samplePath?: unknown; colorFrom?: unknown; batch?: unknown };
+    const r = o.refLogo as { samplePath?: unknown; colorFrom?: unknown; batch?: unknown; logoIds?: unknown };
     if (typeof r.samplePath !== "string" || !r.samplePath) return null;
-    return { kind: "refLogo", samplePath: r.samplePath, colorFrom: isRefColorSource(r.colorFrom) ? r.colorFrom : "sample", batch: strings(r.batch) };
+    return { kind: "refLogo", samplePath: r.samplePath, colorFrom: isRefColorSource(r.colorFrom) ? r.colorFrom : "sample", batch: strings(r.batch), logoIds: strings(r.logoIds) };
   }
   if (o.onProduct && typeof o.onProduct === "object") {
     const p = o.onProduct as { productPaths?: unknown; pinIds?: unknown };

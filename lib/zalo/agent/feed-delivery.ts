@@ -9,7 +9,7 @@ import { deliverPhotos, type DeliveryDeps } from "./photo-delivery";
 /**
  * Giao ảnh của MỘT việc sinh ra từ "mẫu mới" (D172, lib/pinterest/group-feed.ts): ảnh logo của khách vẽ lại theo pin mới đi vào nhóm.
  * Khác việc do nhân viên giao ở ba điểm, vì người đọc nhóm là KHÁCH: (1) câu mở đầu ("Bên em có mẫu mới bên mình tham khảo xem ạ") đi đúng một lần
- * cho mỗi dòng dù có nhiều việc (nhiều thương hiệu); (2) không tag ai, không kèm link web; (3) mọi lỗi chỉ ghi vào nhật ký sự cố của
+ * cho mỗi dòng (từ D192 mỗi dòng chỉ có một việc, một ảnh; các dòng cũ có thể có nhiều việc); (2) không tag ai, không kèm link web; (3) mọi lỗi chỉ ghi vào nhật ký sự cố của
  * trợ lý, không nói gì vào nhóm. Nhóm bị tắt nhận mẫu trong lúc ảnh đang vẽ thì không gửi.
  * Đồ bên ngoài (gửi tin, bộ gửi ảnh, đọc ảnh, hàng đợi) nhận từ ngoài nên kiểm thử được; tasks.ts nối với đồ thật.
  */

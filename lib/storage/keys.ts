@@ -7,6 +7,7 @@ import { randomInt } from "node:crypto";
  *   mockups/{brandId}/{yyyy-mm}/{ngẫu nhiên}.webp          ảnh AI gốc và ảnh hoàn thiện
  *   mockups/{brandId}/{yyyy-mm}/{ngẫu nhiên}-thumb.webp    ảnh thu nhỏ (suy ra từ khóa ảnh hoàn thiện)
  *   mockups/{brandId}/refs/{ngẫu nhiên}.jpg                 ảnh mẫu tham chiếu, ảnh sản phẩm người dùng tải lên (D146)
+ *   mockups/{brandId}/favorites/{ngẫu nhiên}.webp           ảnh cắt riêng một mẫu cách điệu khách ưng (D190)
  *   logos/{customerId}/{ngẫu nhiên}.{đuôi}                  logo gốc (giữ nguyên định dạng) và bản đã chuẩn hóa (png)
  *   logos/{customerId}/{ngẫu nhiên}-ai-v2.png              bản logo gửi cho AI (suy ra từ khóa bản chuẩn hóa)
  *   zalo/..., zalo-assets/...                               ảnh khách gửi qua Zalo và tư liệu chăm sóc (giữ cách đặt tên cũ)
@@ -110,6 +111,14 @@ export function refImageKey(brandId: string): string {
 export function isRefImageKey(key: string, brandId: string): boolean {
   const prefix = `mockups/${brandId}/refs/`;
   return !!brandId && key.startsWith(prefix) && /^[a-z0-9]{16}\.jpg$/.test(key.slice(prefix.length));
+}
+
+/**
+ * Ảnh cắt riêng MỘT mẫu cách điệu khách ưng, giữ trong thư mục Yêu thích của khách (D190). Nằm dưới "mockups/{brandId}/" nên
+ * công khai như ảnh mockup mà nó được cắt ra, tên file ngẫu nhiên.
+ */
+export function favoriteKey(brandId: string): string {
+  return `mockups/${brandId}/favorites/${randomId(16)}.webp`;
 }
 
 /** Key được phép công khai (đưa thẳng địa chỉ R2 cho trình duyệt và kie.ai). Còn lại đi qua /api/files có kiểm tra đăng nhập. */

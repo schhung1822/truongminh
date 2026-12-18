@@ -20,6 +20,7 @@ import {
 import { pickDirections, surfaceAdvice, surfaceTraits } from "@/lib/design/stylize-directions";
 import { loadOptions } from "@/lib/materials/options";
 import { optionLabel } from "@/lib/materials/option-types";
+import { loadLikedStyles } from "@/lib/favorites/store";
 import { finishKindOf } from "@/lib/prompts/finish";
 import { renderStylizePrompt, type StylizeMaterialForPrompt } from "@/lib/prompts/stylize";
 import { getSettings, type Settings } from "@/lib/settings";
@@ -28,6 +29,7 @@ import type { BuiltImage } from "./built";
 import { assertQuota, todayKey } from "./limits";
 import { ensureLogoUrl, ensureMaterialUrl } from "./references";
 import type { LayoutSnapshot } from "./snapshot";
+import { ensureLogoShape } from "@/lib/logos/shape";
 
 /**
  * CÁCH ĐIỆU LOGO TRÊN CHẤT LIỆU (docs/DECISIONS.md D154): chọn chất liệu để thiết kế thì mỗi chất liệu ra vài mẫu, mỗi ảnh
@@ -165,6 +167,8 @@ async function saveStylizeSession(
     getSettings(),
   ]);
   if (!logo) return { error: "Không tìm thấy logo." };
+  // logo chưa ai xét hình dạng (cách điệu thẳng từ logo, chưa qua catalog) thì AI xem một lần (D191)
+  logo.isBadge = await ensureLogoShape(logo.id);
   // giữ đúng thứ tự người dùng đã chọn
   const byId = new Map(rows.map((m) => [m.id, m]));
   const materials = input.materialIds.map((id) => byId.get(id)).filter((m): m is NonNullable<typeof m> => !!m);
@@ -251,11 +255,13 @@ export async function ensureStylizeAnalysis(img: {
 
   const [material, brand, settings, zalo, options] = await Promise.all([
     db.material.findUnique({ where: { id: img.materialId } }),
-    db.brand.findUnique({ where: { id: img.session.logo.brandId }, select: { name: true } }),
+    db.brand.findUnique({ where: { id: img.session.logo.brandId }, select: { name: true, customerId: true } }),
     getSettings(),
     getZaloSettings(),
     loadOptions(),
   ]);
+  // các kiểu khách này đã ưng (thư mục Yêu thích, D190): AI dành một mẫu đi theo gu đó. Đọc lỗi thì làm như khách chưa có gu.
+  const liked = brand ? await loadLikedStyles(brand.customerId).catch(() => []) : [];
   if (!material) throw new Error("Chất liệu của ảnh này đã bị xóa.");
   const kind = finishKindOf(material);
   const count = Math.min(PANELS_PER_IMAGE, styleCount(st.count));
@@ -292,6 +298,7 @@ export async function ensureStylizeAnalysis(img: {
     count,
     brandName: brand?.name,
     note: img.session.note,
+    liked,
   });
 
   let analysis: Analysis | null = null;

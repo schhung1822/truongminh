@@ -11,19 +11,22 @@ export type MaterialSignal = {
   name: string;
   /** chất liệu còn bật và còn ảnh tham chiếu (không thì không tạo ảnh được) */
   usable: boolean;
-  /** design = được chọn làm thiết kế sau khi xem catalog; quote_sent = đã gửi báo giá; quote_won = khách đã chốt */
-  source: "design" | "quote_sent" | "quote_won";
+  /**
+   * design = được chọn làm thiết kế sau khi xem catalog; quote_sent = đã gửi báo giá; quote_won = khách đã chốt;
+   * favorite = nằm trong thư mục Yêu thích của khách (D190): chính chất liệu đó, hoặc một mẫu cách điệu / thiết kế trên chất liệu đó
+   */
+  source: "design" | "quote_sent" | "quote_won" | "favorite";
   /** đúng logo đang làm (ưu tiên hơn dấu vết ở logo khác của cùng khách) */
   sameLogo: boolean;
   at: number;
 };
 
-export type RankedMaterial = { materialId: string; code: string; name: string; score: number; times: number; won: boolean; lastAt: number };
+export type RankedMaterial = { materialId: string; code: string; name: string; score: number; times: number; won: boolean; /** nằm trong thư mục Yêu thích của khách (D190) */ liked?: boolean; lastAt: number };
 
-const WEIGHT: Record<MaterialSignal["source"], number> = { design: 1, quote_sent: 2, quote_won: 4 };
+const WEIGHT: Record<MaterialSignal["source"], number> = { design: 1, quote_sent: 2, favorite: 3, quote_won: 4 };
 
 /**
- * Xếp hạng chất liệu khách từng ưng: chốt báo giá nặng nhất, rồi gửi báo giá, rồi chọn làm thiết kế; dấu vết ở đúng logo
+ * Xếp hạng chất liệu khách từng ưng: chốt báo giá nặng nhất, rồi thư mục Yêu thích, rồi gửi báo giá, rồi chọn làm thiết kế; dấu vết ở đúng logo
  * đang làm được cộng thêm. Bằng điểm thì cái gần đây hơn đứng trước. Chất liệu không còn dùng được bị loại.
  */
 export function rankMaterials(signals: MaterialSignal[]): RankedMaterial[] {
@@ -34,6 +37,7 @@ export function rankMaterials(signals: MaterialSignal[]): RankedMaterial[] {
     cur.score += WEIGHT[s.source] + (s.sameLogo ? 1 : 0);
     cur.times += 1;
     cur.won ||= s.source === "quote_won";
+    if (s.source === "favorite") cur.liked = true;
     cur.lastAt = Math.max(cur.lastAt, s.at);
     by.set(s.materialId, cur);
   }
@@ -162,7 +166,7 @@ export function planFromHistory(ranked: RankedMaterial[], favoritePinIds: string
 
 /** "3 lần", "đã chốt báo giá": lý do một chất liệu được chọn, viết cho người đọc. */
 export function whyMaterial(m: RankedMaterial): string {
-  return m.won ? "đã chốt báo giá" : `chọn ${m.times} lần`;
+  return m.won ? "đã chốt báo giá" : m.liked ? "trong thư mục Yêu thích" : `chọn ${m.times} lần`;
 }
 
 /** Câu hỏi xác nhận gửi người ra lệnh. Việc ít ảnh (hỏi vì lý do khác) thì không kể số lượt (D163). */

@@ -19,6 +19,13 @@ describe("rankMaterials", () => {
     expect(rankMaterials([sig("A", "design", { at: 1 }), sig("B", "design", { at: 9 })]).map((m) => m.code)).toEqual(["B", "A"]);
   });
 
+  it("chất liệu trong thư mục Yêu thích của khách (D190) nặng hơn gửi báo giá, nhẹ hơn chốt báo giá", () => {
+    const r = rankMaterials([sig("A", "quote_sent"), sig("B", "favorite"), sig("C", "quote_won"), sig("D", "design")]);
+    expect(r.map((m) => m.code)).toEqual(["C", "B", "A", "D"]);
+    expect(whyMaterial(r[1])).toBe("trong thư mục Yêu thích");
+    expect(r[0].liked).toBeUndefined();
+  });
+
   it("chất liệu đã tắt hoặc mất ảnh tham chiếu bị loại", () => {
     expect(rankMaterials([sig("A", "quote_won", { usable: false }), sig("B", "design")]).map((m) => m.code)).toEqual(["B"]);
   });

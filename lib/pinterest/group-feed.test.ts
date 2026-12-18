@@ -15,7 +15,7 @@ vi.mock("@/lib/zalo", () => ({ getChatClient: vi.fn() }));
 vi.mock("@/lib/zalo/settings", () => ({ getZaloSettings: vi.fn() }));
 vi.mock("@/lib/zalo/agent/tasks", () => ({ startTaskWatch: vi.fn() }));
 vi.mock("@/lib/zalo/agent/issues", () => ({ logIssue: vi.fn().mockResolvedValue(undefined) }));
-vi.mock("@/lib/jobs/ref-logo", () => ({ createRefLogoSessions: vi.fn() }));
+vi.mock("@/lib/jobs/ref-logo", () => ({ createRefLogoSessions: vi.fn(), createRefLogoGroupSession: vi.fn() }));
 vi.mock("@/lib/jobs/throttle", () => ({ once: <T,>(_k: string, fn: () => Promise<T>) => fn() }));
 vi.mock("@/lib/imaging/ref-image", () => ({ normalizeRefImage: vi.fn(async () => ({ jpeg: Buffer.from("norm") })) }));
 vi.mock("./pin-image", () => ({ fetchPinJpeg: vi.fn(async () => Buffer.from("raw")) }));
@@ -24,7 +24,7 @@ const put = vi.fn().mockResolvedValue(undefined);
 vi.mock("@/lib/storage", () => ({ getStorage: () => ({ put }) }));
 
 import { db } from "@/lib/db";
-import { createRefLogoSessions } from "@/lib/jobs/ref-logo";
+import { createRefLogoGroupSession, createRefLogoSessions } from "@/lib/jobs/ref-logo";
 import { getChatClient } from "@/lib/zalo";
 import { logIssue } from "@/lib/zalo/agent/issues";
 import { startTaskWatch } from "@/lib/zalo/agent/tasks";
@@ -71,6 +71,7 @@ beforeEach(() => {
   m.brand.findMany.mockResolvedValue(brands);
   m.user.findUnique.mockResolvedValue({ id: "admin1", email: "a@x.test", name: "Admin", role: "ADMIN", mustChangePassword: false, isActive: true });
   vi.mocked(createRefLogoSessions).mockImplementation(async (_u, input) => ({ sessionIds: [`s-${input.logoIds[0]}`] }));
+  vi.mocked(createRefLogoGroupSession).mockImplementation(async (_u, input) => ({ sessionId: `g-${input.logoIds.join("-")}` }));
 });
 
 /** Lượt đầu của findMany là sweep (trả rỗng), lượt sau là các dòng chờ. */
@@ -105,46 +106,60 @@ describe("queuePinsForGroups", () => {
 });
 
 describe("runGroupFeed", () => {
-  it("vẽ lại tối đa 3 logo mới nhất của thư mục (mới thêm gần đây trước), mỗi việc một ảnh, rồi theo dõi việc", async () => {
+  it("thư mục nhiều logo: 3 logo mới nhất (mới thêm gần đây trước) vẽ CHUNG một ảnh, một việc, hạn mức trừ 1 (D192)", async () => {
     pending([row]);
     const r = await runGroupFeed(settingsOf() as never);
-    expect(r.started).toBe(3);
-    const used = vi.mocked(createRefLogoSessions).mock.calls.map((c) => c[1].logoIds[0]);
-    expect(used).toEqual(["l2", "l3", "l1"]); // Mưa Núi (12/12), Nắng (11/12), Gió Biển (10/12); Sương bị loại vì chỉ lấy 3
-    const input = vi.mocked(createRefLogoSessions).mock.calls[0][1];
-    expect(input).toMatchObject({ materialIds: [], variants: 1, colorFrom: "logo", note: "" });
-    expect(input.samplePath).toMatch(/^mockups\/b2\/refs\//); // ảnh mẫu lưu theo thương hiệu
-    expect(m.zaloBotTask.create).toHaveBeenCalledTimes(3);
-    expect(m.zaloBotTask.create.mock.calls[0][0].data).toMatchObject({ chatId: "p:acc:g1", chatType: "GROUP", kind: "DESIGN", userId: "admin1", feedId: "r1", logoId: "l2" });
-    expect(startTaskWatch).toHaveBeenCalledTimes(3);
-    expect(m.pinterestGroupDelivery.update).toHaveBeenCalledWith({ where: { id: "r1" }, data: { logos: 3 } });
-    expect(put).toHaveBeenCalledTimes(3);
+    expect(r.started).toBe(1);
+    expect(createRefLogoSessions).not.toHaveBeenCalled();
+    expect(createRefLogoGroupSession).toHaveBeenCalledTimes(1);
+    const input = vi.mocked(createRefLogoGroupSession).mock.calls[0][1];
+    expect(input.logoIds).toEqual(["l2", "l3", "l1"]); // Mưa Núi (12/12), Nắng (11/12), Gió Biển (10/12); Sương bị loại vì chỉ lấy 3
+    expect(input).toMatchObject({ colorFrom: "logo", note: "" });
+    expect(input.samplePath).toMatch(/^mockups\/b2\/refs\//); // ảnh mẫu lưu theo thương hiệu của logo mới nhất
+    expect(m.zaloBotTask.create).toHaveBeenCalledTimes(1);
+    expect(m.zaloBotTask.create.mock.calls[0][0].data).toMatchObject({ chatId: "p:acc:g1", chatType: "GROUP", kind: "DESIGN", userId: "admin1", feedId: "r1", logoId: "l2", sessionId: "g-l2-l3-l1" });
+    expect(startTaskWatch).toHaveBeenCalledTimes(1);
+    expect(m.pinterestGroupDelivery.update).toHaveBeenCalledWith({ where: { id: "r1" }, data: { logos: 3 } }); // số logo có trong ảnh
+    expect(put).toHaveBeenCalledTimes(1);
   });
 
-  it("một thương hiệu nhiều logo: lấy 3 logo mới nhất của cả thư mục, ảnh mẫu của thương hiệu chỉ lưu một lần (D176)", async () => {
+  it("một thương hiệu nhiều logo: lấy 3 logo mới nhất của cả thư mục vào một ảnh (D176, D192)", async () => {
     m.brand.findMany.mockResolvedValue([
       { id: "b1", name: "Gió Biển", logos: [{ id: "l1", createdAt: new Date("2026-12-14T10:00:00Z") }, { id: "l2", createdAt: new Date("2026-12-14T09:00:00Z") }, { id: "l3", createdAt: new Date("2026-12-14T08:00:00Z") }] },
       { id: "b2", name: "Mưa Núi", logos: [{ id: "l4", createdAt: new Date("2026-12-12") }] },
     ]);
     pending([row]);
     const r = await runGroupFeed(settingsOf() as never);
-    expect(r.started).toBe(3);
-    expect(vi.mocked(createRefLogoSessions).mock.calls.map((c) => c[1].logoIds[0])).toEqual(["l1", "l2", "l3"]);
+    expect(r.started).toBe(1);
+    expect(vi.mocked(createRefLogoGroupSession).mock.calls[0][1].logoIds).toEqual(["l1", "l2", "l3"]);
     expect(put).toHaveBeenCalledTimes(1);
   });
 
-  it("thư mục chỉ có một logo thì chỉ làm một ảnh", async () => {
+  it("thư mục có hai logo: hai logo chung một ảnh", async () => {
+    m.brand.findMany.mockResolvedValue([{ id: "b1", name: "Sey Active", logos: [{ id: "l1", createdAt: new Date("2026-12-14") }, { id: "l2", createdAt: new Date("2026-12-13") }] }]);
+    pending([row]);
+    const r = await runGroupFeed(settingsOf() as never);
+    expect(r.started).toBe(1);
+    expect(vi.mocked(createRefLogoGroupSession).mock.calls[0][1].logoIds).toEqual(["l1", "l2"]);
+    expect(m.pinterestGroupDelivery.update).toHaveBeenCalledWith({ where: { id: "r1" }, data: { logos: 2 } });
+  });
+
+  it("thư mục chỉ có một logo thì làm ảnh một logo như cũ, không dùng ảnh gộp", async () => {
     m.brand.findMany.mockResolvedValue([{ id: "b1", name: "Emporio Armani", logos: [{ id: "l1", createdAt: new Date("2026-12-14") }] }]);
     pending([row]);
     const r = await runGroupFeed(settingsOf() as never);
     expect(r.started).toBe(1);
+    expect(createRefLogoGroupSession).not.toHaveBeenCalled();
     expect(createRefLogoSessions).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(createRefLogoSessions).mock.calls[0][1]).toMatchObject({ logoIds: ["l1"], materialIds: [], variants: 1, colorFrom: "logo", note: "" });
+    expect(m.zaloBotTask.create.mock.calls[0][0].data).toMatchObject({ logoId: "l1", sessionId: "s-l1" });
+    expect(m.pinterestGroupDelivery.update).toHaveBeenCalledWith({ where: { id: "r1" }, data: { logos: 1 } });
   });
 
   it("dùng nguồn màu trong cài đặt", async () => {
     pending([row]);
     await runGroupFeed(settingsOf({ groupFeedColorFrom: "sample" }) as never);
-    expect(vi.mocked(createRefLogoSessions).mock.calls[0][1].colorFrom).toBe("sample");
+    expect(vi.mocked(createRefLogoGroupSession).mock.calls[0][1].colorFrom).toBe("sample");
   });
 
   it("một pin chỉ tải ảnh một lần dù làm cho nhiều nhóm", async () => {
@@ -152,7 +167,7 @@ describe("runGroupFeed", () => {
     m.zaloContact.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) => ({ ...contact, id: where.id, chatId: `p:acc:${where.id}` }));
     await runGroupFeed(settingsOf() as never);
     expect(fetchPinJpeg).toHaveBeenCalledTimes(1);
-    expect(m.zaloBotTask.create).toHaveBeenCalledTimes(6);
+    expect(m.zaloBotTask.create).toHaveBeenCalledTimes(2); // mỗi nhóm một ảnh gộp
   });
 
   it("hết hạn mức 24 giờ thì không làm gì, dòng vẫn chờ", async () => {
@@ -160,17 +175,18 @@ describe("runGroupFeed", () => {
     pending([row]);
     const r = await runGroupFeed(settingsOf({ groupFeedDailyMax: 30 }) as never);
     expect(r.started).toBe(0);
-    expect(createRefLogoSessions).not.toHaveBeenCalled();
+    expect(createRefLogoGroupSession).not.toHaveBeenCalled();
     // không tới cả bước lấy dòng chờ
     expect(m.pinterestGroupDelivery.findMany).toHaveBeenCalledTimes(1);
   });
 
-  it("còn ít hạn mức hơn số logo thì chỉ làm đủ phần còn lại", async () => {
-    vi.mocked(feedImagesLast24h).mockResolvedValue(28);
-    pending([row]);
+  it("hạn mức đếm theo ảnh: còn một chỗ mà hai nhóm chờ thì chỉ nhóm đầu được làm, vẫn đủ cả 3 logo trong ảnh", async () => {
+    vi.mocked(feedImagesLast24h).mockResolvedValue(29);
+    pending([row, { id: "r2", pinId: "pin1", contactId: "c2" }]);
     const r = await runGroupFeed(settingsOf({ groupFeedDailyMax: 30 }) as never);
-    expect(r.started).toBe(2);
-    expect(createRefLogoSessions).toHaveBeenCalledTimes(2);
+    expect(r.started).toBe(1);
+    expect(createRefLogoGroupSession).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(createRefLogoGroupSession).mock.calls[0][1].logoIds).toHaveLength(3);
   });
 
   it("nhóm đã tắt nhận mẫu hoặc không còn là \"Có khách\" thì bỏ qua, không vẽ", async () => {
@@ -178,6 +194,7 @@ describe("runGroupFeed", () => {
     m.zaloContact.findUnique.mockResolvedValue({ ...contact, sampleFeed: false });
     await runGroupFeed(settingsOf() as never);
     expect(createRefLogoSessions).not.toHaveBeenCalled();
+    expect(createRefLogoGroupSession).not.toHaveBeenCalled();
     expect(m.pinterestGroupDelivery.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "SKIPPED" }) }));
   });
 
@@ -187,6 +204,7 @@ describe("runGroupFeed", () => {
     const r = await runGroupFeed(settingsOf() as never);
     expect(r.started).toBe(0);
     expect(createRefLogoSessions).not.toHaveBeenCalled();
+    expect(createRefLogoGroupSession).not.toHaveBeenCalled();
     const claimed = m.pinterestGroupDelivery.updateMany.mock.calls.some((c) => c[0].data?.status === "RUNNING");
     expect(claimed).toBe(false);
   });
@@ -196,6 +214,7 @@ describe("runGroupFeed", () => {
     m.brand.findMany.mockResolvedValue([{ id: "b5", name: "Rỗng", logos: [] }]);
     await runGroupFeed(settingsOf() as never);
     expect(createRefLogoSessions).not.toHaveBeenCalled();
+    expect(createRefLogoGroupSession).not.toHaveBeenCalled();
     expect(m.pinterestGroupDelivery.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "SKIPPED", error: expect.stringContaining("chưa có logo") }) }));
   });
 
@@ -204,6 +223,7 @@ describe("runGroupFeed", () => {
     m.user.findUnique.mockResolvedValue({ id: "admin1", email: "a@x.test", name: "Admin", role: "ADMIN", mustChangePassword: false, isActive: false });
     await runGroupFeed(settingsOf() as never);
     expect(createRefLogoSessions).not.toHaveBeenCalled();
+    expect(createRefLogoGroupSession).not.toHaveBeenCalled();
     expect(m.pinterestGroupDelivery.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "FAILED" }) }));
   });
 
@@ -213,6 +233,7 @@ describe("runGroupFeed", () => {
     const r = await runGroupFeed(settingsOf() as never);
     expect(r.started).toBe(0);
     expect(createRefLogoSessions).not.toHaveBeenCalled();
+    expect(createRefLogoGroupSession).not.toHaveBeenCalled();
   });
 
   it("không tải được ảnh pin: dòng lỗi và ghi nhật ký sự cố, không vẽ", async () => {
@@ -220,26 +241,26 @@ describe("runGroupFeed", () => {
     vi.mocked(fetchPinJpeg).mockRejectedValueOnce(new Error("Pinterest trả lỗi 403"));
     await runGroupFeed(settingsOf() as never);
     expect(createRefLogoSessions).not.toHaveBeenCalled();
+    expect(createRefLogoGroupSession).not.toHaveBeenCalled();
     expect(logIssue).toHaveBeenCalledWith(expect.objectContaining({ kind: "TASK_FAILED", chatName: "Cà phê Gió", detail: expect.stringContaining("403") }));
   });
 
-  it("mọi logo đều không tạo được (ví dụ hết hạn mức của quản trị viên): dòng lỗi kèm lý do", async () => {
+  it("không tạo được phiên ảnh (ví dụ hết hạn mức của quản trị viên): dòng lỗi kèm lý do, không trừ hạn mức", async () => {
     pending([row]);
-    vi.mocked(createRefLogoSessions).mockResolvedValue({ error: "Hôm nay bạn đã dùng hết lượt." });
+    vi.mocked(createRefLogoGroupSession).mockResolvedValue({ error: "Hôm nay bạn đã dùng hết lượt." });
     const r = await runGroupFeed(settingsOf() as never);
     expect(r.started).toBe(0);
     expect(m.zaloBotTask.create).not.toHaveBeenCalled();
     expect(logIssue).toHaveBeenCalledWith(expect.objectContaining({ detail: expect.stringContaining("hết lượt") }));
+    expect(m.pinterestGroupDelivery.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "FAILED" }) }));
   });
 
-  it("một thương hiệu lỗi thì các thương hiệu còn lại vẫn được làm", async () => {
+  it("tạo phiên ảnh ném lỗi: dòng lỗi, nhịp chạy không vỡ", async () => {
     pending([row]);
-    vi.mocked(createRefLogoSessions)
-      .mockResolvedValueOnce({ error: "Logo hỏng" })
-      .mockImplementation(async (_u, input) => ({ sessionIds: [`s-${input.logoIds[0]}`] }));
+    vi.mocked(createRefLogoGroupSession).mockRejectedValue(new Error("kho ảnh lỗi"));
     const r = await runGroupFeed(settingsOf() as never);
-    expect(r.started).toBe(2);
-    expect(m.pinterestGroupDelivery.update).toHaveBeenCalledWith({ where: { id: "r1" }, data: { logos: 2 } });
+    expect(r.started).toBe(0);
+    expect(logIssue).toHaveBeenCalledWith(expect.objectContaining({ detail: expect.stringContaining("kho ảnh lỗi") }));
   });
 
   it("không bao giờ ném lỗi ra ngoài", async () => {

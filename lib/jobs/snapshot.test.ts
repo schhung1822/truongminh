@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellNumber, getStyleRefPinIds } from "./snapshot";
+import { cellNumber, getRefLogoGroupIds, getStyleRefPinIds } from "./snapshot";
 
 describe("getStyleRefPinIds", () => {
   it("đọc mảng mới (sau D99)", () => {
@@ -13,6 +13,21 @@ describe("getStyleRefPinIds", () => {
   it("không có ảnh phong cách nào thì trả mảng rỗng", () => {
     expect(getStyleRefPinIds({ design: { productType: "x", styleName: "y", note: "" } })).toEqual([]);
     expect(getStyleRefPinIds({})).toEqual([]);
+  });
+});
+
+describe("getRefLogoGroupIds (D192)", () => {
+  const design = (refLogo: { samplePath: string; colorFrom: "sample" | "logo"; logoIds?: string[] }) => ({ design: { productType: "", styleName: "y", note: "", refLogo } });
+
+  it("ảnh gộp: trả các logo đúng thứ tự gửi AI", () => {
+    expect(getRefLogoGroupIds(design({ samplePath: "x.jpg", colorFrom: "sample", logoIds: ["l2", "l3", "l1"] }))).toEqual(["l2", "l3", "l1"]);
+  });
+
+  it("ảnh một logo (không có logoIds, hoặc chỉ có một), ảnh không phải logo theo mẫu: null", () => {
+    expect(getRefLogoGroupIds(design({ samplePath: "x.jpg", colorFrom: "sample" }))).toBeNull();
+    expect(getRefLogoGroupIds(design({ samplePath: "x.jpg", colorFrom: "sample", logoIds: ["l1"] }))).toBeNull();
+    expect(getRefLogoGroupIds({})).toBeNull();
+    expect(getRefLogoGroupIds(null)).toBeNull();
   });
 });
 

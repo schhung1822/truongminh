@@ -252,7 +252,11 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
       : [];
   // mẫu đánh số liên tục cả phiên (D160) nên chỉ cần đọc số; phiên cũ mỗi ảnh đánh số lại từ 1 thì phải kèm mã chất liệu
   const numbered = rows.every((r) => !!(r.layoutSnapshot as { design?: { stylize?: { first?: number } } } | null)?.design?.stylize?.first);
-  const askPick = numbered || styleLines.length <= 1 ? "Anh/chị ưng mẫu nào thì nhắn số mẫu giúp em." : "Anh/chị ưng mẫu nào thì nhắn mã chất liệu kèm số mẫu giúp em.";
+  // ưng mẫu nào thì nhắn số: bot lưu mẫu đó vào thư mục Yêu thích của khách (lệnh luu_yeu_thich, D190)
+  const askPick =
+    numbered || styleLines.length <= 1
+      ? 'Anh/chị ưng mẫu nào thì nhắn số mẫu giúp em (ví dụ "thích mẫu 3"), em lưu vào mục Yêu thích để lần sau làm đúng gu.'
+      : "Anh/chị ưng mẫu nào thì nhắn mã chất liệu kèm số mẫu giúp em.";
   const styleNote = styleLines.length > 0 ? ["", ...styleLines, askPick].join(NL) : "";
 
   // catalog đánh số mẫu liên tục qua mọi ảnh (D155): ảnh chỉ in số, nên dặn luôn cách chọn mẫu

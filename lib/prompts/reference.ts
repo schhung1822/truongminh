@@ -29,11 +29,26 @@ const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").t
  * chước" (cả hình dạng, nền, chất liệu, bề mặt, cách áp hình), thêm câu kiểm tra cuối. Thứ tự gửi ảnh vẫn là logo trước,
  * mẫu sau (lib/jobs/process.ts), không đổi.
  */
-const ROLES_HEAD = `TWO IMAGES, TWO ROLES. Read this first.
+/**
+ * D192. Logo khách gửi thường là BẢN DUYỆT MẪU của xưởng: cái logo vẽ trên trang trắng, quanh nó có ghi chú sản xuất (tên người đặt
+ * kèm số mẫu như "a sơn 12", kích thước "2x2cm", đường đo). Thử thật (nano-banana-3): không dặn gì thì model đúc luôn mấy dòng đó
+ * lên tấm, 2/2 lượt. Câu này đi ngay sau phần tả ảnh logo, ở cả lời dặn một logo lẫn lời dặn gộp nhiều logo.
+ * Nhánh CÓ chọn chất liệu của xưởng dùng bản ngắn SHEET_NOTES_SHORT và không thêm ý (4) vào câu kiểm tra cuối: lời dặn nhánh đó vốn
+ * đã dài, kèm ghi chú 1.000 ký tự của sale phải còn dưới 5.000 ký tự (giới hạn của Seedream, MiniMax, Qwen ở lib/providers/kie-models.ts).
+ */
+const SHEET_NOTES = `It is often a workshop approval sheet: the logo drawn on a blank page with production notes typed or written around it. Those notes are NOT part of the logo and must never appear on the piece: a person's name or nickname with a sample number (for example "a sơn 12"), a size ("2x2cm", "5x3cm", "7cm"), measuring lines, arrows and order codes. They usually sit apart from the logo, above, below or beside it, in a plain typeface unlike the logo's own lettering. If the sheet shows the same logo twice (a drawing and a photo, or two sizes), use it once.`;
 
-IMAGE 1 = ARTWORK FILE (the customer's logo). Treat it as a flat digital file that contains only a symbol and/or lettering. If it looks like a photo of a physical piece (patch, plate, coin, label, badge, sticker), IGNORE the piece completely: its shape, outline, border, frame, corner marks, background panel, base colour, material, texture, relief and shadow are NOT part of the artwork and must not appear in the result. Only the symbol and the lettering are taken.
+const SHEET_NOTES_SHORT = `Notes around the logo on an approval sheet (a name with a number like "a sơn 12", a size like "2x2cm", measuring lines) are NOT part of the logo: never put them on the piece.`;
 
-IMAGE 2 = PIECE TO IMITATE (the design sample the customer wants to follow, made by a workshop). It supplies the whole physical piece: its kind, shape and outline, base colour, material, surface texture and gloss, thickness, relief, border and edge finish, and the technique by which its artwork is applied (ink, deboss, emboss, embroidery, engraving, moulding...). The artwork on the sample (its logo, symbols, letters, brand name) is NOT used and must not appear anywhere in the result. If the sample photo shows several pieces or other objects, follow only its main piece.`;
+const ARTWORK_ONLY = `Treat it as a flat digital file that contains only a symbol and/or lettering. If it looks like a photo of a physical piece (patch, plate, coin, label, badge, sticker), IGNORE the piece completely: its shape, outline, border, frame, corner marks, background panel, base colour, material, texture, relief and shadow are NOT part of the artwork and must not appear in the result. Only the symbol and the lettering are taken.`;
+
+const SAMPLE_SUPPLIES = `It supplies the whole physical piece: its kind, shape and outline, base colour, material, surface texture and gloss, thickness, relief, border and edge finish, and the technique by which its artwork is applied (ink, deboss, emboss, embroidery, engraving, moulding...). The artwork on the sample (its logo, symbols, letters, brand name) is NOT used and must not appear anywhere in the result. If the sample photo shows several pieces or other objects, follow only its main piece.`;
+
+const rolesHead = (hasMaterial: boolean) => `TWO IMAGES, TWO ROLES. Read this first.
+
+IMAGE 1 = ARTWORK FILE (the customer's logo). ${ARTWORK_ONLY} ${hasMaterial ? SHEET_NOTES_SHORT : SHEET_NOTES}
+
+IMAGE 2 = PIECE TO IMITATE (the design sample the customer wants to follow, made by a workshop). ${SAMPLE_SUPPLIES}`;
 
 const ROLES_IMAGE_3 = `IMAGE 3 = MATERIAL SAMPLE from our workshop (described under Material below): the piece is made from this material instead of the sample's own material.`;
 
@@ -45,7 +60,7 @@ const ROLES_IMAGE_3 = `IMAGE 3 = MATERIAL SAMPLE from our workshop (described un
 const TASK = `TASK: photograph one finished piece that is the piece of image 2 (same kind, same material, same finish, same way of applying artwork) but carrying the artwork of image 1 instead of its own. Reproduce the artwork of image 1 exactly: symbol, letterforms, proportions and spacing, without redrawing, restyling or adding anything. Render it with the technique of the sample's artwork, in the same place, with a similar margin.`;
 
 const finalCheck = (hasMaterial: boolean) =>
-  `FINAL CHECK before answering: (1) the symbol and letters are those of image 1 and nothing of image 2's artwork; (2) the piece has no shape, frame, corner marks or base colour taken from image 1; (3) ${hasMaterial ? "the construction and finish are those of image 2 and the material is that of image 3" : "the material and finish are those of image 2"}.`;
+  `FINAL CHECK before answering: (1) the symbol and letters are those of image 1 and nothing of image 2's artwork; (2) the piece has no shape, frame, corner marks or base colour taken from image 1; (3) ${hasMaterial ? "the construction and finish are those of image 2 and the material is that of image 3" : "the material and finish are those of image 2; (4) no name, sample number or size note from an approval sheet is on the piece"}.`;
 
 const COMPOSITION = `Composition: exactly ONE finished piece, shown whole and centred, photographed straight from above (flat lay, no tilt, everything in focus), lying on a clean, plain light-grey surface with soft, even lighting and a small natural contact shadow. Leave a generous empty margin all around the piece. Nothing else is in the frame: no hands, tools, rulers, tags, packaging, second piece or props. It must look like a real photographed product, not a 3D render or a flat graphic.`;
 
@@ -90,7 +105,7 @@ export function renderRefLogoPrompt(input: { material: RefLogoMaterial | null; c
   const note = clean(input.note) || "none";
   return [
     // Vai của từng ảnh nói ngay đầu (D188), câu kiểm tra cuối đặt sau cùng để model nhớ lúc vẽ.
-    input.material ? `${ROLES_HEAD}\n\n${ROLES_IMAGE_3}` : ROLES_HEAD,
+    input.material ? `${rolesHead(true)}\n\n${ROLES_IMAGE_3}` : rolesHead(false),
     input.material ? TASK : `${TASK} ${COLOUR_RULE[input.colorFrom]}`,
     input.material ? materialRule(input.material) : "",
     COMPOSITION,
@@ -100,6 +115,41 @@ export function renderRefLogoPrompt(input: { material: RefLogoMaterial | null; c
   ]
     .filter(Boolean)
     .join("\n\n");
+}
+
+/** Số logo tối đa vẽ chung vào một ảnh (D192). */
+export const REF_GROUP_MAX_LOGOS = 3;
+
+const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth"];
+
+/**
+ * Lời dặn "làm logo theo mẫu" cho NHIỀU logo trong MỘT ảnh (D192, luồng "mẫu mới gửi nhóm Zalo" khi thư mục khách có từ hai logo):
+ * ảnh tham chiếu 1..N là N logo của khách (mỗi ảnh một logo), ảnh cuối là ảnh mẫu. Model vẽ N tấm cùng kiểu với mẫu, mỗi tấm mang
+ * đúng một logo, chụp chung một khung và TỰ xếp bố cục theo hình dáng từng tấm (chữ ngang thì tấm dài, biểu tượng gọn thì tấm gọn).
+ * Một tác vụ AI thay cho N tác vụ. Chỉ dùng khi không chọn chất liệu của xưởng (chất liệu theo mẫu).
+ */
+export function renderRefLogoGroupPrompt(input: { count: number; colorFrom: "sample" | "logo"; note: string }): string {
+  const n = Math.max(2, Math.min(Math.floor(input.count), ORDINALS.length));
+  const sample = n + 1;
+  const note = clean(input.note) || "none";
+  const pairs = Array.from({ length: n }, (_, i) => `the ${ORDINALS[i]} piece carries the logo of image ${i + 1}`).join(", ");
+  const colours =
+    input.colorFrom === "sample"
+      ? `Colours: follow the sample. Every piece uses the colour scheme of image ${sample} (its base colour, artwork colour, border, thread or metal tones), and the parts of each logo are mapped onto it in the most natural way. Do not use the colours of the logo graphics.`
+      : "Colours: each logo keeps its own colours for its artwork where the technique allows; the pieces themselves stay in the sample's material and base colour.";
+  return [
+    `${sample} IMAGES, TWO ROLES. Read this first.
+
+IMAGES 1 to ${n} = ARTWORK FILES: ${n} different logos of the same customer, ONE logo per image. Each image is used the same way. ${ARTWORK_ONLY} ${SHEET_NOTES}
+
+IMAGE ${sample} (the last one) = PIECE TO IMITATE (the design sample the customer wants to follow, made by a workshop). ${SAMPLE_SUPPLIES}`,
+    `TASK: photograph ${n} finished pieces together in one picture. Every one of them is the piece of image ${sample} (same kind, same material, same finish, same way of applying artwork) but carries one of the customer's logos instead of the sample's own artwork: ${pairs}. Each logo appears exactly once and each piece carries exactly one logo: never merge two logos on one piece, never leave a logo out, never show a logo twice. Reproduce each artwork exactly: symbol, letterforms, proportions and spacing, without redrawing, restyling or adding anything, rendered with the technique of the sample's artwork. ${colours}`,
+    `Shape of each piece: all ${n} pieces are clearly one matching set, with the sample's corner style, border, edge finish, thickness and colours. Each piece takes the proportions that suit ITS OWN logo, with a margin around the artwork similar to the sample's: a long line of lettering gets a long, low piece; a compact symbol gets a compact piece; a logo that is taller than it is wide gets an upright piece, taller than wide, even when the sample is a wide piece. Inside each logo every element keeps its place: the same lines of text, the same relative positions and sizes as in its artwork image. Never stretch, squeeze, turn or rearrange a logo to make it fit the sample's proportions or the layout of the photo.`,
+    `Composition: exactly ${n} pieces, each shown whole, photographed straight from above (flat lay, no tilt, everything in focus), lying on a clean, plain light-grey surface with soft, even lighting and small natural contact shadows. Arrange them like a tidy product-set photo and choose the layout that suits their shapes and fills the frame well: long pieces stacked one above the other, compact pieces side by side, or a long piece on its own row with the compact ones in a row next to it. Keep even gaps between the pieces; they never touch or overlap and none is cut by the edge of the frame. Give the pieces a similar visual weight, so that no logo ends up tiny. The group is large in the picture: together the pieces span about three quarters of its width or of its height, with a modest empty margin all around. Nothing else is in the frame: no hands, tools, rulers, tags, packaging or props. It must look like a real photographed product set, not a 3D render or a flat graphic.`,
+    `Extra notes from the sales team: ${note}`,
+    `Do not write any text, numbers or captions in the image. The logos' own letters are the only text.`,
+    `FINAL CHECK before answering: (1) there are exactly ${n} pieces and each logo of images 1 to ${n} is on exactly one of them, complete and unchanged; (2) nothing of image ${sample}'s artwork appears; (3) no piece has a shape, frame, corner marks or base colour taken from a logo image, and the material and finish are those of image ${sample}; (4) no name, sample number or size note from an approval sheet is on any piece.`,
+  ].join("\n\n");
 }
 
 /**

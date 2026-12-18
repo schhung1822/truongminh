@@ -241,7 +241,9 @@ async function analyseAndBuild(sessionId: string): Promise<{ error?: string; cre
   if ("error" in asked) return asked;
   const { analysis, rows, requested } = asked;
 
-  const isBadge = state.decideBadge && !logo.isBadge ? analysis.isBadge : logo.isBadge;
+  // AI chỉ chốt hình dạng cho logo chưa ai xét (D191): người dùng đã tick / bỏ tick, hoặc AI đã xét ở lần trước, thì giữ nguyên
+  const decides = state.decideBadge && !logo.isBadge && !logo.badgeCheckedAt;
+  const isBadge = decides ? analysis.isBadge : logo.isBadge;
   const byId = new Map(rows.map((m) => [m.id, m]));
   const picked = analysis.picks.map((p) => byId.get(p.materialId)).filter((m): m is NonNullable<typeof m> => !!m);
   // chia ảnh theo nhóm prompt và biến thể (D170): chất liệu có biến thể chiếm nhiều ô, mỗi lần gửi AI tối đa 2 nhóm
@@ -282,7 +284,7 @@ async function analyseAndBuild(sessionId: string): Promise<{ error?: string; cre
     // chống tạo trùng nếu việc nền bị gọi hai lần cho cùng một phiên
     const fresh = await tx.consultSession.findUnique({ where: { id: sessionId }, select: { aiAnalysis: true, _count: { select: { images: true } } } });
     if (!fresh || fresh._count.images > 0 || readAiState(fresh.aiAnalysis).kind !== "analyzing") return false;
-    if (isBadge !== logo.isBadge) await tx.logo.update({ where: { id: logo.id }, data: { isBadge } });
+    if (decides) await tx.logo.update({ where: { id: logo.id }, data: { isBadge, badgeCheckedAt: new Date() } });
     await tx.consultSession.update({ where: { id: sessionId }, data: { aiAnalysis: json(done) } });
     for (const data of built) {
       const image = await tx.generatedImage.create({ data: { ...data, sessionId, createdById: user.id } });

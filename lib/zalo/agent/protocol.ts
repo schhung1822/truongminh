@@ -98,6 +98,8 @@ export type PromptFacts = {
   lastCatalogImages: number;
   /** catalog đó đánh số mẫu LIÊN TỤC qua mọi ảnh (D155): các khoảng số đang có ("1-8, 9-16") và tổng số mẫu; null = catalog cũ, mỗi ảnh đánh số riêng */
   lastCatalogSamples?: { ranges: string; count: number } | null;
+  /** lượt ảnh gần nhất bot ĐÃ GỬI vào cuộc chat có gì để chọn theo số, ví dụ "mẫu cách điệu số 1 đến 8" (D190); null = chưa gửi lượt nào */
+  lastBatch?: string | null;
   /** tên các trang mẫu (bộ chất liệu lập sẵn) đang bật */
   sheetNames: string[];
   /** việc đang chờ người ra lệnh xác nhận, viết thành một câu; null = không có */
@@ -148,6 +150,12 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
   if (has("len_kich_ban")) {
     extra.push(
       'Kịch bản chăm sóc nhóm: các lệnh tự gửi danh sách và nội dung bài, bạn không chép lại, không tự soạn bài trong lời nói. Mã B (bài đăng) lấy từ kết quả lệnh hoặc MÃ ĐÃ BIẾT; chưa có mã thì xem_kich_ban trước. Ý họ về chủ đề, giọng văn thì chép nguyên vào yeu_cau / viet_lai / y_tuong. Bài "chờ duyệt" chỉ duyệt (duyet_bai) khi họ nói "duyệt".',
+    );
+  }
+  // thư mục Yêu thích của khách (D190): sau ảnh cách điệu / thiết kế, "thích mẫu 3" là lưu yêu thích; sau catalog, nhắn số vẫn là chọn chất liệu
+  if (has("luu_yeu_thich")) {
+    extra.push(
+      'Thư mục YÊU THÍCH của khách: họ bảo lưu / thêm mẫu vào yêu thích, hoặc LƯỢT ẢNH GẦN NHẤT là ảnh cách điệu hay ảnh thiết kế mà họ nói thích, ưng, chốt mẫu nào ("thích mẫu 3", "khách ưng số 2 và 5", "chốt mẫu này"): lệnh luu_yeu_thich với đúng các số họ nói, kể cả khi số đó không nằm trong lượt ảnh ấy (chương trình tự đối chiếu số rồi tự báo, đừng đổi sang lệnh thiết kế). Lượt ảnh gần nhất là CATALOG mà họ chỉ nhắn số hay nói ưng số nào thì vẫn là chọn chất liệu để thiết kế; khi đó chỉ dùng luu_yeu_thich nếu họ nói rõ "yêu thích" hoặc "lưu lại".',
     );
   }
   // ở chat riêng, lệnh ra ảnh nhận thêm tên nhóm nhận kết quả (D151): tools.ts đã gắn "gui_nhom" vào cách dùng của các lệnh đó
@@ -216,6 +224,7 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
         ? `- Catalog gần nhất của cuộc chat này có ${f.lastCatalogSamples.count} mẫu trên ${f.lastCatalogImages} ảnh, đánh số LIÊN TỤC (${f.lastCatalogSamples.ranges}): "số 14", "mẫu 14", "ảnh 14" đều là mẫu số 14, đưa vào chon là {"anh":null,"o":[14]}; không cần hỏi ảnh nào.`
         : `- Catalog gần nhất của cuộc chat này có ${f.lastCatalogImages} ảnh, mỗi ảnh đánh số riêng (chọn theo "ảnh N số M").`
       : "- Cuộc chat này chưa có catalog nào do bot làm.",
+    ...(has("luu_yeu_thich") && f.lastBatch ? [`- LƯỢT ẢNH GẦN NHẤT em đã gửi vào cuộc chat này: ${f.lastBatch}.`] : []),
     `- Trang mẫu đang có: ${f.sheetNames.length ? f.sheetNames.map((n) => `"${n}"`).join(", ") : "(chưa có)"}.`,
     f.pending ? `- ĐANG CHỜ XÁC NHẬN: ${f.pending}` : "- Không có việc nào đang chờ xác nhận.",
     ...(f.lastQuote ? [`- BẢNG GIÁ VỪA TÍNH, chưa lưu: ${f.lastQuote}. Họ bảo lưu thì lệnh luu_bao_gia.`] : []),

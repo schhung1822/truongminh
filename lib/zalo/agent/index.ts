@@ -5,6 +5,7 @@ import type { SessionUser } from "@/lib/auth/dal";
 import { getChatProvider, type ChatProvider } from "@/lib/ai/chat";
 import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
+import { batchSummary } from "@/lib/favorites/pick";
 import { roleLabel } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { canUseBot } from "../access";
@@ -18,7 +19,7 @@ import { runAssistantTurn } from "./loop";
 import { isContinuous, sampleRanges, startsWithTag, stripTag, tagNames } from "./parse";
 import { sayToChat } from "./tasks";
 import { loadThread, saveThread } from "./thread";
-import { catalogImagesOf, lastCatalogTask, latestImageMessage, type ToolCtx } from "./tools";
+import { catalogImagesOf, lastCatalogTask, lastSentBatch, latestImageMessage, type ToolCtx } from "./tools";
 import { LOST_IMAGE_NOW } from "./image-note";
 import { loneImage } from "./ref-flow-run";
 import type { QuotedContext } from "../personal/quote-ref";
@@ -201,7 +202,7 @@ export async function runForStaff(
   }
   // ảnh người ra lệnh trả lời (reply) vào: thắng mọi ảnh khác. Tin này tự mang ảnh thì ảnh đó mới là ảnh chính, không ghim ảnh nào.
   const pinnedImage = input.kind === "IMAGE" ? null : (input.quoted?.image ?? null);
-  const [sheets, lastCatalog, newestImage, group, settings, thread, groupContext] = await Promise.all([
+  const [sheets, lastCatalog, newestImage, group, settings, thread, groupContext, sentBatch] = await Promise.all([
     db.sheet.findMany({ where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], select: { name: true } }),
     lastCatalogTask(chat.chatId),
     pinnedImage ? Promise.resolve(pinnedImage) : latestImageMessage(chat, staff),
@@ -210,6 +211,8 @@ export async function runForStaff(
     getSettings(),
     loadThread(chat.chatId, staff.id),
     isGroup ? loadGroupContext(chat, input.messageId) : Promise.resolve(null),
+    // lượt ảnh bot gửi gần nhất (D190): để AI biết "thích mẫu 3" đang nói về ảnh cách điệu, catalog hay ảnh thiết kế. Lỗi thì coi như chưa có.
+    lastSentBatch(chat.chatId).catch(() => []),
   ]);
   const catalogImages = lastCatalog ? await catalogImagesOf(lastCatalog.sessionId) : [];
   // tên nhóm do quản trị viên đặt (nhóm mới nhận ra có tên tạm "Nhóm mới (...)" thì coi như chưa đặt)
@@ -248,6 +251,7 @@ export async function runForStaff(
         folder: folder ? { name: folder.name, lines: folderLines(folder.info, (d) => new Intl.DateTimeFormat("vi-VN", { timeZone: getEnv().APP_TIMEZONE, day: "2-digit", month: "2-digit" }).format(d)) } : null,
         lastCatalogImages: catalogImages.length,
         lastCatalogSamples: isContinuous(catalogImages) ? { ranges: sampleRanges(catalogImages), count: catalogImages.reduce((n, i) => n + i.cells.length, 0) } : null,
+        lastBatch: batchSummary(sentBatch),
         sheetNames: sheets.map((sh) => sh.name),
         now: new Intl.DateTimeFormat("vi-VN", { timeZone: getEnv().APP_TIMEZONE, weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date()),
       },

@@ -8,11 +8,16 @@ const product = { onProduct: { productPaths: ["mockups/b1/refs/aaaaaaaaaaaaaaaa.
 
 describe("readSessionMode", () => {
   it("đọc phiên logo theo mẫu tham chiếu", () => {
-    expect(readSessionMode(ref)).toEqual({ kind: "refLogo", samplePath: "mockups/b1/refs/abcdefgh12345678.jpg", colorFrom: "logo", batch: ["s1", "s2"] });
+    expect(readSessionMode(ref)).toEqual({ kind: "refLogo", samplePath: "mockups/b1/refs/abcdefgh12345678.jpg", colorFrom: "logo", batch: ["s1", "s2"], logoIds: [] });
+  });
+
+  it("phiên ảnh gộp (D192): đọc được danh sách logo vẽ chung", () => {
+    const m = readSessionMode({ refLogo: { samplePath: "x.jpg", colorFrom: "sample", batch: ["s1"], logoIds: ["l1", "l2", 3, ""] } });
+    expect(m).toMatchObject({ kind: "refLogo", logoIds: ["l1", "l2"] });
   });
 
   it("màu lạ thì coi là theo mẫu, thiếu danh sách cùng lượt thì rỗng", () => {
-    expect(readSessionMode({ refLogo: { samplePath: "x.jpg", colorFrom: "khác" } })).toEqual({ kind: "refLogo", samplePath: "x.jpg", colorFrom: "sample", batch: [] });
+    expect(readSessionMode({ refLogo: { samplePath: "x.jpg", colorFrom: "khác" } })).toEqual({ kind: "refLogo", samplePath: "x.jpg", colorFrom: "sample", batch: [], logoIds: [] });
   });
 
   it("đọc phiên gắn logo lên sản phẩm, bỏ giá trị lạ trong danh sách", () => {

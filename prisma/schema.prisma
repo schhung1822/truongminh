@@ -107,6 +107,7 @@ model User {
   approvedFbReplies FbReplyQueue[]     @relation("FbReplyApprover")
   pinterestAccounts PinterestAccount[]
   logoFavoritePins  LogoFavoritePin[]
+  customerFavorites CustomerFavorite[]
 
   @@map("users")
 }
@@ -208,6 +209,7 @@ model Material {
   generatedImages GeneratedImage[]
   quotes          Quote[]
   rollWidths      MaterialRollWidth[]
+  customerFavorites CustomerFavorite[]
 
   @@index([groupName, isActive])
   @@index([baseMaterial])
@@ -353,6 +355,8 @@ model Customer {
   fbLeads   FbLead[]
   // nhóm Zalo cá nhân coi khách này là "thư mục" của mình (D171)
   zaloGroups ZaloContact[]
+  // thư mục Yêu thích của khách (D190)
+  favorites  CustomerFavorite[]
 
   @@index([name])
   @@index([phone])
@@ -385,8 +389,11 @@ model Logo {
   width          Int
   height         Int
   note           String?   @db.Text
-  // logo dạng huy hiệu/bảng (có nền + khung viền riêng), do người dùng đánh dấu: chất liệu KHẮC giữ nguyên hình bảng đó (D113)
+  // logo dạng nhãn / huy hiệu (chữ và biểu tượng nằm trên một tấm nền có hình riêng): ảnh mẫu giữ nguyên hình tấm đó (D113, D175).
+  // Người dùng tick, hoặc AI xét một lần khi chưa ai xét (D191)
   isBadge        Boolean   @default(false)
+  // lúc hình dạng logo được chốt (AI xem ảnh lần đầu dùng logo, hoặc người dùng tick / bỏ tick); null = chưa ai xét, lần tạo ảnh tới AI sẽ xét (D191)
+  badgeCheckedAt DateTime?
   kieUrl         String?   @db.VarChar(1000)
   kieExpiresAt   DateTime?
   createdById    String
@@ -399,6 +406,7 @@ model Logo {
   geometry     LogoGeometry?
   quotes       Quote[]
   favoritePins LogoFavoritePin[]
+  customerFavorites CustomerFavorite[]
 
   @@index([brandId])
   @@map("logos")
@@ -488,6 +496,7 @@ model GeneratedImage {
   zaloDeliveries ZaloDelivery[]
   zaloPosts      ZaloPost[]
   styleRefPins   GeneratedImageStyleRefPin[]
+  favorites      CustomerFavorite[]
 
   @@index([status, lastPolledAt])
   @@index([sessionId])
@@ -1942,4 +1951,47 @@ model GeneratedImageStyleRefPin {
   @@unique([imageId, pinId])
   @@index([pinId])
   @@map("generated_image_style_ref_pins")
+}
+
+enum FavoriteKind {
+  STYLIZE // ảnh cách điệu: một mẫu (một ô đánh số) của ảnh cách điệu, hoặc cả tấm ảnh
+  MATERIAL // chất liệu
+  DESIGN // thiết kế: một ảnh thiết kế (đặt lên sản phẩm, logo theo mẫu, gắn logo lên sản phẩm)
+}
+
+/// Thư mục YÊU THÍCH của một khách hàng (docs/DECISIONS.md D190): những mẫu cách điệu, chất liệu và thiết kế khách ưng, làm tư
+/// liệu cho nhân viên và cho AI. Thêm từ trang phiên ảnh trên web, hoặc ra lệnh cho trợ lý Zalo theo số in trên ảnh ("thích mẫu 3").
+/// Dòng tự mang đủ chữ và ảnh cắt của nó (title, detail, recipe, thumbPath) nên vẫn xem được khi ảnh nguồn hay chất liệu bị xóa.
+model CustomerFavorite {
+  id          String       @id @default(cuid())
+  customerId  String
+  kind        FavoriteKind
+  /// khóa chống lưu trùng trong một khách: "S:<mã ảnh>:<ô>" (một mẫu cách điệu), "S:<mã ảnh>" (cả ảnh cách điệu),
+  /// "D:<mã ảnh>" (ảnh thiết kế), "M:<mã chất liệu>". Xem lib/favorites/keys.ts.
+  itemKey     String       @db.VarChar(120)
+  imageId     String? // ảnh nguồn (STYLIZE, DESIGN)
+  panel       Int? // ô thứ mấy trong ảnh cách điệu, tính từ 0; trống = cả ảnh
+  number      Int? // số in trên ảnh lúc lưu ("mẫu 7")
+  materialId  String? // chất liệu yêu thích, hoặc chất liệu của ảnh
+  logoId      String? // logo của ảnh
+  title       String       @db.VarChar(200) // tên kiểu cách điệu, "mã - tên" chất liệu, hoặc nhãn ảnh thiết kế
+  detail      String?      @db.Text // ý tưởng của kiểu (tiếng Việt), hoặc loại sản phẩm của ảnh thiết kế
+  recipe      String?      @db.Text // công thức tiếng Anh của kiểu cách điệu, để AI làm lại đúng gu
+  thumbPath   String?      @db.VarChar(500) // ảnh cắt riêng một mẫu cách điệu (cắt từ ảnh gốc AI, không có số và khung)
+  source      String       @default("WEB") @db.VarChar(10) // WEB | ZALO
+  createdById String
+  createdAt   DateTime     @default(now())
+
+  customer  Customer        @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  image     GeneratedImage? @relation(fields: [imageId], references: [id], onDelete: SetNull)
+  material  Material?       @relation(fields: [materialId], references: [id], onDelete: SetNull)
+  logo      Logo?           @relation(fields: [logoId], references: [id], onDelete: SetNull)
+  createdBy User            @relation(fields: [createdById], references: [id])
+
+  @@unique([customerId, itemKey])
+  @@index([customerId, kind, createdAt])
+  @@index([imageId])
+  @@index([materialId])
+  @@index([logoId])
+  @@map("customer_favorites")
 }

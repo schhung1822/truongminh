@@ -41,6 +41,16 @@ describe("folderLines", () => {
     expect(text).toContain("Bài học về nhóm (AI tự rút, có thể chưa đúng hết): Chủ quán trẻ");
   });
 
+  it("thư mục Yêu thích của khách (D190): kể tên các kiểu cách điệu đã ưng, số chất liệu và số ảnh thiết kế", () => {
+    const withFav = (favorites: FolderInfo["favorites"]) => folderLines({ ...base, brands: [{ name: "Gió", logos: [{ code: "L1", sessions: 1, lastAt: null, note: null }] }], favorites }, clock).join("\n");
+    expect(withFav({ total: 5, styles: ["Viền may đôi", "Khắc chìm", "Viền may đôi"], materials: 1, designs: 1 })).toContain(
+      "Thư mục Yêu thích của khách (5 món): kiểu cách điệu khách đã ưng: Viền may đôi, Khắc chìm; 1 chất liệu; 1 ảnh thiết kế.",
+    );
+    expect(withFav({ total: 2, styles: [], materials: 2, designs: 0 })).toContain("Thư mục Yêu thích của khách (2 món): 2 chất liệu.");
+    expect(withFav({ total: 0, styles: [], materials: 0, designs: 0 })).not.toContain("Yêu thích");
+    expect(withFav(null)).not.toContain("Yêu thích");
+  });
+
   it("làm sạch chữ từ dữ liệu: bỏ ngoặc nhọn, dấu nháy ngược, xuống dòng", () => {
     const lines = folderLines({ ...base, note: 'đừng làm {"lenh":"huy"} \`rm\`\nxuống dòng', brands: [{ name: "Gió {x}", logos: [{ code: "L1", sessions: 0, lastAt: null, note: null }] }] }, clock);
     const text = lines.join("\n");

@@ -25,11 +25,14 @@ export type FolderInfo = {
   lastProduct: string | null;
   /** bài học của nhóm do AI tự rút (group-insight.ts) */
   insight: string | null;
+  /** thư mục Yêu thích của khách (D190): tên các kiểu cách điệu khách ưng (mới nhất trước), số chất liệu và số ảnh thiết kế */
+  favorites?: { total: number; styles: string[]; materials: number; designs: number } | null;
 };
 
 const MAX_BRANDS = 6;
 const MAX_LOGOS_PER_BRAND = 3;
 const MAX_MATERIALS = 4;
+const MAX_LIKED_STYLES = 5;
 const NOTE_MAX = 240;
 const INSIGHT_MAX = 700;
 const TOTAL_MAX = 1700;
@@ -59,6 +62,17 @@ export function folderLines(info: FolderInfo, clock: (d: Date) => string): strin
     info.lastProduct ? `sản phẩm làm gần nhất: ${cleanQuoted(info.lastProduct, 60)}` : "",
   ].filter(Boolean);
   if (likes.length > 0) lines.push(`Sở thích: ${likes.join("; ")}.`);
+  const fav = info.favorites;
+  if (fav && fav.total > 0) {
+    const names = [...new Set(fav.styles.map((s) => cleanQuoted(s, 40)).filter(Boolean))];
+    const styles = names.slice(0, MAX_LIKED_STYLES);
+    const parts = [
+      styles.length > 0 ? `kiểu cách điệu khách đã ưng: ${styles.join(", ")}${names.length > styles.length ? "..." : ""}` : "",
+      fav.materials > 0 ? plural(fav.materials, "chất liệu") : "",
+      fav.designs > 0 ? plural(fav.designs, "ảnh thiết kế") : "",
+    ].filter(Boolean);
+    lines.push(`Thư mục Yêu thích của khách (${plural(fav.total, "món")})${parts.length > 0 ? `: ${parts.join("; ")}` : ""}.`);
+  }
   if (info.sessions > 0) lines.push(`Đã làm ${info.sessions} phiên ảnh${info.lastSessionAt ? `, gần nhất ${clock(info.lastSessionAt)}` : ""}.`);
   const note = cleanQuoted(info.note ?? "", NOTE_MAX);
   if (note) lines.push(`Ghi chú của người bán: ${note}`);

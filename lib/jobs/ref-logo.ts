@@ -2,14 +2,14 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { SessionUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
-import { isRefColorSource, pieceAspect, refLogoImagesPerLogo, validateRefLogoRequest, type RefColorSource } from "@/lib/design/reference";
-import { renderRefLogoPrompt, type RefLogoMaterial } from "@/lib/prompts/reference";
+import { groupAspect, isRefColorSource, pieceAspect, refLogoImagesPerLogo, validateRefLogoRequest, type RefColorSource } from "@/lib/design/reference";
+import { REF_GROUP_MAX_LOGOS, renderRefLogoGroupPrompt, renderRefLogoPrompt, type RefLogoMaterial } from "@/lib/prompts/reference";
 import { getSettings, type Settings } from "@/lib/settings";
 import { getStorage } from "@/lib/storage";
 import { isRefImageKey } from "@/lib/storage/keys";
 import type { BuiltImage } from "./built";
 import { assertQuota, todayKey } from "./limits";
-import type { LayoutSnapshot } from "./snapshot";
+import { getRefLogoGroupIds, type LayoutSnapshot } from "./snapshot";
 
 /**
  * LÀM LOGO THEO MẪU THAM CHIẾU (docs/DECISIONS.md D146): người dùng tải lên MỘT ảnh mẫu logo thành phẩm khách thích, chọn
@@ -20,6 +20,10 @@ import type { LayoutSnapshot } from "./snapshot";
  * đó); các phiên cùng lượt ghi mã của nhau ở aiAnalysis.refLogo.batch để trang phiên dẫn qua lại. Ảnh là ảnh loại DESIGN,
  * đi chung hàng đợi gửi AI, hạn mức, tạo lại, tải về, gửi Zalo với ảnh thiết kế; chỗ khác duy nhất là ảnh tham chiếu gửi AI
  * (lib/jobs/process.ts đọc snapshot.design.refLogo) và lời dặn (lib/prompts/reference.ts).
+ *
+ * ẢNH GỘP (D192): "mẫu mới" gửi nhóm Zalo (lib/pinterest/group-feed.ts) vẽ 2 đến 3 logo của một khách chung MỘT ảnh, mỗi logo một
+ * tấm, model tự xếp bố cục: một tác vụ AI thay cho ba. Đó là MỘT phiên gắn với logo đầu tiên, một ảnh, danh sách logo ghi ở
+ * snapshot.design.refLogo.logoIds (createRefLogoGroupSession). Các logo có thể khác thương hiệu, miễn cùng một khách.
  */
 
 /** Tên "kiểu thiết kế" của ảnh, hiện sau tên chất liệu ở nhãn ảnh và trong chú thích khi gửi Zalo. */
@@ -149,6 +153,96 @@ export async function createRefLogoSessions(
   return { sessionIds };
 }
 
+const GROUP_NOTE_MAX = 50;
+
+/** Dựng dữ liệu của MỘT ảnh gộp (D192): `logos` là các logo vẽ chung, đúng thứ tự gửi AI. Dùng cho tạo mới và tạo lại. */
+export function buildRefLogoGroupImage(input: {
+  logos: { id: string; width: number; height: number }[];
+  imageNumber: number;
+  samplePath: string;
+  colorFrom: RefColorSource;
+  note: string;
+  settings: Settings;
+}): BuiltImage {
+  const snapshot: LayoutSnapshot = {
+    cols: 1,
+    rows: 1,
+    title: SAMPLE_MATERIAL_TITLE,
+    imageNumber: input.imageNumber,
+    cells: [],
+    design: {
+      productType: "",
+      styleName: REF_STYLE_NAME,
+      note: input.note,
+      refLogo: { samplePath: input.samplePath, colorFrom: input.colorFrom, logoIds: input.logos.map((l) => l.id) },
+    },
+  };
+  return {
+    kind: "DESIGN",
+    materialId: null,
+    variantIndex: 0,
+    layoutSnapshot: snapshot as unknown as Prisma.InputJsonValue,
+    promptUsed: renderRefLogoGroupPrompt({ count: input.logos.length, colorFrom: input.colorFrom, note: input.note }),
+    model: input.settings.imageModel,
+    resolution: input.settings.designResolution,
+    aspectRatio: groupAspect(input.logos),
+  };
+}
+
+/**
+ * Tạo MỘT phiên ảnh gộp (D192): 2 đến REF_GROUP_MAX_LOGOS logo của cùng một khách (khác thương hiệu cũng được) vẽ chung một ảnh
+ * theo ảnh mẫu, chất liệu theo mẫu. Phiên gắn với logo đầu tiên; ảnh mẫu phải nằm trong kho ảnh mẫu của thương hiệu logo đó.
+ * Tính một lượt dùng. Việc gọi AI chạy sau (kickSession).
+ */
+export async function createRefLogoGroupSession(
+  user: SessionUser,
+  input: { logoIds: string[]; samplePath: string; colorFrom: string; note: string },
+): Promise<{ error?: string; sessionId?: string }> {
+  const logoIds = [...new Set(input.logoIds)];
+  // lời dặn ảnh gộp 3 logo đã dài gần 5.000 ký tự (giới hạn của vài model ảnh): ghi chú chỉ còn chỗ cho một câu ngắn. "Mẫu mới" gửi nhóm không dùng ghi chú.
+  const note = input.note.trim().slice(0, GROUP_NOTE_MAX);
+  const colorFrom: RefColorSource = isRefColorSource(input.colorFrom) ? input.colorFrom : "sample";
+  if (logoIds.length < 2) return { error: "Ảnh gộp cần ít nhất hai logo." };
+  if (logoIds.length > REF_GROUP_MAX_LOGOS) return { error: `Một ảnh gộp tối đa ${REF_GROUP_MAX_LOGOS} logo.` };
+
+  const [rows, settings] = await Promise.all([
+    db.logo.findMany({ where: { id: { in: logoIds } }, select: { id: true, brandId: true, width: true, height: true, brand: { select: { customerId: true } } } }),
+    getSettings(),
+  ]);
+  const logos = logoIds.map((id) => rows.find((l) => l.id === id)).filter((l): l is NonNullable<typeof l> => !!l);
+  if (logos.length !== logoIds.length) return { error: "Không tìm thấy một logo đã chọn." };
+  if (logos.some((l) => l.brand.customerId !== logos[0].brand.customerId)) return { error: "Các logo vẽ chung một ảnh phải thuộc cùng một khách." };
+  if (!isRefImageKey(input.samplePath, logos[0].brandId)) return { error: "Vui lòng tải lên ảnh mẫu tham chiếu." };
+  if (!(await getStorage().exists(input.samplePath))) return { error: "Ảnh mẫu tham chiếu chưa được lưu. Hãy tải ảnh mẫu lên lại." };
+
+  const quotaError = await assertQuota(user, 1);
+  if (quotaError) return { error: quotaError };
+
+  const data = buildRefLogoGroupImage({ logos, imageNumber: 1, samplePath: input.samplePath, colorFrom, note, settings });
+  const day = todayKey();
+  const sessionId = await db.$transaction(async (tx) => {
+    const session = await tx.consultSession.create({ data: { type: "DESIGN", logoId: logos[0].id, variantsPerMaterial: 1, note: note || null, createdById: user.id } });
+    const image = await tx.generatedImage.create({ data: { ...data, sessionId: session.id, createdById: user.id } });
+    await tx.usageLog.create({ data: { userId: user.id, imageId: image.id, kind: "DESIGN", day } });
+    const mode = { refLogo: { samplePath: input.samplePath, colorFrom, batch: [session.id], logoIds } };
+    await tx.consultSession.update({ where: { id: session.id }, data: { aiAnalysis: mode as unknown as Prisma.InputJsonValue } });
+    return session.id;
+  });
+  return { sessionId };
+}
+
+/**
+ * Tên thương hiệu ghi ở đầu ảnh hoàn thiện. Ảnh gộp (D192) có logo của nhiều thương hiệu thì ghi đủ các tên, nối bằng " + ";
+ * còn lại (ảnh thường, hoặc các logo cùng một thương hiệu) trả về `fallback` là tên thương hiệu của logo gắn với phiên.
+ */
+export async function refLogoBrandLabel(layoutSnapshot: unknown, fallback: string): Promise<string> {
+  const ids = getRefLogoGroupIds(layoutSnapshot as LayoutSnapshot);
+  if (!ids) return fallback;
+  const rows = await db.logo.findMany({ where: { id: { in: ids } }, select: { id: true, brand: { select: { name: true } } } });
+  const names = [...new Set(ids.flatMap((id) => rows.find((r) => r.id === id)?.brand.name ?? []))];
+  return names.length > 1 ? names.join(" + ") : fallback;
+}
+
 /** Dựng lại dữ liệu cho "Tạo lại" một ảnh logo theo mẫu: cùng ảnh mẫu, cùng chất liệu (nếu có), lời dặn hiện tại. */
 export async function rebuildRefLogoImage(old: {
   sessionId: string;
@@ -159,6 +253,22 @@ export async function rebuildRefLogoImage(old: {
   const snap = old.layoutSnapshot as LayoutSnapshot;
   const ref = snap.design?.refLogo;
   if (!ref) return { error: "Ảnh này thiếu thông tin ảnh mẫu để tạo lại." };
+
+  // ảnh gộp (D192): vẽ lại đúng các logo đó; logo nào đã bị xóa thì bỏ ra, còn dưới hai logo thì thành ảnh một logo của phiên
+  const groupIds = getRefLogoGroupIds(snap);
+  if (groupIds) {
+    const [rows, session, settings] = await Promise.all([
+      db.logo.findMany({ where: { id: { in: groupIds } }, select: { id: true, width: true, height: true } }),
+      db.consultSession.findUnique({ where: { id: old.sessionId }, select: { note: true } }),
+      getSettings(),
+    ]);
+    if (!session) return { error: "Không còn dữ liệu để tạo lại ảnh này." };
+    const logos = groupIds.map((id) => rows.find((l) => l.id === id)).filter((l): l is NonNullable<typeof l> => !!l);
+    if (logos.length > 1) {
+      const data = buildRefLogoGroupImage({ logos, imageNumber: snap.imageNumber ?? 1, samplePath: ref.samplePath, colorFrom: ref.colorFrom, note: session.note ?? "", settings });
+      return { data: { ...data, layoutSnapshot: keepLabelChoice(data.layoutSnapshot, snap) } };
+    }
+  }
   const [session, material, settings] = await Promise.all([
     db.consultSession.findUnique({ where: { id: old.sessionId }, select: { note: true, variantsPerMaterial: true, logo: { select: { width: true, height: true } } } }),
     old.materialId ? db.material.findUnique({ where: { id: old.materialId } }) : null,
