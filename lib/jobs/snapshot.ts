@@ -57,7 +57,18 @@ export type LayoutSnapshot = {
      * `logoIds` (D192) chỉ có ở ẢNH GỘP: nhiều logo của một khách vẽ chung một ảnh, mỗi logo một tấm. Khi đó ảnh tham chiếu gửi AI
      * là các logo này theo đúng thứ tự, rồi tới ảnh mẫu. Đọc bằng getRefLogoGroupIds().
      */
-    refLogo?: { samplePath: string; colorFrom: "sample" | "logo"; logoIds?: string[] };
+    refLogo?: {
+      samplePath: string;
+      colorFrom: "sample" | "logo";
+      logoIds?: string[];
+      /**
+       * ẢNH GHÉP NHIỀU KIỂU (D193): key các mẫu đã cắt từ ảnh mẫu `samplePath`. Có trường này thì ảnh tham chiếu gửi AI là
+       * các logo rồi tới các mẫu cắt này (không gửi cả tấm mẫu).
+       */
+      styles?: string[];
+      /** chữ phụ sale muốn đặt vào các dòng nhỏ của mẫu (D193) */
+      extraText?: string;
+    };
     /**
      * Ảnh "gắn logo lên sản phẩm" (D146): `sourceImageId` là ảnh logo đã tạo (GeneratedImage.id, lấy ảnh gốc AI của nó), sản
      * phẩm là ảnh tải lên (`productPath`) hoặc một mẫu Pinterest (`pinId`). Ảnh tham chiếu gửi AI: 1 = ảnh logo, 2 = ảnh

@@ -208,7 +208,7 @@ export function GroupsSettings({ initial, tokenSet }: { initial: ZaloSettings; t
               className="h-10 sm:max-w-xs"
             />
             <p className="text-xs text-muted-foreground">
-              Mỗi nhóm, mỗi mẫu là một ảnh: thư mục khách có một logo thì ảnh một tấm, có từ hai logo thì tối đa 3 logo mới nhất được vẽ chung một ảnh (chưa có logo thì bỏ qua). Lưu hàng loạt pin cùng lúc thì lượt vượt mức chờ tới khi còn chỗ (quá 24 giờ thì bỏ). Mỗi ảnh tốn một lượt tạo ảnh của AI,
+              Pin một mẫu: mỗi nhóm một ảnh, gồm tối đa 3 logo mới nhất trong thư mục khách (chưa có logo thì bỏ qua). Pin chụp đúng 2 mẫu: một ảnh, mỗi logo đủ 2 mẫu. Pin từ 3 mẫu: mỗi logo một ảnh gồm 3 mẫu, gửi thành một album. Lưu hàng loạt pin cùng lúc thì lượt vượt mức chờ tới khi còn chỗ (quá 24 giờ thì bỏ). Mỗi ảnh tốn một lượt tạo ảnh của AI,
               tính cho tài khoản quản trị đã kết nối Pinterest.
             </p>
           </div>

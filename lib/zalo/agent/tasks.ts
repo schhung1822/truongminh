@@ -195,7 +195,7 @@ async function deliver(taskId: string, stillOpen: number): Promise<void> {
   });
 
   // việc do "mẫu mới" sinh ra (D172): không ai ra lệnh, kết quả đi thẳng vào nhóm với câu mở đầu riêng, không tag ai, không báo lỗi vào nhóm
-  if (task.feedId) return deliverFeed({ id: task.id, chatId: task.chatId, feedId: task.feedId, brandName: task.session.logo.brand.name }, rows, finish, FEED_DEPS);
+  if (task.feedId) return deliverFeed({ id: task.id, chatId: task.chatId, feedId: task.feedId, brandName: task.session.logo.brand.name, missing: failedRows.length + stillOpen }, rows, finish, FEED_DEPS);
 
   const brand = task.session.logo.brand;
   const url = publicSessionUrl(getEnv().APP_URL, task.sessionId);

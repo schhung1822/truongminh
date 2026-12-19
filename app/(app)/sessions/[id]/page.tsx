@@ -162,6 +162,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
               </a>
               <span className="text-muted-foreground">{images.some((i) => i.materialId) ? "Chất liệu của xưởng, kiểu dáng theo mẫu" : `Chất liệu theo mẫu, màu theo ${refLogo.colorFrom === "logo" ? "logo của khách" : "mẫu"}`}</span>
               {refLogo.logoIds.length > 1 && <span className="text-muted-foreground">· Ảnh gộp {refLogo.logoIds.length} logo của khách</span>}
+              {refLogo.styles && <span className="text-muted-foreground">· Ghép {refLogo.styles} kiểu chọn từ ảnh mẫu</span>}
             </div>
           )}
           {onProduct && (onProduct.productPaths.length > 0 || productPins.length > 0) && (

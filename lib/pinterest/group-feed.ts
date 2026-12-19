@@ -2,7 +2,9 @@ import "server-only";
 import type { SessionUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { normalizeRefImage } from "@/lib/imaging/ref-image";
-import { createRefLogoGroupSession, createRefLogoSessions } from "@/lib/jobs/ref-logo";
+import { PIECES_PICK_MAX, pickStylesPerLogo } from "@/lib/design/pieces";
+import { detectPieces, saveCrops, type SamplePieces } from "@/lib/jobs/pieces";
+import { createRefLogoGroupSession, createRefLogoMixSession, createRefLogoSessions } from "@/lib/jobs/ref-logo";
 import { once } from "@/lib/jobs/throttle";
 import { getStorage } from "@/lib/storage";
 import { refImageKey } from "@/lib/storage/keys";
@@ -23,9 +25,14 @@ import { fetchPinJpeg } from "./pin-image";
  * rồi bộ giao việc của bot (agent/tasks.ts) gửi câu "Bên em có mẫu mới bên mình tham khảo xem ạ" kèm ảnh vào nhóm. Không ai ra lệnh nên bộ giao
  * việc không tag ai và không bao giờ báo lỗi vào nhóm (khách đọc): lỗi chỉ ghi vào nhật ký sự cố của trợ lý.
  *
- * MỖI NHÓM, MỖI PIN RA ĐÚNG MỘT ẢNH (D192): thư mục chỉ có một logo thì ảnh một tấm như cũ; có từ hai logo thì các logo (tối đa 3) được vẽ
- * CHUNG một ảnh, mỗi logo một tấm, model tự xếp bố cục (createRefLogoGroupSession). Trước đó mỗi logo là một ảnh riêng, tốn gấp ba tiền AI
- * và nhóm nhận ba ảnh rời. Hạn mức 24 giờ vì vậy đếm theo ảnh, tức là theo cặp (pin, nhóm).
+ * PIN MỘT MẪU (D192): một ảnh. Thư mục chỉ có một logo thì ảnh một tấm như cũ; có từ hai logo thì các logo (tối đa 3) được vẽ
+ * CHUNG một ảnh, mỗi logo một tấm, model tự xếp bố cục (createRefLogoGroupSession).
+ *
+ * PIN LÀ BẢNG NHIỀU MẪU (D193): AI khoanh từng thiết kế trong ảnh, cắt riêng rồi vẽ logo của khách theo các mẫu đó.
+ * - đúng 2 mẫu: MỘT ảnh, mỗi logo đủ cả 2 mẫu (tối đa 6 tấm);
+ * - từ 3 mẫu: MỖI LOGO MỘT ẢNH gồm 3 mẫu hợp logo đó; các ảnh cùng một phiên, một việc nên vào nhóm thành một album.
+ * Không tách được mẫu (AI hỏng) thì KHÔNG gửi gì: gửi ảnh vẽ từ cả bảng cho khách đọc là rủi ro, lỗi ghi vào nhật ký sự cố.
+ * Hạn mức 24 giờ đếm theo ảnh; còn ít lượt hơn số ảnh của bộ thì dòng chờ cho đủ (quá 24 giờ thì bỏ).
  */
 
 const BATCH = 5; // số dòng nhận mỗi nhịp (15 giây)
@@ -65,10 +72,27 @@ type RunContext = {
   actors: Map<string, Promise<SessionUser | null>>;
   /** còn bao nhiêu ảnh được làm trong hạn mức 24 giờ */
   budget: number;
+  /** ảnh pin AI không tách được trong nhịp này: nhóm sau không hỏi lại */
+  unreadable: Set<string>;
 };
 
 async function closeRow(row: Row, status: "SKIPPED" | "FAILED", error: string): Promise<void> {
   await db.pinterestGroupDelivery.updateMany({ where: { id: row.id, status: { in: ["PENDING", "RUNNING"] } }, data: { status, error: error.slice(0, 500), finishedAt: new Date() } });
+}
+
+/** Kết quả tách mẫu theo ảnh pin: nhiều nhóm cùng nhận một pin, qua nhiều nhịp, chỉ hỏi AI một lần. Mất khi khởi động lại là được. */
+const piecesOfPin = new Map<string, SamplePieces>();
+const PIECES_CACHE_MAX = 200;
+
+async function pinPieces(imageUrl: string, sampleKey: string): Promise<SamplePieces | null> {
+  const known = piecesOfPin.get(imageUrl);
+  if (known) return known;
+  const found = await detectPieces(sampleKey);
+  if (found) {
+    if (piecesOfPin.size >= PIECES_CACHE_MAX) piecesOfPin.clear();
+    piecesOfPin.set(imageUrl, found);
+  }
+  return found;
 }
 
 /** Pin này dưới dạng ảnh mẫu chuẩn hóa (JPEG cạnh dài tối đa 2048px). */
@@ -93,8 +117,8 @@ function actorOf(ctx: RunContext, userId: string): Promise<SessionUser | null> {
 }
 
 /**
- * Làm một dòng. Trả về số ảnh đã giao việc (0 hoặc 1, trừ vào hạn mức). Chưa làm được vì lý do tạm thời (tài khoản Zalo chưa kết nối) thì
- * để dòng ở PENDING, không tính; lý do vĩnh viễn thì đóng dòng.
+ * Làm một dòng. Trả về số ảnh đã giao việc (trừ vào hạn mức). Chưa làm được vì lý do tạm thời (tài khoản Zalo chưa kết nối, không
+ * đủ lượt cho cả bộ ảnh) thì để dòng ở PENDING, không tính; lý do vĩnh viễn thì đóng dòng.
  */
 async function startRow(row: Row, ctx: RunContext): Promise<number> {
   const [contact, pin] = await Promise.all([
@@ -115,7 +139,7 @@ async function startRow(row: Row, ctx: RunContext): Promise<number> {
 
   const brands = await db.brand.findMany({
     where: { customerId: contact.customerId! },
-    select: { id: true, name: true, logos: { orderBy: { createdAt: "desc" }, take: FEED_MAX_LOGOS_PER_GROUP, select: { id: true, createdAt: true } } },
+    select: { id: true, name: true, logos: { orderBy: { createdAt: "desc" }, take: FEED_MAX_LOGOS_PER_GROUP, select: { id: true, createdAt: true, width: true, height: true } } },
   });
   const picked = pickFeedLogos(brands);
   if (picked.length === 0) {
@@ -128,10 +152,6 @@ async function startRow(row: Row, ctx: RunContext): Promise<number> {
     await closeRow(row, "FAILED", "Tài khoản quản trị đã kết nối Pinterest không còn hoạt động.");
     return 0;
   }
-
-  // chiếm dòng (hai nhịp chồng nhau không làm hai lần)
-  const claimed = await db.pinterestGroupDelivery.updateMany({ where: { id: row.id, status: "PENDING" }, data: { status: "RUNNING", startedAt: new Date() } });
-  if (claimed.count === 0) return 0;
 
   const chatName = contact.displayName;
   const fail = async (why: string) => {
@@ -147,21 +167,58 @@ async function startRow(row: Row, ctx: RunContext): Promise<number> {
     return fail(`Không lấy được ảnh pin: ${errText(e)}`);
   }
 
-  // Một ảnh cho cả nhóm (D192). Phiên gắn với logo mới nhất; ảnh mẫu lưu vào kho ảnh mẫu của thương hiệu logo đó.
+  // Phiên gắn với logo mới nhất; ảnh mẫu lưu vào kho ảnh mẫu của thương hiệu logo đó.
   const first = picked[0];
+  let stored: string | null = null;
+  const sampleKey = async () => {
+    if (!stored) {
+      const key = refImageKey(first.brandId);
+      await getStorage().put(key, sample, { contentType: "image/jpeg" });
+      stored = key;
+    }
+    return stored;
+  };
+
   try {
-    const key = refImageKey(first.brandId);
-    await getStorage().put(key, sample, { contentType: "image/jpeg" });
+    // xem ảnh pin có mấy mẫu TRƯỚC khi nhận dòng: số ảnh của bộ tùy vào đó
+    let sheet = piecesOfPin.get(pin.sourceImageUrl) ?? null;
+    if (!sheet && !ctx.unreadable.has(pin.sourceImageUrl)) sheet = await pinPieces(pin.sourceImageUrl, await sampleKey());
+    if (!sheet) {
+      ctx.unreadable.add(pin.sourceImageUrl);
+      return fail("AI chưa đọc được các mẫu trong ảnh pin nên chưa gửi gì cho nhóm. Làm bằng tay ở trang Logo theo mẫu nếu cần.");
+    }
+    const count = sheet.pieces.length;
+    const needed = count >= PIECES_PICK_MAX ? picked.length : 1;
+    if (needed > ctx.budget) return 0;
+
+    // chiếm dòng (hai nhịp chồng nhau không làm hai lần)
+    const claimed = await db.pinterestGroupDelivery.updateMany({ where: { id: row.id, status: "PENDING" }, data: { status: "RUNNING", startedAt: new Date() } });
+    if (claimed.count === 0) return 0;
+
+    const key = await sampleKey();
     const colorFrom = ctx.settings.groupFeedColorFrom;
+    const logoIds = picked.map((l) => l.logoId);
     let sessionId: string | undefined;
     let error: string | undefined;
-    if (picked.length === 1) {
-      const r = await createRefLogoSessions(actor, { logoIds: [first.logoId], samplePath: key, materialIds: [], variants: 1, colorFrom, note: "" });
+    if (count >= 2) {
+      const sizes = new Map(brands.flatMap((b) => b.logos.map((l) => [l.id, l] as const)));
+      const chosen = count >= PIECES_PICK_MAX ? pickStylesPerLogo(sheet.pieces, sheet, logoIds.map((id) => sizes.get(id)!)) : [[0, 1]];
+      const wanted = [...new Set(chosen.flat())];
+      const paths = await saveCrops(key, first.brandId, wanted.map((i) => sheet.pieces[i].box));
+      const images =
+        count >= PIECES_PICK_MAX
+          ? logoIds.map((id, n) => ({ logoIds: [id], stylePaths: chosen[n].map((i) => paths[wanted.indexOf(i)]) }))
+          : [{ logoIds, stylePaths: paths }];
+      const r = await createRefLogoMixSession(actor, { images, samplePath: key, variants: 1, colorFrom, extraText: "", note: "" });
+      sessionId = r.sessionId;
+      error = r.error;
+    } else if (picked.length === 1) {
+      const r = await createRefLogoSessions(actor, { logoIds, samplePath: key, materialIds: [], variants: 1, colorFrom, note: "" });
       sessionId = r.sessionIds?.[0];
       error = r.error;
     } else {
       // từ hai logo: vẽ chung một ảnh, mỗi logo một tấm, model tự xếp bố cục
-      const r = await createRefLogoGroupSession(actor, { logoIds: picked.map((l) => l.logoId), samplePath: key, colorFrom, note: "" });
+      const r = await createRefLogoGroupSession(actor, { logoIds, samplePath: key, colorFrom, note: "" });
       sessionId = r.sessionId;
       error = r.error;
     }
@@ -170,12 +227,12 @@ async function startRow(row: Row, ctx: RunContext): Promise<number> {
       data: { chatId: contact.chatId, chatType: "GROUP", kind: "DESIGN", sessionId, userId: actor.id, logoId: first.logoId, feedId: row.id },
     });
     startTaskWatch(task.id);
+    // `logos` = số logo đã làm (trang Kết nối > Pinterest hiện "N logo")
+    await db.pinterestGroupDelivery.update({ where: { id: row.id }, data: { logos: picked.length } });
+    return needed;
   } catch (e) {
     return fail(errText(e));
   }
-  // `logos` = số logo có trong ảnh (trang Kết nối > Pinterest hiện "N logo")
-  await db.pinterestGroupDelivery.update({ where: { id: row.id }, data: { logos: picked.length } });
-  return 1;
 }
 
 /** Đóng các dòng quá hạn và chốt các dòng mà mọi việc đã xong (phòng khi hai việc cuối cùng xong cùng lúc, hoặc máy chủ khởi động lại). */
@@ -198,7 +255,7 @@ async function sweep(): Promise<void> {
 async function run(settings: ZaloSettings): Promise<{ started: number }> {
   await sweep();
   const used = await feedImagesLast24h();
-  const ctx: RunContext = { settings, images: new Map(), actors: new Map(), budget: feedBudget(settings.groupFeedDailyMax, used) };
+  const ctx: RunContext = { settings, images: new Map(), actors: new Map(), budget: feedBudget(settings.groupFeedDailyMax, used), unreadable: new Set() };
   if (ctx.budget <= 0) return { started: 0 };
   const rows = await db.pinterestGroupDelivery.findMany({ where: { status: "PENDING" }, orderBy: [{ queuedAt: "asc" }, { id: "asc" }], take: BATCH, select: { id: true, pinId: true, contactId: true } });
   let started = 0;

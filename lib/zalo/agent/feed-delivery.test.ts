@@ -140,6 +140,15 @@ describe("deliverFeed", () => {
     expect(logIssue).toHaveBeenCalledWith(expect.objectContaining({ detail: expect.stringContaining("0/2") }));
   });
 
+  it("một ảnh của bộ vẽ không ra: vẫn gửi các ảnh còn lại, ghi nhật ký", async () => {
+    const { deps, client } = makeDeps();
+    const fin = finish();
+    await deliverFeed({ ...task, missing: 1 }, rows, fin, deps);
+    expect(client.sendPhotos).toHaveBeenCalledTimes(1);
+    expect(fin).toHaveBeenCalledWith("DONE", "Gửi 2/3 ảnh", "1 ảnh vẽ không ra");
+    expect(logIssue).toHaveBeenCalledWith(expect.objectContaining({ detail: expect.stringContaining("2/3") }));
+  });
+
   it("một ảnh không đọc được thì các ảnh còn lại vẫn đi, việc vẫn tính là xong", async () => {
     let n = 0;
     const { deps, client } = makeDeps({

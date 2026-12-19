@@ -12,14 +12,17 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { MAX_DESIGN_MATERIALS, MAX_VARIANTS, MIN_VARIANTS } from "@/lib/design/assign";
+import { MAX_DESIGN_IMAGES, MAX_DESIGN_MATERIALS, MAX_VARIANTS, MIN_VARIANTS } from "@/lib/design/assign";
+import { EXTRA_TEXT_MAX, MIX_NOTE_MAX, MIX_PIECES_MAX, pickPieces, PIECES_PICK_MAX, type Piece } from "@/lib/design/pieces";
+import { REF_GROUP_MAX_LOGOS } from "@/lib/prompts/reference";
 import { REF_LOGO_DEFAULT_VARIANTS, REF_LOGO_MAX_LOGOS, refLogoImagesPerLogo, validateRefLogoRequest, type RefColorSource } from "@/lib/design/reference";
 import { estimateCost, formatCostLabel } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
-import { createRefLogoSessionsAction } from "../actions";
+import { createRefLogoSessionsAction, detectSamplePiecesAction } from "../actions";
 import type { QuotaInfo } from "../new/sheets-steps";
+import { SamplePieces } from "./sample-pieces";
 
-export type RefLogoOption = { id: string; url: string; note: string | null };
+export type RefLogoOption = { id: string; url: string; note: string | null; width?: number; height?: number };
 export type RefMaterialOption = { id: string; code: string; name: string; groupName: string; printTech: string; imageUrl: string | null };
 
 const IMAGE_TYPES = "image/jpeg,image/png,image/webp";
@@ -121,6 +124,16 @@ export function RefLogoForm({
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  /** các thiết kế AI khoanh được trong ảnh mẫu (D193); chỉ giữ khi có từ hai thiết kế */
+  const [sheet, setSheet] = useState<{ pieces: Piece[]; width: number; height: number } | null>(null);
+  const [detecting, setDetecting] = useState(false);
+  const [picked, setPicked] = useState<number[]>([]);
+  const [whole, setWhole] = useState(false);
+  const [extraText, setExtraText] = useState("");
+  /** key ảnh mẫu đang dùng: câu trả lời về ảnh cũ (đã đổi ảnh khác) thì bỏ */
+  const sampleKey = useRef("");
+  /** logo đang chọn, để việc tách mẫu (chạy sau khi tải ảnh) gợi ý theo dáng logo mới nhất */
+  const logoSizes = useRef<{ width: number; height: number }[]>([]);
   const sampleInput = useRef<HTMLInputElement>(null);
   const logoInput = useRef<HTMLInputElement>(null);
 
@@ -132,17 +145,66 @@ export function RefLogoForm({
   const materialById = useMemo(() => new Map(materials.map((m) => [m.id, m])), [materials]);
   const logoById = useMemo(() => new Map(logos.map((l) => [l.id, l])), [logos]);
 
+  // các mẫu đã chọn trong bảng mẫu; từ hai mẫu là ẢNH NHIỀU KIỂU (chất liệu theo mẫu): 2 mẫu chung một ảnh, 3 mẫu mỗi logo một ảnh
+  const picking = !!sheet && !whole;
+  const chosen = picking ? picked : [];
+  const mix = chosen.length >= 2;
+  const perLogoImage = chosen.length === PIECES_PICK_MAX;
   // chất liệu thật sự gửi đi: chỉ khi đang ở chế độ "chất liệu của xưởng" (đổi về "như mẫu" thì các ô đã tick được giữ lại để bấm qua lại không mất)
-  const usedMaterials = materialMode === "workshop" ? selectedMaterials : [];
-  const needsMaterial = materialMode === "workshop" && selectedMaterials.length === 0;
-  const total = selectedLogos.length * refLogoImagesPerLogo(usedMaterials.length, variants);
-  const problem = selectedLogos.length === 0 ? null : validateRefLogoRequest({ logoCount: selectedLogos.length, materialCount: usedMaterials.length, variants });
+  const usedMaterials = materialMode === "workshop" && !mix ? selectedMaterials : [];
+  const needsMaterial = materialMode === "workshop" && !mix && selectedMaterials.length === 0;
+  const needsPiece = picking && picked.length === 0;
+  const mixImages = selectedLogos.length === 0 ? 0 : (perLogoImage ? selectedLogos.length : 1) * variants;
+  const total = mix ? mixImages : selectedLogos.length * refLogoImagesPerLogo(usedMaterials.length, variants);
+  const problem =
+    selectedLogos.length === 0
+      ? null
+      : mix
+        ? !perLogoImage && selectedLogos.length * chosen.length > MIX_PIECES_MAX
+          ? `Chọn 2 mẫu thì các logo vẽ chung một ảnh, tối đa ${REF_GROUP_MAX_LOGOS} logo. Hãy bỏ bớt logo hoặc chọn đủ ${PIECES_PICK_MAX} mẫu.`
+          : total > MAX_DESIGN_IMAGES
+            ? `Sẽ tạo ${total} ảnh, vượt giới hạn ${MAX_DESIGN_IMAGES} ảnh mỗi lượt. Hãy chọn ít logo hoặc ít phương án hơn.`
+            : null
+        : validateRefLogoRequest({ logoCount: selectedLogos.length, materialCount: usedMaterials.length, variants });
   const overQuota = quota !== null && total > quota.left;
   const cost = estimateCost(imageModel, Array<string>(total).fill(resolution));
-  const busy = pending || uploadingSample || uploadingLogo;
-  const canStart = !!sample && selectedLogos.length > 0 && !needsMaterial && !problem && !overQuota && !busy;
+  const busy = pending || uploadingSample || uploadingLogo || detecting;
+  const canStart = !!sample && selectedLogos.length > 0 && !needsMaterial && !needsPiece && !problem && !overQuota && !busy;
   /** việc còn thiếu trước khi bấm bắt đầu được (hiện ngay dưới nút) */
-  const missing = !sample ? "Chưa có ảnh mẫu tham chiếu." : selectedLogos.length === 0 ? "Chưa chọn logo nào." : needsMaterial ? "Chưa chọn chất liệu của xưởng." : null;
+  const missing = !sample
+    ? "Chưa có ảnh mẫu tham chiếu."
+    : detecting
+      ? "Đang xem ảnh mẫu..."
+      : needsPiece
+        ? "Chưa chọn mẫu nào trong bảng mẫu."
+        : selectedLogos.length === 0
+          ? "Chưa chọn logo nào."
+          : needsMaterial
+            ? "Chưa chọn chất liệu của xưởng."
+            : null;
+
+  useEffect(() => {
+    logoSizes.current = selectedLogos.map((id) => ({ width: logoById.get(id)?.width ?? 1, height: logoById.get(id)?.height ?? 1 }));
+  }, [selectedLogos, logoById]);
+
+  /** Hỏi máy chủ xem ảnh mẫu có mấy thiết kế; từ hai trở lên thì gợi ý sẵn vài mẫu hợp dáng logo. */
+  const findPieces = useCallback(
+    async (key: string) => {
+      setDetecting(true);
+      try {
+        const { found } = await detectSamplePiecesAction({ logoId, samplePath: key });
+        if (sampleKey.current !== key || !found || found.pieces.length < 2) return;
+        setSheet(found);
+        setPicked(pickPieces(found.pieces, found, logoSizes.current));
+      } catch (e) {
+        // không tách được thì dùng nguyên ảnh mẫu như trước
+        console.error("Tách mẫu thất bại:", e);
+      } finally {
+        if (sampleKey.current === key) setDetecting(false);
+      }
+    },
+    [logoId],
+  );
 
   const uploadSample = useCallback(
     async (file: File) => {
@@ -153,8 +215,13 @@ export function RefLogoForm({
       setUploadingSample(false);
       if ("error" in r) return setError(r.error);
       setSample(r.image);
+      sampleKey.current = r.image.key;
+      setSheet(null);
+      setPicked([]);
+      setWhole(false);
+      void findPieces(r.image.key);
     },
-    [logoId],
+    [logoId, findPieces],
   );
 
   // Dán ảnh (Ctrl+V) ở bất kỳ đâu trên trang = ảnh mẫu. Chỉ bắt khi bảng tạm có ảnh, nên dán chữ vào ô ghi chú vẫn như thường.
@@ -197,9 +264,9 @@ export function RefLogoForm({
         fd.set("brandId", brandId);
         fd.set("file", file);
         const res = await fetch("/api/uploads/logo", { method: "POST", body: fd });
-        const body = (await res.json().catch(() => ({}))) as { error?: string; logo?: { id: string; url: string; note: string | null } };
+        const body = (await res.json().catch(() => ({}))) as { error?: string; logo?: { id: string; url: string; note: string | null; width?: number; height?: number } };
         if (!res.ok || !body.logo) failed = `${file.name}: ${body.error ?? "không tải được logo."}`;
-        else added.push({ id: body.logo.id, url: body.logo.url, note: body.logo.note });
+        else added.push({ id: body.logo.id, url: body.logo.url, note: body.logo.note, width: body.logo.width, height: body.logo.height });
       } catch {
         failed = "Mất kết nối tới máy chủ. Vui lòng thử lại.";
       }
@@ -225,6 +292,11 @@ export function RefLogoForm({
     });
   }
 
+  function togglePiece(index: number) {
+    if (!picked.includes(index) && picked.length >= PIECES_PICK_MAX) return void toast.error(`Chọn tối đa ${PIECES_PICK_MAX} mẫu.`);
+    setPicked(picked.includes(index) ? picked.filter((x) => x !== index) : [...picked, index]);
+  }
+
   function toggleMaterial(id: string) {
     setSelectedMaterials((cur) => {
       if (cur.includes(id)) return cur.filter((x) => x !== id);
@@ -241,7 +313,8 @@ export function RefLogoForm({
     setError(null);
     startTransition(async () => {
       try {
-        const r = await createRefLogoSessionsAction({ logoIds: selectedLogos, samplePath: sample.key, materialIds: usedMaterials, variants, colorFrom, note });
+        const pieces = chosen.map((i) => sheet!.pieces[i].box);
+        const r = await createRefLogoSessionsAction({ logoIds: selectedLogos, samplePath: sample.key, materialIds: usedMaterials, variants, colorFrom, note, pieces, extraText: mix ? extraText : "" });
         if (r.error || !r.sessionId) return setError(r.error ?? "Không tạo được lượt làm logo.");
         const count = r.sessionIds?.length ?? 1;
         toast.success(count > 1 ? `Đã bắt đầu làm ${count} logo, mỗi logo một phiên. Đang mở phiên đầu tiên...` : "Đã bắt đầu làm logo. Đang chuyển sang màn hình theo dõi tiến độ...");
@@ -366,29 +439,36 @@ export function RefLogoForm({
                     </button>
                   </li>
                 </ul>
-                <p className="text-xs text-muted-foreground">Bấm để chọn hoặc bỏ chọn logo của thương hiệu này. Mỗi logo ra một phiên kết quả riêng.</p>
+                <p className="text-xs text-muted-foreground">Bấm để chọn hoặc bỏ chọn logo của thương hiệu này. {mix ? "Các ảnh nằm chung một phiên kết quả." : "Mỗi logo ra một phiên kết quả riêng."}</p>
               </CardContent>
             </Card>
           </div>
 
+          {detecting && (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+              <Loader2Icon className="size-4 animate-spin" /> Đang xem ảnh mẫu có mấy thiết kế...
+            </p>
+          )}
+          {sheet && sample && <SamplePieces url={sample.url} pieces={sheet.pieces} picked={picked} whole={whole} onToggle={togglePiece} onWhole={setWhole} />}
+
           <Card>
             <CardHeader>
-              <StepTitle step={3} done={!needsMaterial} aside={materialMode === "workshop" ? `Đã chọn ${selectedMaterials.length}/${MAX_DESIGN_MATERIALS}` : undefined}>
+              <StepTitle step={3} done={!needsMaterial} aside={materialMode === "workshop" && !mix ? `Đã chọn ${selectedMaterials.length}/${MAX_DESIGN_MATERIALS}` : undefined}>
                 Chất liệu của tấm logo
               </StepTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <div className="grid gap-2 @lg/steps:grid-cols-2">
-                <ChoiceCard selected={materialMode === "sample"} onSelect={() => setMaterialMode("sample")} title="Giữ chất liệu như mẫu" hint="AI làm đúng chất liệu trong ảnh mẫu. Ra 1 ảnh mỗi logo." />
+                <ChoiceCard selected={materialMode === "sample" || mix} onSelect={() => setMaterialMode("sample")} title="Giữ chất liệu như mẫu" hint={mix ? "AI làm đúng chất liệu trong từng mẫu đã chọn." : "AI làm đúng chất liệu trong ảnh mẫu. Ra 1 ảnh mỗi logo."} />
                 <ChoiceCard
-                  selected={materialMode === "workshop"}
-                  onSelect={() => setMaterialMode("workshop")}
+                  selected={materialMode === "workshop" && !mix}
+                  onSelect={() => (mix ? void toast.info("Muốn dùng chất liệu của xưởng thì chỉ chọn một mẫu.") : setMaterialMode("workshop"))}
                   title="Dùng chất liệu của xưởng"
                   hint={materials.length === 0 ? "Chưa có chất liệu nào đang bật và có ảnh tham chiếu." : "Mỗi chất liệu ra một ảnh, kiểu dáng vẫn theo mẫu."}
                 />
               </div>
 
-              {materialMode === "sample" ? (
+              {materialMode === "sample" || mix ? (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                   <span className="text-sm font-medium">Màu của logo thành phẩm</span>
                   <div className="inline-flex rounded-lg border p-0.5" role="group" aria-label="Màu của logo thành phẩm">
@@ -524,7 +604,7 @@ export function RefLogoForm({
               </dd>
               <dt className="self-start text-muted-foreground">Chất liệu</dt>
               <dd>
-                {materialMode === "sample" ? (
+                {materialMode === "sample" || mix ? (
                   <>Như mẫu, màu theo {colorFrom === "logo" ? "logo của khách" : "mẫu"}</>
                 ) : usedMaterials.length === 0 ? (
                   <span className="text-muted-foreground">Chưa chọn</span>
@@ -535,6 +615,13 @@ export function RefLogoForm({
             </dl>
 
             <div className="flex flex-col gap-3 border-t pt-4">
+              {mix && (
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="ref-extra-text">Chữ phụ trên nhãn (không bắt buộc)</Label>
+                  <Input id="ref-extra-text" value={extraText} onChange={(e) => setExtraText(e.target.value)} maxLength={EXTRA_TEXT_MAX} placeholder="Ví dụ: PREMIUM QUALITY · SINCE 2020" />
+                  <p className="text-xs text-muted-foreground">Điền vào các dòng nhỏ của mẫu. Để trống thì AI thay bằng nét kẻ, sọc.</p>
+                </div>
+              )}
               <div className="flex items-center justify-between gap-3">
                 <Label htmlFor="ref-variants">Số phương án</Label>
                 <NativeSelect id="ref-variants" value={variants} onChange={(e) => setVariants(Number(e.target.value))} className="h-9 w-36">
@@ -547,7 +634,7 @@ export function RefLogoForm({
               </div>
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="ref-note">Ghi chú thêm (không bắt buộc)</Label>
-                <Textarea id="ref-note" value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={1000} placeholder="Ví dụ: giữ viền chỉ như mẫu, nền xanh than" />
+                <Textarea id="ref-note" value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={mix ? MIX_NOTE_MAX : 1000} placeholder="Ví dụ: giữ viền chỉ như mẫu, nền xanh than" />
               </div>
             </div>
 
@@ -557,7 +644,11 @@ export function RefLogoForm({
                 <span className="text-2xl font-semibold tabular-nums">{total} ảnh</span>
               </p>
               <p className="text-right text-xs text-muted-foreground">
-                {selectedLogos.length} logo × {Math.max(1, usedMaterials.length)} chất liệu × {variants} phương án
+                {!mix
+                  ? `${selectedLogos.length} logo × ${Math.max(1, usedMaterials.length)} chất liệu × ${variants} phương án`
+                  : perLogoImage
+                    ? `${selectedLogos.length} logo, mỗi logo một ảnh ${chosen.length} mẫu × ${variants} phương án`
+                    : `${selectedLogos.length} logo × ${chosen.length} mẫu trong một ảnh × ${variants} phương án`}
               </p>
               {(showCost || quota) && (
                 <p className="text-right text-xs">

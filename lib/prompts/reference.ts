@@ -153,6 +153,44 @@ IMAGE ${sample} (the last one) = PIECE TO IMITATE (the design sample the custome
 }
 
 /**
+ * Lời dặn cho ảnh ghép NHIỀU KIỂU (D193): ảnh mẫu là bảng nhiều thiết kế, các mẫu được chọn đã cắt riêng. Ảnh tham chiếu:
+ * 1..L là logo của khách, L+1..L+S là các mẫu đã cắt. `pairs` nói tấm nào theo mẫu nào, mang logo nào (mixAssignments).
+ * Khác lời dặn một mẫu: mẫu kiểu này sống nhờ bố cục và các dòng chữ phụ (mã số, "performance", QR) của một hãng khác, nên
+ * phải nói rõ chỗ chữ phụ điền gì: đúng chữ sale nhập, hoặc nét kẻ / sọc, không bao giờ để model tự bịa.
+ */
+export function renderRefLogoMixPrompt(input: { logoCount: number; styleCount: number; pairs: { logo: number; style: number }[]; colorFrom: "sample" | "logo"; extraText: string; note: string }): string {
+  const { logoCount: l, styleCount: s, pairs } = input;
+  const n = pairs.length;
+  const range = (from: number, count: number) => (count > 1 ? `IMAGES ${from} to ${from + count - 1}` : `IMAGE ${from}`);
+  const extra = clean(input.extraText);
+  const note = clean(input.note) || "none";
+  const list = pairs.map((p, i) => `piece ${i + 1} = the design of image ${l + p.style + 1} carrying the logo of image ${p.logo + 1}`).join("; ");
+  const colours =
+    input.colorFrom === "sample"
+      ? "Colours: each piece uses the colour scheme of its own design image, and the parts of the logo are mapped onto it. Do not use the colours of the logo graphics."
+      : "Colours: each logo keeps its own colours where the technique allows; each piece keeps the base colour and material of its own design image.";
+  const contrast = "Every part of the logo, small lettering included, must contrast strongly with the area right behind it: use a light tone on a dark panel and a dark tone on a light one.";
+  const text = extra
+    ? `SECONDARY TEXT: where a design has smaller secondary lines, write exactly this and nothing else: "${extra}" (split over lines if needed, keep every accent mark). Any remaining slot gets a plain rule, stripe or blank space.`
+    : "SECONDARY TEXT: replace the design's secondary lines, numbers and codes with plain rules, stripes or dot patterns of the same size and place, or leave that space clean.";
+  return [
+    `${l + s} IMAGES, TWO ROLES. Read this first.
+
+${range(1, l)} = ARTWORK FILE${l > 1 ? "S: the customer's logos, one per image" : ": the customer's logo"}. ${ARTWORK_ONLY} ${SHEET_NOTES_SHORT}
+
+${range(l + 1, s)} = DESIGN${s > 1 ? "S" : ""} TO IMITATE, each cut out of a sample sheet of labels made by a workshop. Each gives a whole piece: its shape, outline, border, background, material, texture, relief, technique and INNER LAYOUT (where the main mark sits, panels, dividers, rules, stripes). The brand on it belongs to another company: its logo, symbol, mascot, name, slogan, website, serial numbers, QR code, barcode and signature marks (such as a sportswear three-stripe mark or swoosh) must not appear anywhere.`,
+    `TASK: photograph ${n} finished piece${n > 1 ? "s together in one picture" : ""}: ${list}. In each, the customer's logo takes the place of the design's brand mark and brand name, reproduced exactly (symbol, letterforms, proportions), never redrawn. ${n > 1 ? "Keep the pieces clearly different from each other, each faithful to its own design." : ""}`,
+    text,
+    "That rule is about the words on the DESIGN images only. The customer's logo keeps ALL of its own text: a small slogan, description line or website under the name is part of the logo, so write it in full under the name, small but legible, and never turn it into rules or leave it out.",
+    "Never invent words, numbers, QR codes or barcodes.",
+    `${colours} ${contrast}`,
+    `Composition: each piece is shown whole, photographed straight from above (flat lay, everything in focus) on a clean, plain light-grey surface with soft, even light and small contact shadows. ${l > 1 && s > 1 ? `Arrange them as a neat grid in which the ${s} pieces of one logo sit together, one row or one column per logo, whichever fills the frame better; even gaps, pieces never touch and have a similar size.` : n > 1 ? "Stack wide pieces one above the other, put compact ones side by side, with even gaps; pieces never touch and have a similar size." : ""} The group spans about three quarters of the picture. Nothing else is in the frame. It looks like a real photographed product, not a flat graphic.`,
+    `Extra notes from the sales team: ${note}`,
+    `FINAL CHECK before answering: (1) exactly ${n} piece${n > 1 ? "s" : ""}, each with the customer's logo complete and unchanged, every line of its text included; (2) no brand name, mark, number or code from the design images anywhere; (3) no background, frame or colour panel taken from a logo image; (4) no words other than the logo's own${extra ? " and the secondary text given above" : ""}.`,
+  ].join("\n\n");
+}
+
+/**
  * Lời dặn "gắn logo lên sản phẩm". `productName` (không bắt buộc) là tên sản phẩm người dùng gõ, giúp AI hiểu ảnh 2;
  * `note` thường là vị trí gắn ("ngực trái", "góc dưới túi"). Không có ghi chú thì AI tự chọn chỗ một nhãn hiệu hay nằm.
  */

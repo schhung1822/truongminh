@@ -2,9 +2,14 @@ import "server-only";
 import { db } from "@/lib/db";
 import { feedOutcome, type FeedTaskState } from "./group-feed-plan";
 
-/** Số ảnh đã giao việc vẽ lại cho "mẫu mới" trong 24 giờ qua (mỗi việc một ảnh): tính hạn mức ngày và hiện ở trang quản trị. */
-export function feedImagesLast24h(): Promise<number> {
-  return db.zaloBotTask.count({ where: { feedId: { not: null }, createdAt: { gte: new Date(Date.now() - 24 * 3600_000) } } });
+/**
+ * Số ảnh đã giao vẽ cho "mẫu mới" trong 24 giờ qua: tính hạn mức ngày và hiện ở trang quản trị. Một việc có thể có nhiều ảnh (D193,
+ * mỗi logo một ảnh) nên đếm theo ảnh của phiên; ảnh đã "tạo lại" chỉ đếm bản mới nhất.
+ */
+export async function feedImagesLast24h(): Promise<number> {
+  const tasks = await db.zaloBotTask.findMany({ where: { feedId: { not: null }, createdAt: { gte: new Date(Date.now() - 24 * 3600_000) } }, select: { sessionId: true } });
+  if (tasks.length === 0) return 0;
+  return db.generatedImage.count({ where: { sessionId: { in: tasks.map((t) => t.sessionId) }, retries: { none: {} } } });
 }
 
 /**

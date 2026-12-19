@@ -36,7 +36,7 @@ export default async function RefLogoPage({ searchParams }: { searchParams: Prom
     getSettings(),
   ]);
 
-  const logos: RefLogoOption[] = logo.brand.logos.map((l) => ({ id: l.id, url: fileUrl(l.normalizedPath)!, note: l.note }));
+  const logos: RefLogoOption[] = logo.brand.logos.map((l) => ({ id: l.id, url: fileUrl(l.normalizedPath)!, note: l.note, width: l.width, height: l.height }));
   const materials: RefMaterialOption[] = materialRows.map((m) => ({
     id: m.id,
     code: m.code,

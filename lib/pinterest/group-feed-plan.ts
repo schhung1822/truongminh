@@ -24,7 +24,7 @@ export const GROUP_FEED_DAILY_MIN = 1;
 export const GROUP_FEED_DAILY_MAX = 500;
 export const DEFAULT_GROUP_FEED_DAILY = 30;
 
-/** Mỗi nhóm, mỗi pin: vẽ lại tối đa ngần này logo (các logo mới nhất của cả thư mục khách, D176), từ hai logo thì vẽ chung một ảnh (D192). */
+/** Mỗi nhóm, mỗi pin: vẽ lại tối đa ngần này logo (các logo mới nhất của cả thư mục khách, D176), số ảnh tùy pin có mấy mẫu (D192, D193). */
 export const FEED_MAX_LOGOS_PER_GROUP = 3;
 /** Dòng đang chạy quá lâu (việc vẽ ảnh bị kẹt, máy chủ khởi động lại) thì đóng lại là lỗi. */
 export const FEED_RUNNING_MAX_MS = 60 * 60_000;

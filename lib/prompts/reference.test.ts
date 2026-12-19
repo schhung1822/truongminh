@@ -1,5 +1,6 @@
+import { mixAssignments } from "@/lib/design/pieces";
 import { describe, expect, it } from "vitest";
-import { REF_GROUP_MAX_LOGOS, renderOnProductPrompt, renderRefLogoGroupPrompt, renderRefLogoPrompt } from "./reference";
+import { REF_GROUP_MAX_LOGOS, renderOnProductPrompt, renderRefLogoGroupPrompt, renderRefLogoMixPrompt, renderRefLogoPrompt } from "./reference";
 
 const engraved = { printTech: "Khắc laser", technique: "khac-laser", frontColorName: "bạc gương", frontColorFamily: "bac", backColorName: "đen", backColorFamily: "den", surfaceFinish: "guong" };
 const cut = { printTech: "Cắt laser", technique: "cat-laser", frontColorName: "đỏ nhung", frontColorFamily: "do", surfaceFinish: "nhung-long" };
@@ -185,5 +186,30 @@ describe("renderRefLogoGroupPrompt (D192)", () => {
   it("số logo lạ được kẹp về khoảng dùng được", () => {
     expect(renderRefLogoGroupPrompt({ count: 1, colorFrom: "sample", note: "" })).toContain("exactly 2 pieces");
     expect(REF_GROUP_MAX_LOGOS).toBe(3);
+  });
+});
+
+describe("renderRefLogoMixPrompt (D193)", () => {
+  const base = { logoCount: 2, styleCount: 2, pairs: mixAssignments(2, 2), colorFrom: "sample" as const, extraText: "", note: "" };
+
+  it("đánh số logo trước, mẫu cắt sau, và nói tấm nào theo mẫu nào", () => {
+    const p = renderRefLogoMixPrompt(base);
+    expect(p.startsWith("4 IMAGES, TWO ROLES.")).toBe(true);
+    expect(p).toContain("IMAGES 1 to 2 = ARTWORK FILES");
+    expect(p).toContain("IMAGES 3 to 4 = DESIGNS TO IMITATE");
+    expect(p).toContain("piece 1 = the design of image 3 carrying the logo of image 1; piece 2 = the design of image 4 carrying the logo of image 1; piece 3 = the design of image 3 carrying the logo of image 2; piece 4 = the design of image 4 carrying the logo of image 2");
+    expect(p).toContain("one row or one column per logo");
+    expect(p).toContain("Never invent words, numbers, QR codes or barcodes.");
+    expect(p).toContain("The customer's logo keeps ALL of its own text"); // khẩu hiệu, trang web trong logo không bị thay bằng nét kẻ
+  });
+
+  it("không có chữ phụ thì thay bằng nét kẻ; có thì viết đúng chữ đó", () => {
+    expect(renderRefLogoMixPrompt(base)).toContain("replace the design's secondary lines, numbers and codes with plain rules");
+    expect(renderRefLogoMixPrompt({ ...base, extraText: "Since 2020" })).toContain('write exactly this and nothing else: "Since 2020"');
+  });
+
+  it("dài nhất (6 nhãn, chữ phụ và ghi chú đầy) vẫn dưới 5.000 ký tự", () => {
+    const p = renderRefLogoMixPrompt({ logoCount: 3, styleCount: 2, pairs: mixAssignments(3, 2), colorFrom: "sample", extraText: "x".repeat(80), note: "y".repeat(200) });
+    expect(p.length).toBeLessThan(5000);
   });
 });

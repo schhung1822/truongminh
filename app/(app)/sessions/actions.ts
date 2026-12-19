@@ -10,7 +10,10 @@ import { createDesignSession } from "@/lib/jobs/design";
 import { createStylizeSession } from "@/lib/jobs/stylize";
 import { createOnProductSession } from "@/lib/jobs/on-product";
 import { retryPinDesignSession, runPinDesignAnalysis, startPinDesignSession } from "@/lib/jobs/pin-design";
-import { createRefLogoSessions } from "@/lib/jobs/ref-logo";
+import { createRefLogoMixSession, createRefLogoSessions } from "@/lib/jobs/ref-logo";
+import { detectPieces, saveCrops, type SamplePieces } from "@/lib/jobs/pieces";
+import { cleanBoxes } from "@/lib/design/pieces";
+import { isRefImageKey } from "@/lib/storage/keys";
 import { kickSession } from "@/lib/jobs/process";
 import { isLabelPos, isLabelStyle, type LabelPos, type LabelStyle } from "@/lib/imaging/label-pos";
 import { refinishSession } from "@/lib/jobs/refinish";
@@ -151,8 +154,22 @@ export async function createDesignSessionAction(input: {
 const strings = (v: unknown, max: number): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").map((x) => x.slice(0, 500)).slice(0, max) : []);
 
 /**
+ * Ảnh mẫu vừa tải lên có mấy thiết kế (D193)? `found` = null khi AI không xem được: trang dùng nguyên ảnh như trước.
+ */
+export async function detectSamplePiecesAction(input: { logoId: string; samplePath: string }): Promise<{ found: SamplePieces | null }> {
+  await requireUser();
+  const samplePath = String(input?.samplePath ?? "").slice(0, 500);
+  const logo = await db.logo.findUnique({ where: { id: String(input?.logoId ?? "").slice(0, 191) }, select: { brandId: true } });
+  if (!logo || !isRefImageKey(samplePath, logo.brandId)) return { found: null };
+  return { found: await detectPieces(samplePath) };
+}
+
+/**
  * Làm logo theo mẫu tham chiếu (D146): một ảnh mẫu đã tải lên + các logo cần làm (cùng thương hiệu) + các chất liệu (có thể
  * không chọn). Mỗi logo ra một phiên; trả về mã phiên đầu tiên để chuyển tới, kèm mã mọi phiên của lượt.
+ *
+ * Ảnh mẫu có nhiều thiết kế (D193): `pieces` là khung các mẫu đã chọn. Một mẫu thì cắt ra rồi làm như trên với mẫu đã cắt.
+ * Từ hai mẫu thì ra một phiên ảnh ghép nhiều kiểu (chất liệu theo mẫu): 2 mẫu chung một ảnh, 3 mẫu mỗi logo một ảnh.
  */
 export async function createRefLogoSessionsAction(input: {
   logoIds: string[];
@@ -161,6 +178,9 @@ export async function createRefLogoSessionsAction(input: {
   variants: number;
   colorFrom: string;
   note: string;
+  /** khung các mẫu đã chọn trong ảnh mẫu, mỗi khung [trái, trên, phải, dưới] từ 0 đến 1 */
+  pieces?: number[][];
+  extraText?: string;
 }): Promise<{ error?: string; sessionId?: string; sessionIds?: string[] }> {
   const user = await requireUser();
   const clean = {
@@ -171,9 +191,27 @@ export async function createRefLogoSessionsAction(input: {
     colorFrom: String(input?.colorFrom ?? ""),
     note: String(input?.note ?? ""),
   };
+  const boxes = cleanBoxes(input?.pieces);
+  const extraText = String(input?.extraText ?? "");
   let ids: string[] = [];
   const r = await guarded("bắt đầu làm logo theo mẫu tham chiếu", async () => {
-    const made = await createRefLogoSessions(user, clean);
+    let samplePath = clean.samplePath;
+    if (boxes.length > 0) {
+      const logo = await db.logo.findUnique({ where: { id: clean.logoIds[0] ?? "" }, select: { brandId: true } });
+      if (!logo || !isRefImageKey(samplePath, logo.brandId)) return { error: "Vui lòng tải lên ảnh mẫu tham chiếu." };
+      const crops = await saveCrops(samplePath, logo.brandId, boxes);
+      if (crops.length > 1) {
+        if (clean.materialIds.length > 0) return { error: "Ảnh nhiều kiểu chỉ làm với chất liệu theo mẫu. Muốn dùng chất liệu của xưởng thì chọn một mẫu." };
+        // 2 mẫu: một ảnh chung, mỗi logo đủ 2 mẫu; 3 mẫu: mỗi logo một ảnh
+        const logoIds = [...new Set(clean.logoIds)];
+        const images = crops.length === 2 ? [{ logoIds, stylePaths: crops }] : logoIds.map((id) => ({ logoIds: [id], stylePaths: crops }));
+        const mix = await createRefLogoMixSession(user, { ...clean, images, extraText });
+        ids = mix.sessionId ? [mix.sessionId] : [];
+        return mix;
+      }
+      samplePath = crops[0];
+    }
+    const made = await createRefLogoSessions(user, { ...clean, samplePath });
     ids = made.sessionIds ?? [];
     return { error: made.error, sessionId: ids[0] };
   });

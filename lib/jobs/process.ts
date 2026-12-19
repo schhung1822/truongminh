@@ -220,10 +220,13 @@ export async function submitImage(imageId: string): Promise<void> {
     const pinterestPinIds = img.kind === "DESIGN" ? getStyleRefPinIds(snapshot) : [];
     // Logo theo mẫu tham chiếu (D146): ảnh mẫu người dùng tải lên là ảnh tham chiếu số 2, ngay sau logo
     const sampleRef = img.kind === "DESIGN" ? snapshot.design?.refLogo : undefined;
-    // Ảnh gộp (D192): nhiều logo của một khách vẽ chung một ảnh, mỗi logo là một ảnh tham chiếu, theo đúng thứ tự đã ghi
-    const groupLogoIds = sampleRef ? getRefLogoGroupIds(snapshot) : null;
+    // Ảnh gộp (D192): nhiều logo của một khách vẽ chung một ảnh, mỗi logo là một ảnh tham chiếu, theo đúng thứ tự đã ghi.
+    // Ảnh ghép nhiều kiểu (D193) luôn lấy logo ghi trong bản chụp: một phiên có thể mỗi ảnh một logo khác nhau.
+    const groupLogoIds = sampleRef ? (sampleRef.styles?.length ? (sampleRef.logoIds ?? null) : getRefLogoGroupIds(snapshot)) : null;
     const distinctMaterials = new Set(snapshot.cells.map((c) => c.materialId)).size; // biến thể của một chất liệu dùng chung một ảnh
-    if ((groupLogoIds?.length ?? 1) + (sampleRef ? 1 : 0) + distinctMaterials + pinterestPinIds.length > MAX_REFERENCE_IMAGES) {
+    // ảnh ghép nhiều kiểu (D193) gửi các mẫu đã cắt thay cho cả tấm mẫu
+    const samplePaths = sampleRef ? (sampleRef.styles?.length ? sampleRef.styles : [sampleRef.samplePath]) : [];
+    if ((groupLogoIds?.length ?? 1) + samplePaths.length + distinctMaterials + pinterestPinIds.length > MAX_REFERENCE_IMAGES) {
       throw new NoReferenceError(`(quá giới hạn ${MAX_REFERENCE_IMAGES} ảnh tham chiếu)`);
     }
     const materials = await db.material.findMany({ where: { id: { in: snapshot.cells.map((c) => c.materialId) } } });
@@ -286,7 +289,7 @@ export async function submitImage(imageId: string): Promise<void> {
       return;
     }
 
-    const sampleUrls = sampleRef ? [await ensureStoredImageUrl(sampleRef.samplePath, "Ảnh mẫu tham chiếu")] : [];
+    const sampleUrls = await Promise.all(samplePaths.map((p) => ensureStoredImageUrl(p, "Ảnh mẫu tham chiếu")));
     // ảnh gộp: lời dặn đánh số các logo theo thứ tự này, thiếu một logo (đã bị xóa) thì không gửi được, người dùng bấm Tạo lại để vẽ với các logo còn lại
     let logoUrls = [logoUrl];
     if (groupLogoIds) {

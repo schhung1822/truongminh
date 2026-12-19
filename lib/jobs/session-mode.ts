@@ -10,7 +10,7 @@ import { STYLIZE_LABEL } from "@/lib/design/stylize";
  * - `{ onProduct: { productPaths, pinIds } }`: GẮN LOGO LÊN SẢN PHẨM, phiên con của một phiên "logo theo mẫu".
  * File này chỉ có kiểu và phép đọc thuần, dùng được ở máy chủ lẫn trình duyệt.
  */
-export type RefLogoMode = { kind: "refLogo"; samplePath: string; colorFrom: RefColorSource; batch: string[]; logoIds: string[] };
+export type RefLogoMode = { kind: "refLogo"; samplePath: string; colorFrom: RefColorSource; batch: string[]; logoIds: string[]; /** ảnh ghép nhiều kiểu (D193): số mẫu đã chọn */ styles?: number };
 export type OnProductMode = { kind: "onProduct"; productPaths: string[]; pinIds: string[] };
 /** CÁCH ĐIỆU LOGO TRÊN CHẤT LIỆU (D154): `{ stylize: { count } }`, phiên con của một phiên catalog hoặc đi thẳng từ logo (kèm `direct: true`). */
 export type StylizeMode = { kind: "stylize"; count: number };
@@ -23,9 +23,9 @@ export function readSessionMode(raw: unknown): SessionMode | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const o = raw as { refLogo?: unknown; onProduct?: unknown; stylize?: unknown };
   if (o.refLogo && typeof o.refLogo === "object") {
-    const r = o.refLogo as { samplePath?: unknown; colorFrom?: unknown; batch?: unknown; logoIds?: unknown };
+    const r = o.refLogo as { samplePath?: unknown; colorFrom?: unknown; batch?: unknown; logoIds?: unknown; styles?: unknown };
     if (typeof r.samplePath !== "string" || !r.samplePath) return null;
-    return { kind: "refLogo", samplePath: r.samplePath, colorFrom: isRefColorSource(r.colorFrom) ? r.colorFrom : "sample", batch: strings(r.batch), logoIds: strings(r.logoIds) };
+    return { kind: "refLogo", samplePath: r.samplePath, colorFrom: isRefColorSource(r.colorFrom) ? r.colorFrom : "sample", batch: strings(r.batch), logoIds: strings(r.logoIds), ...(typeof r.styles === "number" && r.styles > 1 ? { styles: r.styles } : {}) };
   }
   if (o.onProduct && typeof o.onProduct === "object") {
     const p = o.onProduct as { productPaths?: unknown; pinIds?: unknown };
