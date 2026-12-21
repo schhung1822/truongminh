@@ -186,10 +186,12 @@ async function onProductSourceUrl(on: OnProductRef): Promise<string> {
 /**
  * Ảnh tham chiếu của một ảnh "gắn logo lên sản phẩm" (D146, D194): 1 = hình nguồn, 2 = ảnh sản phẩm (bản đã vẽ khung đỏ nếu
  * người dùng vẽ khung; ảnh tải lên, mẫu Pinterest, hoặc ảnh sản phẩm do AI tạo). Không gửi logo gốc hay ảnh chất liệu.
- * Sản phẩm là ảnh AI đang tạo thì trả `wait`: ảnh này chờ rồi hỏi lại.
+ * Sản phẩm do AI TỰ VẼ theo mô tả (`generate`) thì chỉ có hình nguồn: AI vẽ và gắn trong cùng một ảnh.
+ * Sản phẩm là ảnh AI đang tạo (bản hai bước cũ) thì trả `wait`: ảnh này chờ rồi hỏi lại.
  */
 async function onProductInputUrls(img: { id: string; layoutSnapshot: unknown }, on: OnProductRef): Promise<{ urls: string[] } | { wait: true }> {
   const sourceUrl = await onProductSourceUrl(on);
+  if (on.generate) return { urls: [sourceUrl] };
   if (on.markerPath) return { urls: [sourceUrl, await ensureStoredImageUrl(on.markerPath, "Ảnh sản phẩm")] };
   if (on.pinId) {
     const pin = await db.pinterestPin.findUnique({ where: { id: on.pinId } });

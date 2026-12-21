@@ -90,7 +90,7 @@ function SourceTile({ item, on, onToggle, checker }: { item: SourceItem; on: boo
 /**
  * Form "Gắn logo lên sản phẩm" (D146, mở rộng D194): 1. chọn HÌNH NGUỒN (ảnh của phiên, logo gốc, mẫu Yêu thích, ảnh tải lên),
  * 2. chọn SẢN PHẨM (ảnh tải lên, mẫu Pinterest, ảnh sản phẩm AI đã tạo, hoặc mô tả để AI tự tạo) và chỗ gắn cho từng sản phẩm,
- * 3. xác nhận. Mỗi (hình x sản phẩm) ra một ảnh; sản phẩm AI tự tạo tốn thêm một ảnh.
+ * 3. xác nhận. Mỗi (hình x sản phẩm) ra một ảnh; sản phẩm AI tự vẽ cũng chỉ một ảnh (vẽ và gắn cùng lúc).
  */
 export function OnProductForm({
   parentSessionId,
@@ -135,13 +135,13 @@ export function OnProductForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- chỉ nạp kho mẫu một lần lúc mở trang
   }, []);
 
-  const count = countOnProductImages(
+  const total = countOnProductImages(
     sources.length,
     products.map((p) => p.product),
   );
-  const problem = sources.length > 0 && products.length > 0 ? validateOnProductRequest({ sourceCount: sources.length, productCount: products.length, generatedCount: count.generated }) : null;
-  const overQuota = quota !== null && count.total > quota.left;
-  const cost = estimateCost(imageModel, Array<string>(count.total).fill(resolution));
+  const problem = sources.length > 0 && products.length > 0 ? validateOnProductRequest({ sourceCount: sources.length, productCount: products.length }) : null;
+  const overQuota = quota !== null && total > quota.left;
+  const cost = estimateCost(imageModel, Array<string>(total).fill(resolution));
   const canStart = sources.length > 0 && products.length > 0 && !problem && !overQuota && !pending && !uploading;
   const pins = products.flatMap((p) => (p.product.kind === "pin" ? [{ id: p.product.pinId, title: p.label, sourceImageUrl: p.url! } satisfies PickerPin] : []));
   const editingItem = products.find((p) => p.key === editing) ?? null;
@@ -396,7 +396,7 @@ export function OnProductForm({
                 <PlusIcon /> Thêm sản phẩm AI tạo
               </Button>
             </div>
-            <p className="text-sm text-muted-foreground">AI tạo một ảnh sản phẩm trơn trước (tốn thêm một ảnh), rồi gắn các hình đã chọn lên đúng vùng bạn chọn. Ảnh sản phẩm đó dùng lại được ở lượt sau.</p>
+            <p className="text-sm text-muted-foreground">AI vẽ sản phẩm theo mô tả và gắn hình đã chọn lên đúng vùng bạn chọn trong cùng một ảnh, không tốn thêm lượt. Mỗi hình ra một ảnh sản phẩm riêng.</p>
           </section>
 
           {options.productImages.length > 0 && (
@@ -463,14 +463,8 @@ export function OnProductForm({
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <p className="text-base">
-            <b>{sources.length}</b> hình × <b>{products.length}</b> sản phẩm = <b>{count.composites}</b> ảnh
-            {count.generated > 0 && (
-              <>
-                {" "}
-                + <b>{count.generated}</b> ảnh sản phẩm AI tạo = <b>{count.total}</b> ảnh
-              </>
-            )}
-            {showCost && count.total > 0 && <span className="text-amber-700"> · {formatCostLabel(cost)}</span>}
+            <b>{sources.length}</b> hình × <b>{products.length}</b> sản phẩm = <b>{total}</b> ảnh
+            {showCost && total > 0 && <span className="text-amber-700"> · {formatCostLabel(cost)}</span>}
             {quota && <span className="text-muted-foreground"> · còn {quota.left} lượt hôm nay</span>}
           </p>
           {problem && (
@@ -481,7 +475,7 @@ export function OnProductForm({
           {overQuota && (
             <Alert variant="destructive">
               <AlertDescription>
-                Bạn còn {quota!.left} lượt nhưng cần {count.total} lượt. Hãy chọn ít hình hoặc ít sản phẩm hơn.
+                Bạn còn {quota!.left} lượt nhưng cần {total} lượt. Hãy chọn ít hình hoặc ít sản phẩm hơn.
               </AlertDescription>
             </Alert>
           )}

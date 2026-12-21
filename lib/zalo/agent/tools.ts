@@ -1240,13 +1240,20 @@ async function runPlan(ctx: ToolCtx, exec: PlanExec): Promise<string> {
       for (const pinId of exec.pinIds) products.push({ kind: "pin", pinId, ...place });
       if (exec.generate) products.push({ kind: "generate", description: exec.generate, ...place });
       const sources: OnProductSource[] = [...exec.sourceImageIds.map((imageId) => ({ kind: "image", imageId }) as const), ...(exec.extraSources ?? []), ...(exec.useLogo ? [{ kind: "logo", logoId: logo.id } as const] : [])];
+      if (exec.sourceMessageId) {
+        // ảnh gửi kèm lệnh là hình cần gắn: lưu vào kho của thương hiệu rồi gắn như ảnh bất kỳ
+        const sent = await storeChatImage(exec.sourceMessageId, logo.brandId, "hình cần gắn");
+        if ("error" in sent) return sent.error;
+        sources.unshift({ kind: "path", path: sent.key });
+      }
       // cùng hàm với trang "Gắn logo lên sản phẩm" trên web
       const r = await createOnProductSession(user, { parentSessionId: exec.parentSessionId, logoId: logo.id, sources, products, productName: exec.productName, note: exec.note });
       if (!r.sessionId) return r.error ?? "Em chưa bắt đầu được việc này.";
-      await startTask(ctx, "DESIGN", r.sessionId, { logoId: logo.id, imageMessageId: exec.productMessageId });
+      await startTask(ctx, "DESIGN", r.sessionId, { logoId: logo.id, imageMessageId: exec.productMessageId ?? exec.sourceMessageId ?? null });
       const count = await db.generatedImage.count({ where: { sessionId: r.sessionId } });
-      const made = exec.generate ? " (em tạo ảnh sản phẩm trước rồi mới gắn)" : "";
-      return `Dạ em nhận rồi ạ. Đang gắn logo ${await brandOf(logo.id)} lên sản phẩm${made}: ${count} ảnh, khoảng vài phút. ${DONE_TAIL}`;
+      const what = exec.sourceMessageId ? "hình vừa gửi" : `logo ${await brandOf(logo.id)}`;
+      const made = exec.generate ? ` (sản phẩm em tự vẽ theo mô tả "${exec.generate}", logo gắn ngay trong ảnh)` : "";
+      return `Dạ em nhận rồi ạ. Đang gắn ${what} lên sản phẩm${made}: ${count} ảnh, khoảng vài phút. ${DONE_TAIL}`;
     }
     case "care_publish": {
       const r = await publishPost(exec.postId);
@@ -1990,7 +1997,7 @@ const taoLogoTheoMau: ToolDef<RefLogoArgs> = {
   },
 };
 
-type OnProductArgs = { anh: number[]; mau_so: number[]; mau: string[]; phien?: string; logo?: string; san_pham?: string; vi_tri?: string; tu_tao?: boolean; ghi_chu?: string };
+type OnProductArgs = { anh: number[]; mau_so: number[]; mau: string[]; phien?: string; logo?: string; hinh_gui?: boolean; san_pham?: string; vi_tri?: string; tu_tao?: boolean; ghi_chu?: string };
 
 /** Phiên "logo theo mẫu" mà lệnh gắn lên sản phẩm nói tới: theo mã P, hoặc lượt gần nhất bot làm trong cuộc chat. */
 async function refLogoSessionFor(ctx: ToolCtx, phien: string | undefined): Promise<{ id: string; logoId: string; createdAt: Date } | { error: string }> {
@@ -2025,15 +2032,16 @@ const PRODUCT_IMAGE_WINDOW_MS = 10 * 60_000;
 
 const ganLogoLenSanPham: ToolDef<OnProductArgs> = {
   name: "gan_logo_len_san_pham",
-  usage: "anh[số ảnh logo theo mẫu], mau_so[số MẪU in trên ảnh cách điệu/thiết kế em vừa gửi], mau[mã M], phien: mã P, logo: mã L hoặc tên thương hiệu (gắn LOGO GỐC), san_pham, vi_tri, tu_tao, ghi_chu",
+  usage: "anh[số ảnh logo theo mẫu], mau_so[số MẪU in trên ảnh cách điệu/thiết kế em vừa gửi], mau[mã M], phien: mã P, logo: mã L hoặc tên thương hiệu (gắn LOGO GỐC), hinh_gui, san_pham, vi_tri, tu_tao, ghi_chu",
   description:
-    'Gắn logo lên sản phẩm ("gắn logo lên áo này", "ghép ảnh 2 vào sản phẩm này", "gắn mẫu 3 lên áo này", "gắn logo gốc Gió lên túi này", "tự tạo ảnh áo thun trắng rồi gắn logo Gió lên ngực trái"). HÌNH GẮN, chọn một trong ba: (a) MẪU cách điệu / thiết kế theo SỐ IN TRÊN ẢNH của lượt ảnh em gửi gần nhất: mau_so ("mẫu 3", "mẫu số 2 và 5" → [3] / [2,5]); (b) ảnh logo ĐÃ TẠO bằng tao_logo_theo_mau: anh = số ảnh ("ảnh 2" → [2]; bỏ trống = mọi ảnh của lượt đó; phien = mã P, bỏ trống = lượt gần nhất); (c) họ nói "logo gốc" / nêu tên thương hiệu, hoặc chưa có lượt nào: logo (mã L hoặc tên thương hiệu). SẢN PHẨM: ảnh gửi KÈM lời nhắn này, ảnh họ trả lời (reply) vào, hoặc ảnh vừa gửi ngay trước lệnh (ảnh cũ trong cuộc chat không tự lấy), và/hoặc mẫu Pinterest (mau); họ bảo tự tạo / vẽ sản phẩm: tu_tao = true và san_pham là mô tả ("áo thun trắng cổ tròn"). san_pham = tên hoặc mô tả sản phẩm; vi_tri = chỗ gắn đúng lời họ ("ngực trái", "góc trên bên phải, nhỏ"); ghi_chu = dặn thêm. Chương trình tự hỏi xác nhận khi cần, đừng tự hỏi trước.',
+    'Gắn logo lên sản phẩm ("gắn logo lên áo này", "ghép ảnh 2 vào sản phẩm này", "gắn mẫu 3 lên áo này", "gắn logo gốc Gió lên túi này", "tự tạo ảnh áo thun trắng rồi gắn logo Gió lên ngực trái", gửi ảnh logo kèm "xem hình logo này gắn trên tay áo khoác gió"). HÌNH GẮN, chọn một trong bốn: (a) MẪU cách điệu / thiết kế theo SỐ IN TRÊN ẢNH của lượt ảnh em gửi gần nhất: mau_so ("mẫu 3", "mẫu số 2 và 5" → [3] / [2,5]); (b) ảnh logo ĐÃ TẠO bằng tao_logo_theo_mau: anh = số ảnh ("ảnh 2" → [2]; bỏ trống = mọi ảnh của lượt đó; phien = mã P, bỏ trống = lượt gần nhất); (c) họ nói "logo gốc" / nêu tên thương hiệu, hoặc chưa có lượt nào: logo (mã L hoặc tên thương hiệu); (d) ẢNH GỬI KÈM lời nhắn (hoặc ảnh họ reply) chính là hình cần gắn khi họ gọi nó là "hình này", "logo này", "mẫu này" và nói sản phẩm bằng lời ("hình logo này gắn trên tay áo khoác gió"): hinh_gui = true, san_pham = mô tả sản phẩm; khi đó ảnh gửi kèm KHÔNG phải sản phẩm. SẢN PHẨM: ảnh gửi KÈM lời nhắn này (khi họ gọi nó là "áo này", "sản phẩm này"), ảnh họ trả lời (reply) vào, hoặc ảnh vừa gửi ngay trước lệnh (ảnh cũ trong cuộc chat không tự lấy), và/hoặc mẫu Pinterest (mau); không có ảnh sản phẩm thì em TỰ VẼ sản phẩm theo san_pham ngay trong ảnh gắn (không tốn thêm lượt): họ bảo tự tạo / vẽ sản phẩm thì tu_tao = true và san_pham là mô tả ("áo thun trắng cổ tròn"). san_pham = tên hoặc mô tả sản phẩm; vi_tri = chỗ gắn đúng lời họ ("ngực trái", "tay dưới", "góc trên bên phải, nhỏ"); ghi_chu = dặn thêm. Chương trình tự hỏi xác nhận khi cần, đừng tự hỏi trước.',
   schema: z.object({
     anh: list(z.coerce.number().int().min(1).max(99), 24),
     mau_so: numbersArg,
     mau: list(text(20).min(1), ON_PRODUCT_MAX_PRODUCTS),
     phien: opt(20),
     logo: opt(NAME_ARG_MAX),
+    hinh_gui: flag,
     san_pham: opt(PRODUCT_DESCRIPTION_MAX),
     vi_tri: opt(200),
     tu_tao: flag,
@@ -2062,13 +2070,22 @@ const ganLogoLenSanPham: ToolDef<OnProductArgs> = {
       }
       if (!batchLogoId) return { final: "Lượt ảnh đó không còn logo trong hệ thống nên em không gắn được ạ." };
     }
+    // (d) ảnh gửi kèm lệnh là hình cần gắn: logo chỉ để biết thương hiệu / thư mục chứa ảnh, không gắn logo gốc và không lấy
+    //     ảnh của lượt logo theo mẫu nào
+    const sentIsSource = !!args.hinh_gui;
     if (args.logo) {
       const l = await resolveLogo(ctx, args.logo);
       if ("error" in l) return l;
       logoId = l.id;
-      useLogo = true;
+      useLogo = !sentIsSource;
     } else if (batchLogoId) {
       logoId = batchLogoId;
+    } else if (sentIsSource) {
+      const fb = folderOf(ctx) ? await folderDefaultLogo(ctx) : null;
+      const last = fb && !("error" in fb) ? null : await latestTask(ctx.chat.chatId);
+      if (fb && !("error" in fb)) logoId = fb.id;
+      else if (last?.logoId && Date.now() - last.createdAt.getTime() <= DESIGN_CONTEXT_MAX_AGE_MS && (await inFolder(ctx, last.logoId))) logoId = last.logoId;
+      else return { final: "Hình này của khách / thương hiệu nào ạ? Anh/chị nói tên thương hiệu (ví dụ: gắn hình này của Gió lên áo khoác gió) để em xếp ảnh vào đúng chỗ." };
     } else {
       const p = await refLogoSessionFor(ctx, args.phien);
       if ("error" in p) {
@@ -2101,55 +2118,69 @@ const ganLogoLenSanPham: ToolDef<OnProductArgs> = {
       if (missing.length > 0) return { final: `Lượt làm logo theo mẫu đó chỉ có ảnh ${pieces.map((p) => p.number).join(", ")}, không có ảnh ${missing.join(", ")}. Anh/chị nói lại số ảnh logo muốn gắn giúp em ạ.` };
       if (wanted.length > 0) pieces = pieces.filter((p) => wanted.includes(p.number));
     }
-    const sourceCount = pieces.length + extraSources.length + (useLogo ? 1 : 0);
-
-    // 2. SẢN PHẨM: ảnh gửi gần nhất (sau khi phiên logo được tạo, vì ảnh cũ hơn là ảnh mẫu hoặc logo của chính lượt đó), mẫu
-    //    Pinterest, hoặc AI tự tạo theo mô tả
+    // 2. ẢNH TRONG CUỘC CHAT: ảnh gửi gần nhất (sau khi phiên logo được tạo, vì ảnh cũ hơn là ảnh mẫu hoặc logo của chính lượt đó)
+    //    là SẢN PHẨM, hoặc là HÌNH CẦN GẮN khi họ gọi nó là "hình này" (hinh_gui). Ảnh phải được CHỈ ĐỊNH: gửi kèm chính lời nhắn
+    //    này, trả lời (reply) vào ảnh, hoặc vừa gửi trong ít phút trước lệnh. Ảnh cũ hơn trong cuộc chat (mẫu, catalog, ảnh khách
+    //    gửi từ trước) không tự lấy: muốn dùng thì reply vào ảnh đó.
     const { images: recent, lostAt } = await recentImageMessages(ctx.chat, 1, ctx.staff, ctx.pinnedImage);
     const since = parent?.createdAt.getTime() ?? 0;
-    // Ảnh sản phẩm phải được CHỈ ĐỊNH: gửi kèm chính lời nhắn này, trả lời (reply) vào ảnh, hoặc vừa gửi trong ít phút trước lệnh.
-    // Ảnh cũ hơn trong cuộc chat (mẫu, catalog, ảnh khách gửi từ trước) không tự lấy: muốn dùng thì reply vào ảnh đó.
     const isFresh = (at: Date) => Date.now() - at.getTime() <= PRODUCT_IMAGE_WINDOW_MS;
     const pinnedLost = !!ctx.pinnedImage && !ctx.pinnedImage.mediaPath;
-    if (lostAt && (isFresh(lostAt) || pinnedLost) && args.mau.length === 0 && !args.tu_tao && lostAt.getTime() > since) return { final: lostImageText(lostAt) };
+    if (lostAt && (isFresh(lostAt) || pinnedLost) && (sentIsSource || (args.mau.length === 0 && !args.tu_tao)) && lostAt.getTime() > since) return { final: lostImageText(lostAt) };
     const latest = recent[0];
     const designated = !!latest && (latest.id === ctx.pinnedImage?.id || latest.id === ctx.messageId);
+    const chosen = latest && (designated || isFresh(latest.createdAt)) && latest.createdAt.getTime() > since ? latest : null;
+    // ảnh gửi kèm là hình cần gắn: lưu vào kho rồi gắn như ảnh bất kỳ (tấm logo thành phẩm hay tệp logo đều được)
+    const sourceMsg = sentIsSource ? chosen : null;
+    if (sentIsSource && !sourceMsg) {
+      return { final: `Em chưa thấy hình nào gửi kèm lệnh này để gắn ạ. Anh/chị gửi ảnh logo kèm lời nhắn (ví dụ "gắn hình này lên áo khoác gió, tay dưới")${ctx.isGroup ? " và nhớ tag em" : ""}, hoặc trả lời vào ảnh logo đã gửi giúp em.` };
+    }
     // gắn logo gốc: ảnh vừa gửi có thể chính là ảnh logo đã được lưu thành logo của khách (không phải sản phẩm)
-    const madeLogo = latest && useLogo && !parent ? await logoMadeFrom(latest.id) : null;
+    const madeLogo = chosen && !sentIsSource && useLogo && !parent ? await logoMadeFrom(chosen.id) : null;
     // họ bảo tự tạo ảnh sản phẩm thì không lấy ảnh trong cuộc chat làm sản phẩm
-    const productMsg = latest && !args.tu_tao && (designated || isFresh(latest.createdAt)) && latest.createdAt.getTime() > since && !madeLogo ? latest : null;
+    const productMsg = chosen && !sentIsSource && !args.tu_tao && !madeLogo ? chosen : null;
+    const sourceCount = pieces.length + extraSources.length + (useLogo ? 1 : 0) + (sourceMsg ? 1 : 0);
     const pinIds: string[] = [];
     for (const m of args.mau) {
       const r = resolveRef(ctx.thread.state, m, "M");
       if ("error" in r) return r;
       if (!pinIds.includes(r.id)) pinIds.push(r.id);
     }
+    // 3. SẢN PHẨM: ảnh đã chỉ định, mẫu Pinterest, hoặc AI TỰ VẼ theo mô tả ngay trong ảnh gắn (không tốn thêm lượt): khi họ bảo
+    //    tự tạo, hoặc khi ảnh gửi kèm là hình cần gắn và họ nói sản phẩm bằng lời
     const productName = clean(args.san_pham, PRODUCT_DESCRIPTION_MAX) ?? "";
-    const generate = args.tu_tao && !productMsg ? productName : "";
+    const generate = !productMsg && (args.tu_tao || (sentIsSource && pinIds.length === 0)) ? productName : "";
     if (args.tu_tao && !productMsg && !productName) return { final: "Anh/chị mô tả sản phẩm muốn em tự tạo giúp em ạ (ví dụ: áo thun trắng cổ tròn, túi vải bố, mũ lưỡi trai đen)." };
+    if (sentIsSource && pinIds.length === 0 && !productName) return { final: "Hình này gắn lên sản phẩm gì ạ? Anh/chị mô tả sản phẩm (ví dụ: áo khoác gió xanh đậm, túi vải bố) để em tự vẽ rồi gắn, hoặc gửi ảnh sản phẩm kèm lời nhắn giúp em." };
     if (!productMsg && pinIds.length === 0 && !generate) {
       return {
         final: `Em chưa thấy ảnh sản phẩm nào gửi kèm lệnh này${parent ? " (sau khi có ảnh logo)" : ""}; ảnh cũ trong cuộc chat em không tự lấy. Anh/chị gửi ảnh sản phẩm kèm lời nhắn "gắn logo lên sản phẩm này"${ctx.isGroup ? " (nhớ tag em)" : ""}, hoặc trả lời vào ảnh sản phẩm đã gửi, hoặc bảo em tự tạo ảnh sản phẩm (ví dụ "tự tạo ảnh áo thun trắng rồi gắn") giúp em ạ.`,
       };
     }
     const products: Pick<OnProductProduct, "kind">[] = [...(productMsg ? [{ kind: "upload" as const }] : []), ...pinIds.map(() => ({ kind: "pin" as const })), ...(generate ? [{ kind: "generate" as const }] : [])];
-    const invalid = validateOnProductRequest({ sourceCount, productCount: products.length, generatedCount: generate ? 1 : 0 });
+    const invalid = validateOnProductRequest({ sourceCount, productCount: products.length });
     if (invalid) return { final: `${invalid} Anh/chị nói rõ số ảnh logo muốn gắn (ví dụ "gắn ảnh 1 và 2") giúp em ạ.` };
-    if (productMsg && (await db.zaloBotTask.findFirst({ where: { ...tasksOf(ctx.chat.chatId), kind: "DESIGN", status: "RUNNING", imageMessageId: productMsg.id }, select: { id: true } }))) {
+    const chatImage = productMsg ?? sourceMsg;
+    if (chatImage && (await db.zaloBotTask.findFirst({ where: { ...tasksOf(ctx.chat.chatId), kind: "DESIGN", status: "RUNNING", imageMessageId: chatImage.id }, select: { id: true } }))) {
       return { final: "Em đang gắn logo lên sản phẩm này rồi ạ, xong em gửi ngay." };
     }
 
-    // 3. VỊ TRÍ: vùng / cỡ đọc được từ lời nói đi vào vị trí; nguyên văn lời nói vẫn vào ghi chú cho AI đọc ("ngực trái" là bộ phận sản phẩm)
+    // 4. VỊ TRÍ: vùng / cỡ đọc được từ lời nói đi vào vị trí; nguyên văn lời nói vẫn vào ghi chú cho AI đọc ("ngực trái" là bộ phận sản phẩm)
     const where = clean(args.vi_tri, 200) ?? "";
     const placement = where ? placementFromText(where) : undefined;
     const note = [where ? `Vị trí gắn: ${where}` : "", clean(args.ghi_chu, 1000) ?? ""].filter(Boolean).join(". ").slice(0, 1000);
 
-    const tasks = countOnProductImages(sourceCount, products).total;
+    const tasks = countOnProductImages(sourceCount, products);
     const what =
-      [pieces.length ? `${pieces.length} ảnh logo (ảnh ${pieces.map((p) => p.number).join(", ")})` : "", extraSources.length ? `${extraSources.length} mẫu (số ${[...new Set(args.mau_so)].join(", ")})` : "", useLogo ? "logo gốc" : ""]
+      [
+        sourceMsg ? `hình gửi lúc ${clock(sourceMsg.createdAt)}` : "",
+        pieces.length ? `${pieces.length} ảnh logo (ảnh ${pieces.map((p) => p.number).join(", ")})` : "",
+        extraSources.length ? `${extraSources.length} mẫu (số ${[...new Set(args.mau_so)].join(", ")})` : "",
+        useLogo ? "logo gốc" : "",
+      ]
         .filter(Boolean)
         .join(" và ") || "logo gốc";
-    const onWhat = [productMsg ? `ảnh sản phẩm gửi lúc ${clock(productMsg.createdAt)}` : "", pinIds.length ? `${pinIds.length} mẫu Pinterest` : "", generate ? `ảnh sản phẩm em tự tạo (${generate})` : ""].filter(Boolean).join(" và ");
+    const onWhat = [productMsg ? `ảnh sản phẩm gửi lúc ${clock(productMsg.createdAt)}` : "", pinIds.length ? `${pinIds.length} mẫu Pinterest` : "", generate ? `sản phẩm em tự vẽ (${generate})` : ""].filter(Boolean).join(" và ");
     const extra = [productName && !generate ? `sản phẩm: ${productName}` : "", where ? `vị trí: ${where}${placement ? ` (${placementLabel(placement)})` : ""}` : "", args.ghi_chu ? `ghi chú: ${preview(args.ghi_chu, 120)}` : ""].filter(Boolean).join("; ");
     return planOrRun(
       ctx,
@@ -2161,6 +2192,7 @@ const ganLogoLenSanPham: ToolDef<OnProductArgs> = {
           sourceImageIds: pieces.map((p) => p.id),
           useLogo,
           ...(extraSources.length ? { extraSources } : {}),
+          sourceMessageId: sourceMsg?.id ?? null,
           productMessageId: productMsg?.id ?? null,
           pinIds,
           generate: generate || null,
@@ -2169,9 +2201,9 @@ const ganLogoLenSanPham: ToolDef<OnProductArgs> = {
           note,
         },
         tasks,
-        summary: `Em sẽ gắn ${what} của ${await brandOf(logoId)} lên ${onWhat}: ${tasks} ảnh${generate ? " (gồm 1 ảnh sản phẩm tự tạo)" : ""}${extra ? ` (${extra})` : ""}.`,
+        summary: `Em sẽ gắn ${what} của ${await brandOf(logoId)} lên ${onWhat}: ${tasks} ảnh${extra ? ` (${extra})` : ""}.`,
       },
-      { inferred: true, oldImage: !!productMsg && isStaleImage(productMsg.createdAt) },
+      { inferred: true, oldImage: !!chatImage && isStaleImage(chatImage.createdAt) },
     );
   },
 };

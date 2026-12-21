@@ -44,9 +44,9 @@ describe("validateOnProductRequest", () => {
     expect(validateOnProductRequest({ sourceCount: 3, productCount: 8 })).toBeNull();
   });
 
-  it("sản phẩm AI tự tạo (D194) tính thêm một ảnh mỗi sản phẩm", () => {
-    expect(validateOnProductRequest({ sourceCount: 3, productCount: 8, generatedCount: 1 })).toContain("25 ảnh (gồm 1 ảnh sản phẩm AI tự tạo)");
-    expect(validateOnProductRequest({ sourceCount: 2, productCount: 2, generatedCount: 2 })).toBeNull();
+  it("quá giới hạn ảnh mỗi lượt thì nói rõ số ảnh", () => {
+    expect(validateOnProductRequest({ sourceCount: 4, productCount: 8 })).toContain("Sẽ tạo 32 ảnh");
+    expect(validateOnProductRequest({ sourceCount: 2, productCount: 2 })).toBeNull();
   });
 });
 

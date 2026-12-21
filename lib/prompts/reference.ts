@@ -226,11 +226,50 @@ export function renderOnProductPrompt(input: { productName: string; note: string
     `IMAGE 2 = THE PRODUCT PHOTO${name ? ` (${name})` : ""}. Keep the product and the whole scene as they are: the same product, shape, colour, material, camera angle, framing, lighting and background. Change nothing except what is needed to attach the logo.`,
     `TASK: create one realistic product photo: the product of image 2 with the logo of image 1 attached to it, shown once only.`,
     `Placement: ${placement} Show it once only.`,
-    `${piece[0].toUpperCase()}${piece.slice(1)} must belong to the scene: it follows the product's surface (same perspective, curvature and folds), is lit by the scene's own light${source === "artwork" ? "" : " and casts a natural contact shadow"}, and is attached the way such a mark really is${source === "artwork" ? "" : " (sewn, heat-pressed or glued flat)"}. It never floats above the product and never looks like a flat graphic pasted over the photo.`,
+    attachRule(source, piece),
     "If the product photo already shows another logo, brand name or label, our logo takes its place where that fits; remove any other brand's logo or wording from the product and leave clean material there.",
     `Extra notes from the sales team: ${note || "none"}`,
     `FINAL CHECK before answering: (1) the product, scene, angle and background are those of image 2; (2) the logo is exactly that of image 1, shown once${input.marker ? ", inside the marked area, and the red dashed rectangle itself is gone" : ""}; (3) no other brand's mark remains on the product.`,
-    "Do not write any other text, numbers or captions in the image. The letters of the logo are the only text.",
+    NO_OTHER_TEXT,
+  ].join("\n\n");
+}
+
+/** Câu dặn tấm logo phải thuộc về khung cảnh (theo bề mặt, ánh sáng, cách gắn thật), dùng chung cho hai lời dặn gắn. */
+function attachRule(source: OnProductSourceKind, piece: string): string {
+  return `${piece[0].toUpperCase()}${piece.slice(1)} must belong to the scene: it follows the product's surface (same perspective, curvature and folds), is lit by the scene's own light${source === "artwork" ? "" : " and casts a natural contact shadow"}, and is attached the way such a mark really is${source === "artwork" ? "" : " (sewn, heat-pressed or glued flat)"}. It never floats above the product and never looks like a flat graphic pasted over the photo.`;
+}
+
+const NO_OTHER_TEXT = "Do not write any other text, numbers or captions in the image. The letters of the logo are the only text.";
+
+/**
+ * Lời dặn gắn hình lên SẢN PHẨM DO AI TỰ VẼ theo mô tả (D194, bản MỘT BƯỚC): chỉ gửi một ảnh (hình nguồn); AI vừa vẽ sản phẩm
+ * vừa gắn hình trong cùng một ảnh, không tốn thêm ảnh sản phẩm trơn. `placement` chỉ có vùng và cỡ (chưa có ảnh để vẽ khung);
+ * khung (nếu có) bị bỏ qua. Chỗ gắn nói bằng bộ phận sản phẩm ("tay dưới áo khoác") đi trong `note`.
+ */
+export function renderOnGeneratedProductPrompt(input: { description: string; note: string; source?: OnProductSourceKind; placement?: LogoPlacement }): string {
+  const description = clean(input.description);
+  const note = clean(input.note);
+  const source = input.source ?? "any";
+  const piece = source === "artwork" ? "the logo mark" : "the piece";
+  const p = input.placement ?? {};
+  const where = placementWords(p.zone || p.size ? { ...(p.zone ? { zone: p.zone } : {}), ...(p.size ? { size: p.size } : {}) } : undefined, false);
+  const naturalSpot = `attach ${piece} where a brand label or logo naturally sits on this kind of product, at a realistic size for such a label: clearly readable, never covering most of the product.`;
+  const placement = where
+    ? `${where}${note ? " Also follow the sales team's notes below." : ""}`
+    : note
+      ? `Follow the sales team's notes below. Where they do not say, ${naturalSpot}`
+      : `${naturalSpot[0].toUpperCase()}${naturalSpot.slice(1)}`;
+  return [
+    "ONE IMAGE IS GIVEN: the logo. The product is NOT in any image; you create it from the description below.",
+    SOURCE_ROLE[source],
+    `THE PRODUCT: ${description || "a plain product"}. Create it as one realistic product photo for a sales catalogue: one product only, shown whole, in a natural pose for this kind of item (a garment on an invisible form or laid flat, a bag standing, a cap seen from the front), on a clean neutral light background with soft studio light and a slight contact shadow. Colours and materials as described; if not stated, use a plain mid-tone colour and the material usual for this product. It must look like a real photograph, not a 3D render or illustration. The side where the logo goes faces the camera and is clearly visible.`,
+    `TASK: create one realistic product photo: that product with the logo of image 1 attached to it, shown once only.`,
+    `Placement: ${placement} Show it once only.`,
+    attachRule(source, piece),
+    "The product carries no other logo, brand name, label, badge, print or wording: our logo is its only mark.",
+    `Extra notes from the sales team: ${note || "none"}`,
+    "FINAL CHECK before answering: (1) the product matches the description and is otherwise plain; (2) the logo is exactly that of image 1, shown once, at the requested place; (3) no other brand's mark is on the product.",
+    NO_OTHER_TEXT,
   ].join("\n\n");
 }
 

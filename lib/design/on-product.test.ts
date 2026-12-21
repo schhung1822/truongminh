@@ -55,9 +55,9 @@ describe("parseProducts", () => {
 });
 
 describe("countOnProductImages / productLabel", () => {
-  it("đếm ảnh ghép và ảnh sản phẩm AI tạo", () => {
-    expect(countOnProductImages(2, [{ kind: "upload" }, { kind: "generate" }, { kind: "generate" }])).toEqual({ composites: 6, generated: 2, total: 8 });
-    expect(countOnProductImages(0, [])).toEqual({ composites: 0, generated: 0, total: 0 });
+  it("đếm ảnh: mỗi hình x mỗi sản phẩm; sản phẩm AI tự vẽ không tốn thêm ảnh", () => {
+    expect(countOnProductImages(2, [{ kind: "upload" }, { kind: "generate" }, { kind: "generate" }])).toBe(6);
+    expect(countOnProductImages(0, [])).toBe(0);
   });
 
   it("nhãn sản phẩm", () => {

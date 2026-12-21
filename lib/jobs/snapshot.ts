@@ -86,6 +86,8 @@ export type LayoutSnapshot = {
       productPath?: string;
       pinId?: string;
       productImageId?: string;
+      /** sản phẩm do AI TỰ VẼ theo mô tả này trong cùng ảnh với logo (D194 một bước): không có ảnh sản phẩm nào gửi AI */
+      generate?: string;
       placement?: LogoPlacement;
       markerPath?: string;
     };

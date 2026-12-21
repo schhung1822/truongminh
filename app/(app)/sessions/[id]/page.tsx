@@ -188,7 +188,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
                 ) : null,
               )}
               {onProduct.generated.map((desc, n) => (
-                <span key={n} className="rounded-md border bg-muted px-2 py-1 text-xs" title="AI tự tạo ảnh sản phẩm theo mô tả này rồi mới gắn">
+                <span key={n} className="rounded-md border bg-muted px-2 py-1 text-xs" title="AI vẽ sản phẩm theo mô tả này và gắn logo trong cùng một ảnh">
                   AI tạo: {desc}
                 </span>
               ))}

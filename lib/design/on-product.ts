@@ -10,7 +10,7 @@ import { parsePlacement, type LogoPlacement } from "./placement";
  *  - path: một ảnh bất kỳ đã nằm trong kho của thương hiệu: ảnh sale tải lên, hoặc ảnh cắt riêng một mẫu trong Yêu thích (D190).
  * SẢN PHẨM:
  *  - upload: ảnh sản phẩm tải lên; pin: mẫu trong kho Pinterest; image: một ảnh sản phẩm AI đã tạo ở lượt trước;
- *  - generate: chưa có ảnh, AI tự tạo ảnh sản phẩm theo mô tả rồi mới gắn (hai bước, tốn thêm một ảnh cho mỗi sản phẩm).
+ *  - generate: chưa có ảnh, AI tự vẽ sản phẩm theo mô tả và gắn hình lên trong CÙNG MỘT ảnh (không tốn thêm ảnh nào).
  * Mỗi sản phẩm có thể kèm vị trí gắn riêng (lib/design/placement.ts).
  */
 
@@ -84,11 +84,9 @@ export function parseProducts(raw: unknown): OnProductProduct[] {
   return out;
 }
 
-/** Số ảnh một lượt sẽ tạo: mỗi nguồn x mỗi sản phẩm, cộng một ảnh sản phẩm cho mỗi sản phẩm AI tự tạo. */
-export function countOnProductImages(sourceCount: number, products: Pick<OnProductProduct, "kind">[]): { composites: number; generated: number; total: number } {
-  const generated = products.filter((p) => p.kind === "generate").length;
-  const composites = sourceCount * products.length;
-  return { composites, generated, total: composites + generated };
+/** Số ảnh một lượt sẽ tạo: mỗi nguồn x mỗi sản phẩm. Sản phẩm AI tự vẽ không tốn thêm ảnh (vẽ và gắn trong cùng một ảnh). */
+export function countOnProductImages(sourceCount: number, products: Pick<OnProductProduct, "kind">[]): number {
+  return sourceCount * products.length;
 }
 
 /** Nhãn ngắn của một sản phẩm cho giao diện và câu xác nhận của bot. */

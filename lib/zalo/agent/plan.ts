@@ -104,6 +104,8 @@ export type PlanExec =
       useLogo: boolean;
       /** hình chọn theo số mẫu của lượt ảnh bot vừa gửi (mẫu cách điệu = một ô, ảnh thiết kế = cả ảnh), D194 */
       extraSources?: OnProductSource[];
+      /** ảnh gửi kèm lệnh là HÌNH CẦN GẮN ("gắn hình này lên áo khoác gió"), lưu vào kho rồi dùng như ảnh bất kỳ (D194) */
+      sourceMessageId?: string | null;
       productMessageId: string | null;
       pinIds: string[];
       generate: string | null;

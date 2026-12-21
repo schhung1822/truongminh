@@ -1,6 +1,6 @@
 import { mixAssignments } from "@/lib/design/pieces";
 import { describe, expect, it } from "vitest";
-import { REF_GROUP_MAX_LOGOS, renderOnProductPrompt, renderProductPhotoPrompt, renderRefLogoGroupPrompt, renderRefLogoMixPrompt, renderRefLogoPrompt } from "./reference";
+import { REF_GROUP_MAX_LOGOS, renderOnGeneratedProductPrompt, renderOnProductPrompt, renderProductPhotoPrompt, renderRefLogoGroupPrompt, renderRefLogoMixPrompt, renderRefLogoPrompt } from "./reference";
 
 const engraved = { printTech: "Khắc laser", technique: "khac-laser", frontColorName: "bạc gương", frontColorFamily: "bac", backColorName: "đen", backColorFamily: "den", surfaceFinish: "guong" };
 const cut = { printTech: "Cắt laser", technique: "cat-laser", frontColorName: "đỏ nhung", frontColorFamily: "do", surfaceFinish: "nhung-long" };
@@ -151,6 +151,29 @@ describe("renderOnProductPrompt", () => {
     expect(p).not.toContain("casts a natural contact shadow");
     const any = renderOnProductPrompt({ productName: "", note: "", source: "any" });
     expect(any).toContain("IMAGE 1 = THE LOGO TO APPLY. If it shows a finished logo piece");
+  });
+});
+
+describe("renderOnGeneratedProductPrompt (D194, một bước)", () => {
+  it("chỉ một ảnh là logo, sản phẩm vẽ theo mô tả, chỗ gắn theo vùng và ghi chú", () => {
+    const p = renderOnGeneratedProductPrompt({ description: " áo khoác  gió xanh đậm ", note: "Vị trí gắn: tay dưới", source: "any", placement: { zone: "bl", size: "s" } });
+    expect(p).toContain("ONE IMAGE IS GIVEN: the logo. The product is NOT in any image");
+    expect(p).toContain("IMAGE 1 = THE LOGO TO APPLY.");
+    expect(p).toContain("THE PRODUCT: áo khoác gió xanh đậm.");
+    expect(p).toContain("Placement: Place the piece in the lower-left area of the product");
+    expect(p).toContain("Size of the piece: small");
+    expect(p).toContain("Also follow the sales team's notes below.");
+    expect(p).toContain("Extra notes from the sales team: Vị trí gắn: tay dưới");
+    expect(p).not.toContain("image 2");
+    expect(p).not.toContain("RED DASHED");
+  });
+
+  it("logo gốc là tệp (artwork); khung vẽ bị bỏ qua vì chưa có ảnh; không ghi chú thì tự chọn chỗ", () => {
+    const p = renderOnGeneratedProductPrompt({ description: "mũ lưỡi trai đen", note: "", source: "artwork", placement: { box: [0.1, 0.1, 0.3, 0.3] } });
+    expect(p).toContain("IMAGE 1 = THE LOGO ARTWORK");
+    expect(p).toContain("Placement: Attach the logo mark where a brand label or logo naturally sits");
+    expect(p).not.toContain("centred about");
+    expect(p).toContain("Extra notes from the sales team: none");
   });
 });
 

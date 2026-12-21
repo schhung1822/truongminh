@@ -11,7 +11,7 @@ import { cropStylizePanel } from "@/lib/favorites/store";
 import { nearestAspect, type AspectRatio } from "@/lib/image-options";
 import { drawPlacementMarker } from "@/lib/imaging/placement-marker";
 import { DESIGN_BOARD } from "@/lib/pinterest/board-use";
-import { renderOnProductPrompt, renderProductPhotoPrompt, type OnProductSourceKind } from "@/lib/prompts/reference";
+import { renderOnGeneratedProductPrompt, renderOnProductPrompt, renderProductPhotoPrompt, type OnProductSourceKind } from "@/lib/prompts/reference";
 import { getSettings, type Settings } from "@/lib/settings";
 import { getStorage } from "@/lib/storage";
 import { isFavoriteThumbKey, isRefImageKey, refImageKey } from "@/lib/storage/keys";
@@ -29,12 +29,13 @@ import type { LayoutSnapshot } from "./snapshot";
  * sản phẩm) ra một ảnh: AI giữ nguyên sản phẩm và khung cảnh, chỉ gắn thêm logo. Phiên là phiên DESIGN ghi dấu `{ onProduct }`
  * ở aiAnalysis, có phiên cha khi mở từ một phiên (logo theo mẫu, thiết kế...), không có khi mở từ logo.
  *
- * Sản phẩm AI TỰ TẠO đi hai bước trong cùng phiên: một ảnh "sản phẩm trơn" (bản chụp ghi `design.productGen`) tạo trước, các ảnh
- * gắn trỏ tới nó bằng `productImageId` và chỉ được gửi đi khi nó đã xong (lib/jobs/process.ts). Nhờ vậy nhiều logo gắn lên cùng
- * một sản phẩm thì sản phẩm giống hệt nhau, và ảnh sản phẩm đó dùng lại được ở lượt sau (vẽ khung chọn chỗ gắn lên nó).
+ * Sản phẩm AI TỰ TẠO đi MỘT BƯỚC (chủ dự án 21/12/2026: hai bước tốn thêm một lượt): ảnh gắn ghi `onProduct.generate` = mô tả
+ * sản phẩm, chỉ gửi AI hình nguồn, lời dặn bảo AI vừa vẽ sản phẩm theo mô tả vừa gắn hình lên (renderOnGeneratedProductPrompt).
+ * Khung ảnh lấy theo khung thiết kế mặc định. Ảnh "sản phẩm trơn" riêng (`design.productGen`, bản hai bước cũ) không tạo mới
+ * nữa, chỉ còn tạo lại được và chọn lại được làm sản phẩm ở các lượt sau.
  *
  * Ảnh gửi AI: 1 = hình nguồn (ảnh GỐC AI của logo đã tạo, hoặc logo đã chuẩn bị cho AI, hoặc ảnh trong kho), 2 = ảnh sản phẩm
- * (bản đã vẽ khung đỏ nếu người dùng vẽ khung). Khung ảnh lấy theo tỉ lệ của chính ảnh sản phẩm.
+ * (bản đã vẽ khung đỏ nếu người dùng vẽ khung; không có khi AI tự vẽ sản phẩm). Khung ảnh lấy theo tỉ lệ của chính ảnh sản phẩm.
  */
 
 /** Tên "kiểu thiết kế" của ảnh khi lượt chỉ có một hình và một sản phẩm. */
@@ -61,6 +62,8 @@ export type ResolvedProduct = {
   productPath?: string;
   pinId?: string;
   productImageId?: string;
+  /** AI tự vẽ sản phẩm theo mô tả này trong cùng ảnh với logo (không có ảnh sản phẩm) */
+  generate?: string;
   aspectRatio: AspectRatio;
   placement?: LogoPlacement;
   markerPath?: string;
@@ -95,7 +98,13 @@ export function buildOnProductImage(input: {
         source: source.source,
         sourceKind: source.kind,
         ...(source.source.kind === "image" ? { sourceImageId: source.source.imageId } : {}),
-        ...(product.pinId ? { pinId: product.pinId } : product.productImageId ? { productImageId: product.productImageId } : { productPath: product.productPath }),
+        ...(product.generate
+          ? { generate: product.generate }
+          : product.pinId
+            ? { pinId: product.pinId }
+            : product.productImageId
+              ? { productImageId: product.productImageId }
+              : { productPath: product.productPath }),
         ...(product.placement ? { placement: product.placement } : {}),
         ...(product.markerPath ? { markerPath: product.markerPath } : {}),
       },
@@ -106,7 +115,9 @@ export function buildOnProductImage(input: {
     materialId: source.materialId,
     variantIndex: input.variantIndex,
     layoutSnapshot: snapshot as unknown as Prisma.InputJsonValue,
-    promptUsed: renderOnProductPrompt({ productName: input.productName, note: input.note, source: source.kind, placement: product.placement, marker: !!product.markerPath }),
+    promptUsed: product.generate
+      ? renderOnGeneratedProductPrompt({ description: product.generate, note: input.note, source: source.kind, placement: product.placement })
+      : renderOnProductPrompt({ productName: input.productName, note: input.note, source: source.kind, placement: product.placement, marker: !!product.markerPath }),
     model: input.model,
     resolution: input.resolution,
     aspectRatio: product.aspectRatio,
@@ -231,7 +242,7 @@ async function resolveSources(sources: OnProductSource[], brandId: string): Prom
  * Tra cứu các sản phẩm có ảnh sẵn (tải lên, Pinterest, ảnh AI đã tạo): kiểm tra ảnh còn đó, đo khung ảnh, vẽ khung đỏ nếu có.
  * Sản phẩm AI tự tạo được xử lý lúc ghi CSDL (phải có mã ảnh sản phẩm trước). Trả lỗi tiếng Việt khi có sản phẩm không dùng được.
  */
-async function resolveProducts(products: OnProductProduct[], brandId: string, settings: Settings): Promise<{ error: string } | { products: (ResolvedProduct | { generate: Extract<OnProductProduct, { kind: "generate" }> })[] }> {
+async function resolveProducts(products: OnProductProduct[], brandId: string, settings: Settings): Promise<{ error: string } | { products: (ResolvedProduct | { toGenerate: Extract<OnProductProduct, { kind: "generate" }> })[] }> {
   const storage = getStorage();
   const pinIds = products.flatMap((p) => (p.kind === "pin" ? [p.pinId] : []));
   const imageIds = products.flatMap((p) => (p.kind === "image" ? [p.imageId] : []));
@@ -244,11 +255,11 @@ async function resolveProducts(products: OnProductProduct[], brandId: string, se
   if (pins.length !== pinIds.length) return { error: "Có mẫu Pinterest đã chọn không còn trong kho mẫu dùng để tạo ảnh. Hãy chọn lại mẫu." };
   if (images.length !== imageIds.length) return { error: "Có ảnh sản phẩm AI đã tạo không còn dùng được (đã tạo lại hoặc bị xóa). Hãy chọn lại." };
 
-  const out: (ResolvedProduct | { generate: Extract<OnProductProduct, { kind: "generate" }> })[] = [];
+  const out: (ResolvedProduct | { toGenerate: Extract<OnProductProduct, { kind: "generate" }> })[] = [];
   const counts = { upload: 0, pin: 0, image: 0 };
   for (const p of products) {
     if (p.kind === "generate") {
-      out.push({ generate: p });
+      out.push({ toGenerate: p });
       continue;
     }
     counts[p.kind] += 1;
@@ -287,8 +298,8 @@ async function resolveProducts(products: OnProductProduct[], brandId: string, se
 }
 
 /**
- * Tạo phiên "gắn logo lên sản phẩm": mỗi (hình nguồn x sản phẩm) một ảnh PENDING kèm lượt dùng; sản phẩm AI tự tạo thêm một ảnh
- * sản phẩm trơn tạo trước. Việc gọi AI chạy sau (kickSession). Mở từ một phiên (`parentSessionId`) hoặc từ logo (`logoId`).
+ * Tạo phiên "gắn logo lên sản phẩm": mỗi (hình nguồn x sản phẩm) một ảnh PENDING kèm lượt dùng; sản phẩm AI tự vẽ cũng chỉ một
+ * ảnh (vẽ và gắn cùng lúc). Việc gọi AI chạy sau (kickSession). Mở từ một phiên (`parentSessionId`) hoặc từ logo (`logoId`).
  */
 export async function createOnProductSession(
   user: SessionUser,
@@ -296,8 +307,7 @@ export async function createOnProductSession(
 ): Promise<{ error?: string; sessionId?: string }> {
   const productName = input.productName.trim().slice(0, 200);
   const note = input.note.trim().slice(0, 1000);
-  const generatedCount = input.products.filter((p) => p.kind === "generate").length;
-  const invalid = validateOnProductRequest({ sourceCount: input.sources.length, productCount: input.products.length, generatedCount });
+  const invalid = validateOnProductRequest({ sourceCount: input.sources.length, productCount: input.products.length });
   if (invalid) return { error: invalid };
 
   let parent: { id: string; logoId: string; logo: { brandId: string } } | null = null;
@@ -312,7 +322,7 @@ export async function createOnProductSession(
   const settings = await getSettings();
   const srcs = await resolveSources(input.sources, brandId);
   if ("error" in srcs) return srcs;
-  const quotaError = await assertQuota(user, countOnProductImages(srcs.sources.length, input.products).total);
+  const quotaError = await assertQuota(user, countOnProductImages(srcs.sources.length, input.products));
   if (quotaError) return { error: quotaError };
   const prods = await resolveProducts(input.products, brandId, settings);
   if ("error" in prods) return prods;
@@ -351,20 +361,14 @@ export async function createOnProductSession(
       return image.id;
     };
 
-    // ảnh sản phẩm trơn tạo trước (variantIndex nhỏ nhất, materialId null nên đứng đầu danh sách)
+    // sản phẩm AI tự vẽ: một bước, AI vẽ sản phẩm và gắn hình trong cùng ảnh (khung ảnh theo khung thiết kế mặc định)
     let n = 0;
     let genN = 0;
-    const products: ResolvedProduct[] = [];
-    for (const p of prods.products) {
-      if (!("generate" in p)) {
-        products.push(p);
-        continue;
-      }
+    const products: ResolvedProduct[] = prods.products.map((p) => {
+      if (!("toGenerate" in p)) return p;
       genN += 1;
-      const imageId = await createImage(buildProductGenImage({ description: p.generate.description, placement: p.generate.placement, variantIndex: n, imageNumber: n + 1, aspectRatio: settings.designAspectRatio, ...common }));
-      n += 1;
-      products.push({ productImageId: imageId, aspectRatio: settings.designAspectRatio, ...(p.generate.placement ? { placement: p.generate.placement } : {}), label: generated.length > 1 ? `AI tạo ${genN}` : "AI tạo" });
-    }
+      return { generate: p.toGenerate.description, aspectRatio: settings.designAspectRatio, ...(p.toGenerate.placement ? { placement: p.toGenerate.placement } : {}), label: generated.length > 1 ? `AI tạo ${genN}` : "AI tạo" };
+    });
     for (const source of srcs.sources) {
       for (const product of products) {
         await createImage(buildOnProductImage({ source, product, styleName: styleNameOf(source, product.label), variantIndex: n, imageNumber: n + 1, ...common }));
@@ -404,6 +408,7 @@ export async function rebuildOnProductImage(old: {
       productPath: on.productPath,
       pinId: on.pinId,
       productImageId: on.productImageId,
+      generate: on.generate,
       aspectRatio: old.aspectRatio as AspectRatio,
       placement: on.placement,
       markerPath: on.markerPath,
