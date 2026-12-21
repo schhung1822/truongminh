@@ -1,6 +1,6 @@
 import { mixAssignments } from "@/lib/design/pieces";
 import { describe, expect, it } from "vitest";
-import { REF_GROUP_MAX_LOGOS, renderOnProductPrompt, renderRefLogoGroupPrompt, renderRefLogoMixPrompt, renderRefLogoPrompt } from "./reference";
+import { REF_GROUP_MAX_LOGOS, renderOnProductPrompt, renderProductPhotoPrompt, renderRefLogoGroupPrompt, renderRefLogoMixPrompt, renderRefLogoPrompt } from "./reference";
 
 const engraved = { printTech: "Khắc laser", technique: "khac-laser", frontColorName: "bạc gương", frontColorFamily: "bac", backColorName: "đen", backColorFamily: "den", surfaceFinish: "guong" };
 const cut = { printTech: "Cắt laser", technique: "cat-laser", frontColorName: "đỏ nhung", frontColorFamily: "do", surfaceFinish: "nhung-long" };
@@ -110,22 +110,58 @@ describe("renderRefLogoPrompt", () => {
 describe("renderOnProductPrompt", () => {
   it("ảnh 1 là tấm logo đã tạo, ảnh 2 là sản phẩm, giữ nguyên sản phẩm và khung cảnh", () => {
     const p = renderOnProductPrompt({ productName: "", note: "" });
-    expect(p).toContain("Reference image 1 is a photo of the finished logo piece");
-    expect(p).toContain("Reference image 2 is the product photo.");
-    expect(p).toContain("Keep the product and the whole scene as they are");
-    expect(p).toContain("Placement: attach the piece where a brand label");
+    expect(p.startsWith("TWO IMAGES, TWO ROLES.")).toBe(true);
+    expect(p).toContain("IMAGE 1 = THE LOGO PIECE: a photo of the finished logo piece");
+    expect(p).toContain("IMAGE 2 = THE PRODUCT PHOTO. Keep the product and the whole scene as they are");
+    expect(p).toContain("Placement: Attach the piece where a brand label");
     expect(p).toContain("Extra notes from the sales team: none");
+    expect(p.split("\n\n").at(-2)).toMatch(/^FINAL CHECK before answering:/);
   });
 
   it("ghi tên sản phẩm và ưu tiên vị trí trong ghi chú của sale", () => {
     const p = renderOnProductPrompt({ productName: "  áo khoác   gió ", note: "gắn ở ngực trái" });
-    expect(p).toContain("Reference image 2 is the product photo (áo khoác gió).");
-    expect(p).toContain("Placement: follow the sales team's notes below.");
+    expect(p).toContain("IMAGE 2 = THE PRODUCT PHOTO (áo khoác gió).");
+    expect(p).toContain("Placement: Follow the sales team's notes below. Where they do not say, attach the piece");
     expect(p).toContain("Extra notes from the sales team: gắn ở ngực trái");
   });
 
   it("dặn bỏ logo của thương hiệu khác trên sản phẩm mẫu", () => {
     expect(renderOnProductPrompt({ productName: "", note: "" })).toContain("remove any other brand's logo or wording");
+  });
+
+  it("khung đã vẽ trên ảnh (D194): dặn đặt vào khung đỏ, khung không được hiện; có ghi chú thì theo thêm ghi chú", () => {
+    const p = renderOnProductPrompt({ productName: "túi vải", note: "logo hơi nghiêng theo quai", placement: { box: [0.2, 0.3, 0.5, 0.5] }, marker: true });
+    expect(p).toContain("Placement: A RED DASHED RECTANGLE has been drawn on image 2.");
+    expect(p).toContain("Also follow the sales team's notes below.");
+    expect(p).not.toContain("where a brand label or logo naturally sits");
+    expect(p).toContain("the red dashed rectangle itself is gone");
+  });
+
+  it("vùng và cỡ bằng lời khi không có khung", () => {
+    const p = renderOnProductPrompt({ productName: "", note: "", placement: { zone: "tl", size: "s" } });
+    expect(p).toContain("Placement: Place the piece in the upper-left area of the product as it appears in the photo");
+    expect(p).toContain("Size of the piece: small");
+    expect(p).not.toContain("RED DASHED");
+  });
+
+  it("nguồn là logo gốc (artwork): dặn in / thêu hình lên như một dấu hiệu thật, không bê tấm nền của tệp", () => {
+    const p = renderOnProductPrompt({ productName: "", note: "", source: "artwork" });
+    expect(p).toContain("IMAGE 1 = THE LOGO ARTWORK: the customer's logo as a flat digital file");
+    expect(p).toContain("Placement: Attach the logo mark where a brand label");
+    expect(p).not.toContain("casts a natural contact shadow");
+    const any = renderOnProductPrompt({ productName: "", note: "", source: "any" });
+    expect(any).toContain("IMAGE 1 = THE LOGO TO APPLY. If it shows a finished logo piece");
+  });
+});
+
+describe("renderProductPhotoPrompt (D194)", () => {
+  it("ảnh sản phẩm trơn theo mô tả, không logo, chừa mặt sẽ gắn", () => {
+    const p = renderProductPhotoPrompt({ description: " áo thun  trắng cổ tròn ", placement: { zone: "tl", size: "s" } });
+    expect(p).toContain("Create one realistic product photo for a sales catalogue: áo thun trắng cổ tròn.");
+    expect(p).toContain("NO logo, brand name, label, badge");
+    expect(p).toContain("especially the upper-left area of the product");
+    expect(p).not.toContain("Extra notes");
+    expect(renderProductPhotoPrompt({ description: "mũ lưỡi trai đen", note: "chất vải kaki" })).toContain("Extra notes from the sales team: chất vải kaki");
   });
 });
 

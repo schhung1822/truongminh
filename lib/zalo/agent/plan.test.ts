@@ -96,7 +96,7 @@ describe("việc chờ xác nhận", () => {
 
   it("làm logo theo ảnh mẫu và gắn logo lên sản phẩm (D147) là việc tạo ảnh: bot không có việc tạo ảnh thì không chạy được khi xác nhận", () => {
     expect(execCapability({ kind: "ref_logo", logoId: "l1", newLogo: null, sampleMessageId: "m1", materialIds: [], colorFrom: "sample", variants: 1, note: "" })).toBe("IMAGES");
-    expect(execCapability({ kind: "on_product", parentSessionId: "s1", sourceImageIds: ["i1"], productMessageId: "m2", pinIds: [], productName: "", note: "" })).toBe("IMAGES");
+    expect(execCapability({ kind: "on_product", parentSessionId: "s1", logoId: "l1", sourceImageIds: ["i1"], useLogo: false, productMessageId: "m2", pinIds: [], generate: null, productName: "", note: "" })).toBe("IMAGES");
     expect(execCapability({ kind: "care_publish", postId: "p1", groupName: "Gió" })).toBe("CARE");
   });
 

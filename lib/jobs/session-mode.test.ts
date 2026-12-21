@@ -21,7 +21,17 @@ describe("readSessionMode", () => {
   });
 
   it("đọc phiên gắn logo lên sản phẩm, bỏ giá trị lạ trong danh sách", () => {
-    expect(readSessionMode(product)).toEqual({ kind: "onProduct", productPaths: ["mockups/b1/refs/aaaaaaaaaaaaaaaa.jpg"], pinIds: ["p1"] });
+    expect(readSessionMode(product)).toEqual({ kind: "onProduct", productPaths: ["mockups/b1/refs/aaaaaaaaaaaaaaaa.jpg"], pinIds: ["p1"], productImageIds: [], generated: [] });
+  });
+
+  it("phiên gắn logo có sản phẩm AI tạo (D194): đọc ảnh sản phẩm dùng lại và các mô tả", () => {
+    expect(readSessionMode({ onProduct: { productPaths: [], pinIds: [], productImageIds: ["i1"], generated: ["áo thun trắng", 7] } })).toEqual({
+      kind: "onProduct",
+      productPaths: [],
+      pinIds: [],
+      productImageIds: ["i1"],
+      generated: ["áo thun trắng"],
+    });
   });
 
   it("đọc phiên cách điệu logo (D154), kể cả khi đi thẳng từ logo", () => {

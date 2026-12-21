@@ -8,11 +8,13 @@ import { FRAME_VERSION } from "@/lib/imaging/geometry";
 import { opaqueAiImage } from "@/lib/imaging/opaque";
 import { stitchTiles } from "@/lib/imaging/stitch";
 import { toWebp } from "@/lib/imaging/webp";
+import { drawPlacementMarker } from "@/lib/imaging/placement-marker";
 import { getStorage } from "@/lib/storage";
-import { mockupKey } from "@/lib/storage/keys";
+import { mockupKey, refImageKey } from "@/lib/storage/keys";
 import { mapLimit } from "./async";
 import { renderFinal } from "./finish";
 import { ensureStoredImageUrl, InputImageError } from "./extra-refs";
+import { PRODUCT_WAIT_MS } from "./on-product";
 import { ensurePinterestPinUrl, PinterestReferenceError } from "./pinterest-reference";
 import { finishKindOf } from "@/lib/prompts/finish";
 import { ensureLogoUrl, ensureMaterialUrl, ensureTaggedMaterialUrl, MissingReferenceFileError, missingReferenceMessage, NoReferenceError } from "./references";
@@ -149,21 +151,73 @@ async function submitTiles(img: { id: string; model: string; resolution: string 
   return true;
 }
 
+type OnProductRef = NonNullable<NonNullable<LayoutSnapshot["design"]>["onProduct"]>;
+
+/** Bản mới nhất của một ảnh đã có thể được "Tạo lại" nhiều lần: đi theo chuỗi retries tới ảnh chưa bị tạo lại. */
+async function latestVersion(imageId: string) {
+  let id = imageId;
+  for (let hops = 0; hops < 20; hops++) {
+    const next = await db.generatedImage.findFirst({ where: { parentImageId: id }, orderBy: { createdAt: "desc" }, select: { id: true } });
+    if (!next) break;
+    id = next.id;
+  }
+  return db.generatedImage.findUnique({ where: { id }, select: { id: true, status: true, originalPath: true } });
+}
+
+/** Địa chỉ hình nguồn (ảnh 1) của một ảnh gắn logo lên sản phẩm: ảnh gốc AI của ảnh đã tạo, logo đã chuẩn bị cho AI, hay ảnh trong kho. */
+async function onProductSourceUrl(on: OnProductRef): Promise<string> {
+  const source = on.source ?? (on.sourceImageId ? ({ kind: "image", imageId: on.sourceImageId } as const) : null);
+  if (!source) throw new InputImageError("Ảnh logo đã tạo dùng để gắn lên sản phẩm không tìm thấy. Hãy tạo lượt gắn mới.");
+  if (source.kind === "image") {
+    const row = await db.generatedImage.findUnique({ where: { id: source.imageId }, select: { originalPath: true } });
+    if (!row?.originalPath) throw new InputImageError("Ảnh logo đã tạo dùng để gắn lên sản phẩm không tìm thấy. Hãy tạo lượt gắn mới.");
+    return ensureStoredImageUrl(row.originalPath, "Ảnh logo đã tạo");
+  }
+  if (source.kind === "logo") {
+    const logo = await db.logo.findUnique({ where: { id: source.logoId } });
+    if (!logo) throw new InputImageError("Ảnh logo đã tạo dùng để gắn lên sản phẩm không tìm thấy: logo gốc đã bị xóa. Hãy tạo lượt gắn mới.");
+    return ensureLogoUrl(logo);
+  }
+  // mẫu cách điệu (panel) đã được cắt thành ảnh trong kho lúc tạo phiên (lib/jobs/on-product.ts), bản chụp chỉ còn đường dẫn
+  if (source.kind === "panel") throw new InputImageError("Ảnh mẫu cách điệu dùng để gắn lên sản phẩm chưa được cắt riêng. Hãy tạo lượt gắn mới.");
+  return ensureStoredImageUrl(source.path, "Ảnh logo đã tạo");
+}
+
 /**
- * Ảnh tham chiếu của một ảnh "gắn logo lên sản phẩm" (D146): 1 = ảnh GỐC AI của logo đã tạo (chưa có đầu trang, nhãn),
- * 2 = ảnh sản phẩm (ảnh người dùng tải lên, hoặc một mẫu trong kho Pinterest). Không gửi logo gốc hay ảnh chất liệu.
+ * Ảnh tham chiếu của một ảnh "gắn logo lên sản phẩm" (D146, D194): 1 = hình nguồn, 2 = ảnh sản phẩm (bản đã vẽ khung đỏ nếu
+ * người dùng vẽ khung; ảnh tải lên, mẫu Pinterest, hoặc ảnh sản phẩm do AI tạo). Không gửi logo gốc hay ảnh chất liệu.
+ * Sản phẩm là ảnh AI đang tạo thì trả `wait`: ảnh này chờ rồi hỏi lại.
  */
-async function onProductInputUrls(on: NonNullable<NonNullable<LayoutSnapshot["design"]>["onProduct"]>): Promise<string[]> {
-  const source = await db.generatedImage.findUnique({ where: { id: on.sourceImageId }, select: { originalPath: true } });
-  if (!source?.originalPath) throw new InputImageError("Ảnh logo đã tạo dùng để gắn lên sản phẩm không tìm thấy. Hãy tạo lượt gắn mới từ phiên logo theo mẫu.");
-  const pieceUrl = await ensureStoredImageUrl(source.originalPath, "Ảnh logo đã tạo");
+async function onProductInputUrls(img: { id: string; layoutSnapshot: unknown }, on: OnProductRef): Promise<{ urls: string[] } | { wait: true }> {
+  const sourceUrl = await onProductSourceUrl(on);
+  if (on.markerPath) return { urls: [sourceUrl, await ensureStoredImageUrl(on.markerPath, "Ảnh sản phẩm")] };
   if (on.pinId) {
     const pin = await db.pinterestPin.findUnique({ where: { id: on.pinId } });
     if (!pin) throw new PinterestReferenceError("Ảnh Pinterest chọn làm sản phẩm không còn trong thư viện. Hãy tạo lượt gắn mới và chọn mẫu khác.");
-    return [pieceUrl, await ensurePinterestPinUrl(pin)];
+    return { urls: [sourceUrl, await ensurePinterestPinUrl(pin)] };
+  }
+  if (on.productImageId) {
+    // ảnh sản phẩm do AI tạo (D194): theo bản mới nhất nếu nó đã được tạo lại; chưa xong thì chờ
+    const product = await latestVersion(on.productImageId);
+    if (!product) throw new InputImageError("Ảnh sản phẩm của lượt này (do AI tạo) không còn trong hệ thống. Hãy tạo lượt mới.");
+    if (product.status === "PENDING" || product.status === "PROCESSING") return { wait: true };
+    if (product.status !== "SUCCESS" || !product.originalPath) {
+      throw new InputImageError("Ảnh sản phẩm của lượt này (do AI tạo) bị lỗi nên chưa gắn được. Hãy bấm Tạo lại ở ảnh sản phẩm đó trước, rồi Tạo lại ảnh này.");
+    }
+    // người dùng đã vẽ khung lên ảnh sản phẩm AI tạo ở lượt trước nhưng bản có khung chưa có: vẽ bây giờ và ghi vào bản chụp
+    if (on.placement?.box) {
+      const brand = await db.generatedImage.findUnique({ where: { id: img.id }, select: { session: { select: { logo: { select: { brandId: true } } } } } });
+      const key = refImageKey(brand?.session.logo.brandId ?? "shared");
+      await getStorage().put(key, await drawPlacementMarker(await getStorage().get(product.originalPath), on.placement.box), { contentType: "image/jpeg" });
+      const snap = img.layoutSnapshot as LayoutSnapshot;
+      const next = { ...snap, design: { ...snap.design!, onProduct: { ...on, markerPath: key } } };
+      await db.generatedImage.update({ where: { id: img.id }, data: { layoutSnapshot: next as unknown as Prisma.InputJsonValue } });
+      return { urls: [sourceUrl, await ensureStoredImageUrl(key, "Ảnh sản phẩm")] };
+    }
+    return { urls: [sourceUrl, await ensureStoredImageUrl(product.originalPath, "Ảnh sản phẩm")] };
   }
   if (!on.productPath) throw new InputImageError("Ảnh sản phẩm của lượt này không tìm thấy trong kho. Hãy tạo lượt mới và tải ảnh lên lại.");
-  return [pieceUrl, await ensureStoredImageUrl(on.productPath, "Ảnh sản phẩm")];
+  return { urls: [sourceUrl, await ensureStoredImageUrl(on.productPath, "Ảnh sản phẩm")] };
 }
 
 /** Gửi tác vụ sang nhà cung cấp cho một ảnh PENDING. An toàn khi nhiều nơi cùng gọi (chỉ một nơi "chiếm" được). */
@@ -210,10 +264,22 @@ export async function submitImage(imageId: string): Promise<void> {
       clearDeferred(shared().throttle, imageId);
     };
 
-    // Gắn logo lên sản phẩm (D146): bộ ảnh tham chiếu hoàn toàn khác (ảnh logo đã tạo + ảnh sản phẩm)
+    // Gắn logo lên sản phẩm (D146): bộ ảnh tham chiếu hoàn toàn khác (hình nguồn + ảnh sản phẩm)
     const onProduct = img.kind === "DESIGN" ? snapshot.design?.onProduct : undefined;
     if (onProduct) {
-      await send(await onProductInputUrls(onProduct));
+      const refs = await onProductInputUrls(img, onProduct);
+      if ("wait" in refs) {
+        // chờ ảnh sản phẩm không tính vào hạn hoãn 10 phút: ảnh sản phẩm có hàng chờ và lần thử lại riêng của nó, xong là ảnh này đi ngay
+        clearDeferred(shared().throttle, imageId);
+        await deferImage(imageId, PRODUCT_WAIT_MS, "Đang chờ ảnh sản phẩm do AI tạo xong.");
+        return;
+      }
+      await send(refs.urls);
+      return;
+    }
+    // Ảnh sản phẩm trơn do AI tạo theo mô tả (D194): không có ảnh tham chiếu nào
+    if (img.kind === "DESIGN" && snapshot.design?.productGen) {
+      await send([]);
       return;
     }
 

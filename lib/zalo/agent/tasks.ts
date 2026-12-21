@@ -184,10 +184,14 @@ async function deliver(taskId: string, stillOpen: number): Promise<void> {
   const finish = (status: "DONE" | "FAILED", summary: string | null, error: string | null) =>
     db.zaloBotTask.update({ where: { id: taskId }, data: { status, summary, error, finishedAt: new Date() } });
 
-  const rows = (await db.generatedImage.findMany({
-    where: { sessionId: task.sessionId, status: "SUCCESS", retries: { none: {} }, finalPath: { not: null } },
-    select: { id: true, finalPath: true, layoutSnapshot: true, materialId: true, variantIndex: true, createdAt: true, sheet: { select: { sortOrder: true } } },
-  })) as ImgRow[];
+  const rows = (
+    (await db.generatedImage.findMany({
+      where: { sessionId: task.sessionId, status: "SUCCESS", retries: { none: {} }, finalPath: { not: null } },
+      select: { id: true, finalPath: true, layoutSnapshot: true, materialId: true, variantIndex: true, createdAt: true, sheet: { select: { sortOrder: true } } },
+    })) as ImgRow[]
+  )
+    // ảnh sản phẩm trơn do AI tự tạo (D194) chỉ là bước trung gian: không gửi vào cuộc chat, chỉ gửi ảnh đã gắn logo
+    .filter((r) => !(r.layoutSnapshot as { design?: { productGen?: unknown } } | null)?.design?.productGen);
   rows.sort(compareSessionImages);
   const failedRows = await db.generatedImage.findMany({
     where: { sessionId: task.sessionId, status: "FAILED", retries: { none: {} } },

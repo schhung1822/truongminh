@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contentTypeOf, isPublicKey, isRefImageKey, logoAiKey, logoKey, materialKey, mockupKey, randomId, refImageKey, refTagKey, refTagKeys, safeExt, slugCode, thumbKey } from "./keys";
+import { contentTypeOf, favoriteKey, isFavoriteThumbKey, isPublicKey, isRefImageKey, logoAiKey, logoKey, materialKey, mockupKey, randomId, refImageKey, refTagKey, refTagKeys, safeExt, slugCode, thumbKey } from "./keys";
 
 describe("refImageKey", () => {
   it("nằm dưới thư mục refs của thương hiệu, tên ngẫu nhiên, đuôi jpg, và công khai để AI đọc được", () => {
@@ -18,6 +18,14 @@ describe("refImageKey", () => {
     expect(isRefImageKey("mockups/brand123/refs/../../logos/x.jpg", "brand123")).toBe(false);
     expect(isRefImageKey("mockups/brand123/refs/abcdefgh12345678.jpg/x", "brand123")).toBe(false);
     expect(isRefImageKey("", "brand123")).toBe(false);
+  });
+
+  it("isFavoriteThumbKey (D194) chỉ nhận ảnh cắt Yêu thích đúng thương hiệu", () => {
+    const key = favoriteKey("brand123");
+    expect(isFavoriteThumbKey(key, "brand123")).toBe(true);
+    expect(isFavoriteThumbKey(key, "brand999")).toBe(false);
+    expect(isFavoriteThumbKey(refImageKey("brand123"), "brand123")).toBe(false);
+    expect(isFavoriteThumbKey("mockups/brand123/favorites/../x.webp", "brand123")).toBe(false);
   });
 });
 

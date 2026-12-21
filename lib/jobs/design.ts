@@ -12,7 +12,7 @@ import { MAX_STYLE_REF_PINS } from "@/lib/image-options";
 import { DESIGN_BOARD } from "@/lib/pinterest/board-use";
 import type { BuiltImage } from "./built";
 import { assertQuota, todayKey } from "./limits";
-import { rebuildOnProductImage } from "./on-product";
+import { rebuildOnProductImage, rebuildProductGenImage } from "./on-product";
 import { rebuildRefLogoImage } from "./ref-logo";
 import { rebuildStylizeImage } from "./stylize";
 import { getStyleRefPinIds, type LayoutSnapshot } from "./snapshot";
@@ -314,6 +314,7 @@ export async function rebuildDesignImage(old: {
   // hai loại ảnh của D146 và ảnh cách điệu (D154) không có kiểu thiết kế, dựng lại theo cách riêng
   const special = (old.layoutSnapshot as LayoutSnapshot).design;
   if (special?.onProduct) return rebuildOnProductImage(old);
+  if (special?.productGen) return rebuildProductGenImage(old);
   if (special?.refLogo) return rebuildRefLogoImage(old);
   if (special?.stylize) return rebuildStylizeImage(old);
   if (!old.materialId || !old.designStyleId) return { error: "Ảnh thiết kế này thiếu thông tin để tạo lại." };

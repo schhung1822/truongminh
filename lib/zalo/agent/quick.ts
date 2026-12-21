@@ -230,7 +230,7 @@ export function templateFor(topic: Exclude<TemplateTopic, "ref">, w: Where): Tem
     }
     case "product":
       return {
-        intro: join(w.lead, "📋 GẮN LOGO LÊN SẢN PHẨM (sau khi đã có ảnh logo làm theo mẫu)", `Gửi ảnh sản phẩm: ${pasteCaption(w)}, thay chỗ gắn (ví dụ: ngực trái).`),
+        intro: join(w.lead, "📋 GẮN LOGO LÊN SẢN PHẨM", `Gửi ảnh sản phẩm: ${pasteCaption(w)}, thay chỗ gắn (ví dụ: ngực trái). Chưa làm logo theo mẫu thì thêm "logo gốc <tên thương hiệu>"; chưa có ảnh sản phẩm thì nhắn "tự tạo ảnh <mô tả sản phẩm> rồi gắn logo <tên> lên <chỗ gắn>".`),
         body: "gắn logo lên sản phẩm này, vị trí [chỗ gắn]",
       };
     case "stylize":

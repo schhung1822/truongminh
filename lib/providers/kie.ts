@@ -98,15 +98,18 @@ export class KieProvider implements ImageProvider {
       if (!size) throw new ProviderFatalError(`${model.label} không hỗ trợ độ phân giải ${input.resolution}.`);
       sizeValue = size.value;
     }
+    // Không có ảnh tham chiếu (ảnh sản phẩm trơn AI tự tạo, D194): dòng GPT Image phải gọi model "text-to-image" riêng và
+    // không gửi trường ảnh tham chiếu (mảng rỗng bị kie.ai từ chối).
+    const textOnly = input.inputUrls.length === 0;
     const data = await this.call<{ taskId?: string }>(`${this.apiBase}/api/v1/jobs/createTask`, {
       method: "POST",
       headers: this.headers({ "Content-Type": "application/json" }),
       body: JSON.stringify({
-        model: input.model,
+        model: textOnly ? (model?.textToImageId ?? input.model) : input.model,
         ...(input.callbackUrl ? { callBackUrl: input.callbackUrl } : {}),
         input: {
           prompt: input.prompt,
-          [refField]: input.inputUrls,
+          ...(textOnly ? {} : { [refField]: input.inputUrls }),
           aspect_ratio: input.aspectRatio,
           [sizeField]: sizeValue,
         },

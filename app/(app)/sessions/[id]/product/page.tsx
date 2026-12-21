@@ -1,23 +1,21 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { OnProductForm } from "@/components/on-product/on-product-form";
 import { requireUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import { getQuotaInfo } from "@/lib/jobs/limits";
-import { compareSessionImages } from "@/lib/jobs/order";
+import { loadOnProductOptions } from "@/lib/jobs/on-product-options";
 import { readSessionMode } from "@/lib/jobs/session-mode";
-import type { LayoutSnapshot } from "@/lib/jobs/snapshot";
 import { getSettings } from "@/lib/settings";
-import { fileUrl } from "@/lib/storage";
-import { OnProductForm, type PieceOption } from "./on-product-form";
 
 export const metadata: Metadata = { title: "Gắn logo lên sản phẩm" };
 
 /**
- * Gắn logo đã tạo lên sản phẩm (D146), mở từ một phiên "logo theo mẫu tham chiếu". `?i=id1,id2` là các ảnh logo chọn sẵn.
- * Đang đứng ở một lượt gắn (phiên con) thì chuyển về trang này của phiên logo gốc để gắn thêm sản phẩm khác.
+ * Gắn hình lên sản phẩm (D146, mở rộng D194), mở từ một phiên ảnh: ảnh đã tạo của phiên là hình nguồn chính, kèm logo gốc, mẫu
+ * Yêu thích và ảnh tải lên. `?i=id1,id2` là các ảnh chọn sẵn. Đang đứng ở một lượt gắn (phiên con) thì chuyển về trang này của
+ * phiên gốc; lượt gắn mở thẳng từ logo thì về trang gắn từ logo.
  */
 export default async function OnProductPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ i?: string }> }) {
   const user = await requireUser();
@@ -26,68 +24,43 @@ export default async function OnProductPage({ params, searchParams }: { params: 
 
   const session = await db.consultSession.findUnique({
     where: { id },
-    include: {
-      logo: { include: { brand: { include: { customer: true } } } },
-      images: {
-        where: { status: "SUCCESS", originalPath: { not: null }, retries: { none: {} } },
-        select: { id: true, layoutSnapshot: true, createdAt: true, finalPath: true, materialId: true, variantIndex: true, sheet: { select: { sortOrder: true } } },
-      },
-    },
+    select: { id: true, type: true, parentId: true, logoId: true, aiAnalysis: true, logo: { select: { brand: { select: { id: true, name: true, customerId: true, customer: { select: { name: true } } } } } } },
   });
   if (!session) notFound();
   const mode = readSessionMode(session.aiAnalysis);
-  if (mode?.kind === "onProduct" && session.parentId) redirect(`/sessions/${session.parentId}/product`);
-  if (session.type !== "DESIGN" || mode?.kind !== "refLogo") notFound();
-
-  const [quota, settings] = await Promise.all([getQuotaInfo(user), getSettings()]);
-  const pieces: PieceOption[] = [...session.images]
-    .sort(compareSessionImages)
-    .filter((img) => !!img.finalPath)
-    .map((img, n) => {
-      const snap = img.layoutSnapshot as unknown as LayoutSnapshot;
-      return { id: img.id, label: `Ảnh ${snap.imageNumber ?? n + 1} · ${snap.title}`, url: fileUrl(img.finalPath)! };
-    });
-  const wanted = new Set((i ?? "").split(",").filter(Boolean));
-  const initialSelected = pieces.filter((p) => wanted.has(p.id)).map((p) => p.id);
+  if (mode?.kind === "onProduct") redirect(session.parentId ? `/sessions/${session.parentId}/product` : `/sessions/product?logoId=${encodeURIComponent(session.logoId)}`);
+  // phiên catalog (ảnh nhiều ô) không có hình để gắn: muốn gắn thì đi từ logo
+  if (session.type !== "DESIGN") redirect(`/sessions/product?logoId=${encodeURIComponent(session.logoId)}`);
 
   const brand = session.logo.brand;
+  const [quota, settings, options] = await Promise.all([getQuotaInfo(user), getSettings(), loadOnProductOptions({ brandId: brand.id, customerId: brand.customerId, sessionId: session.id })]);
+  const wanted = new Set((i ?? "").split(",").filter(Boolean));
+  const initialSelected = options.pieces.filter((p) => wanted.has(p.id)).map((p) => p.id);
+
   return (
     <div className="flex flex-col gap-6">
       <div>
         <p className="text-sm text-muted-foreground">
           <Link href={`/sessions/${session.id}`} className="underline">
-            ← Về phiên logo theo mẫu
+            ← Về phiên ảnh
           </Link>
         </p>
         <h1 className="text-2xl font-semibold">Gắn logo lên sản phẩm</h1>
         <p className="text-muted-foreground">
-          {brand.name} · {brand.customer.name}. Chọn ảnh logo vừa tạo, rồi tải ảnh sản phẩm lên hoặc chọn mẫu sản phẩm có sẵn trong kho Pinterest. AI giữ nguyên sản phẩm trong ảnh
-          và gắn tấm logo lên.
+          {brand.name} · {brand.customer.name}. Chọn hình cần gắn (ảnh vừa tạo, logo gốc, ảnh bất kỳ), chọn sản phẩm (ảnh thật, mẫu Pinterest, hoặc để AI tự tạo) và chỉ chỗ gắn. AI giữ
+          nguyên sản phẩm trong ảnh và gắn hình lên đúng chỗ.
         </p>
       </div>
-
-      {pieces.length === 0 ? (
-        <Alert>
-          <AlertDescription>
-            Phiên này chưa có ảnh logo nào hoàn thành nên chưa gắn lên sản phẩm được.{" "}
-            <Link href={`/sessions/${session.id}`} className="underline">
-              Quay lại phiên
-            </Link>
-            .
-          </AlertDescription>
-        </Alert>
-      ) : (
-        <OnProductForm
-          parentSessionId={session.id}
-          logoId={session.logoId}
-          pieces={pieces}
-          initialSelected={initialSelected.length > 0 ? initialSelected : pieces.length === 1 ? [pieces[0].id] : []}
-          resolution={settings.designResolution}
-          imageModel={settings.imageModel}
-          quota={quota}
-          showCost={getEnv().IMAGE_PROVIDER === "kie"}
-        />
-      )}
+      <OnProductForm
+        parentSessionId={session.id}
+        logoId={session.logoId}
+        options={options}
+        initialSelected={initialSelected.length > 0 ? initialSelected : options.pieces.length === 1 ? [options.pieces[0].id] : []}
+        resolution={settings.designResolution}
+        imageModel={settings.imageModel}
+        quota={quota}
+        showCost={getEnv().IMAGE_PROVIDER === "kie"}
+      />
     </div>
   );
 }

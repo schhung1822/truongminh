@@ -356,7 +356,7 @@ export function SessionResults({
                 <ShirtIcon /> {isOnProduct ? "Gắn lên sản phẩm khác" : "Gắn logo lên sản phẩm"}
               </Link>
               <span className="text-sm text-muted-foreground">
-                {isOnProduct ? "Chọn ảnh logo và sản phẩm khác để gắn tiếp." : "Tải ảnh sản phẩm lên hoặc chọn mẫu trong kho Pinterest để xem logo trên sản phẩm thật."}
+                {isOnProduct ? "Chọn hình và sản phẩm khác để gắn tiếp." : "Gắn ảnh vừa tạo (hoặc logo gốc) lên ảnh sản phẩm thật, mẫu Pinterest, hoặc để AI tự tạo ảnh sản phẩm; vẽ khung để chỉ chỗ gắn."}
               </span>
             </div>
           )}

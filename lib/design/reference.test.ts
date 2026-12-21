@@ -43,6 +43,11 @@ describe("validateOnProductRequest", () => {
     expect(validateOnProductRequest({ sourceCount: 5, productCount: 5 })).toContain("25 ảnh");
     expect(validateOnProductRequest({ sourceCount: 3, productCount: 8 })).toBeNull();
   });
+
+  it("sản phẩm AI tự tạo (D194) tính thêm một ảnh mỗi sản phẩm", () => {
+    expect(validateOnProductRequest({ sourceCount: 3, productCount: 8, generatedCount: 1 })).toContain("25 ảnh (gồm 1 ảnh sản phẩm AI tự tạo)");
+    expect(validateOnProductRequest({ sourceCount: 2, productCount: 2, generatedCount: 2 })).toBeNull();
+  });
 });
 
 describe("pieceAspect", () => {

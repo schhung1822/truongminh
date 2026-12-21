@@ -39,14 +39,18 @@ export function validateRefLogoRequest(input: { logoCount: number; materialCount
 /** Số ảnh sản phẩm tối đa cho một lượt gắn logo (ảnh tải lên và mẫu Pinterest cộng lại). */
 export const ON_PRODUCT_MAX_PRODUCTS = 8;
 
-/** Kiểm tra thông số "gắn logo lên sản phẩm": mỗi logo đã tạo x mỗi sản phẩm ra một ảnh. */
-export function validateOnProductRequest(input: { sourceCount: number; productCount: number }): string | null {
-  if (input.sourceCount < 1) return "Vui lòng chọn ít nhất một ảnh logo đã tạo.";
-  if (input.productCount < 1) return "Vui lòng tải lên ảnh sản phẩm hoặc chọn mẫu sản phẩm trong kho Pinterest.";
+/**
+ * Kiểm tra thông số "gắn logo lên sản phẩm": mỗi nguồn hình x mỗi sản phẩm ra một ảnh; sản phẩm AI tự tạo (D194) tốn thêm
+ * một ảnh mỗi sản phẩm (`generatedCount`, nằm trong productCount).
+ */
+export function validateOnProductRequest(input: { sourceCount: number; productCount: number; generatedCount?: number }): string | null {
+  if (input.sourceCount < 1) return "Vui lòng chọn ít nhất một hình để gắn (ảnh logo đã tạo, logo gốc hoặc ảnh tải lên).";
+  if (input.productCount < 1) return "Vui lòng tải lên ảnh sản phẩm, chọn mẫu sản phẩm trong kho Pinterest hoặc mô tả sản phẩm để AI tự tạo.";
   if (input.productCount > ON_PRODUCT_MAX_PRODUCTS) return `Một lượt gắn tối đa ${ON_PRODUCT_MAX_PRODUCTS} sản phẩm.`;
-  const total = input.sourceCount * input.productCount;
+  const generated = Math.max(0, Math.min(input.generatedCount ?? 0, input.productCount));
+  const total = input.sourceCount * input.productCount + generated;
   if (total > MAX_DESIGN_IMAGES) {
-    return `Sẽ tạo ${total} ảnh, vượt giới hạn ${MAX_DESIGN_IMAGES} ảnh mỗi lượt. Hãy chọn ít logo hoặc ít sản phẩm hơn.`;
+    return `Sẽ tạo ${total} ảnh${generated ? ` (gồm ${generated} ảnh sản phẩm AI tự tạo)` : ""}, vượt giới hạn ${MAX_DESIGN_IMAGES} ảnh mỗi lượt. Hãy chọn ít hình hoặc ít sản phẩm hơn.`;
   }
   return null;
 }

@@ -1,3 +1,5 @@
+import type { OnProductSource } from "@/lib/design/on-product";
+import type { LogoPlacement } from "@/lib/design/placement";
 import type { LabelPos, LabelStyle } from "@/lib/imaging/label-pos";
 import type { VariantLetter } from "@/lib/materials/variants";
 
@@ -70,11 +72,25 @@ export type LayoutSnapshot = {
       extraText?: string;
     };
     /**
-     * Ảnh "gắn logo lên sản phẩm" (D146): `sourceImageId` là ảnh logo đã tạo (GeneratedImage.id, lấy ảnh gốc AI của nó), sản
-     * phẩm là ảnh tải lên (`productPath`) hoặc một mẫu Pinterest (`pinId`). Ảnh tham chiếu gửi AI: 1 = ảnh logo, 2 = ảnh
-     * sản phẩm; KHÔNG gửi lại logo gốc hay chất liệu. Xem lib/jobs/on-product.ts.
+     * Ảnh "gắn logo lên sản phẩm" (D146, mở rộng D194). Nguồn hình: `source` (ảnh AI đã tạo, logo gốc, hay ảnh trong kho); ảnh
+     * cũ trước D194 chỉ có `sourceImageId` (= source kiểu image). Sản phẩm: ảnh tải lên (`productPath`), mẫu Pinterest (`pinId`),
+     * hoặc một ảnh sản phẩm do AI tạo (`productImageId`, GeneratedImage trong cùng phiên hoặc lượt trước; chờ nó xong mới gắn).
+     * `placement` là vị trí người dùng chỉ; có khung vẽ thì `markerPath` là bản sao ảnh sản phẩm đã vẽ khung đỏ, gửi thay ảnh gốc.
+     * Ảnh tham chiếu gửi AI: 1 = hình nguồn, 2 = ảnh sản phẩm (hoặc bản có khung); KHÔNG gửi lại chất liệu. Xem lib/jobs/on-product.ts.
      */
-    onProduct?: { sourceImageId: string; productPath?: string; pinId?: string };
+    onProduct?: {
+      sourceImageId?: string;
+      source?: OnProductSource;
+      /** vai của hình nguồn trong lời dặn (D194), để "Tạo lại" dùng đúng lời dặn như lúc tạo; thiếu = bản chụp cũ, là tấm logo */
+      sourceKind?: "piece" | "artwork" | "any";
+      productPath?: string;
+      pinId?: string;
+      productImageId?: string;
+      placement?: LogoPlacement;
+      markerPath?: string;
+    };
+    /** Ảnh SẢN PHẨM do AI tự tạo theo mô tả (D194), chưa có logo, để các ảnh gắn của cùng lượt dùng làm ảnh 2. */
+    productGen?: { description: string };
     /**
      * Ảnh "cách điệu logo trên chất liệu" (D154): một ảnh gồm `count` ô (lưới `cols` x `rows` BÊN TRONG ảnh AI, khác với
      * cols / rows của bản chụp vốn luôn là 1 x 1 vì ảnh chỉ có một chất liệu), mỗi ô một kiểu khắc / cắt. `ideas` trống

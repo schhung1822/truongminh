@@ -92,24 +92,33 @@ export function itemKeyOf(item: FavoriteItem): string {
  * mất, kho lỗi) thì trả null: món vẫn được lưu, giao diện hiện cả tấm ảnh thay vào.
  */
 async function cropPanel(image: { originalPath: string | null; brandId: string; snapshot: FavSnapshot }, panel: number): Promise<string | null> {
-  const grid = image.snapshot.design?.stylize;
-  if (!image.originalPath || !grid) return null;
   try {
-    const storage = getStorage();
-    const source = await storage.get(image.originalPath);
-    const meta = await sharp(source).metadata();
-    if (!meta.width || !meta.height) return null;
-    const count = Math.min(grid.cols * grid.rows, Math.max(panel + 1, grid.ideas?.length ?? 0));
-    const cell = computeCells({ width: meta.width, height: meta.height, cols: grid.cols, rows: grid.rows, count })[panel];
-    if (!cell || cell.w < 8 || cell.h < 8) return null;
-    const data = await sharp(source).extract({ left: cell.x, top: cell.y, width: cell.w, height: cell.h }).webp({ quality: WEBP_QUALITY }).toBuffer();
+    const data = await cropStylizePanel(image, panel);
+    if (!data) return null;
     const key = favoriteKey(image.brandId);
-    await storage.put(key, data, { contentType: "image/webp" });
+    await getStorage().put(key, data, { contentType: "image/webp" });
     return key;
   } catch (e) {
     console.error("Cắt mẫu cách điệu cho thư mục Yêu thích lỗi:", e);
     return null;
   }
+}
+
+/**
+ * Cắt một ô của ảnh cách điệu từ ảnh gốc AI (chưa có số và khung) thành ảnh WEBP trong bộ nhớ. Dùng cho thư mục Yêu thích và
+ * cho "gắn mẫu N lên sản phẩm" (D194). Ảnh không phải ảnh cách điệu, ô ngoài lưới, hay ảnh gốc đã mất thì null; kho lỗi thì ném.
+ */
+export async function cropStylizePanel(image: { originalPath: string | null; snapshot: FavSnapshot }, panel: number): Promise<Buffer | null> {
+  const grid = image.snapshot.design?.stylize;
+  if (!image.originalPath || !grid) return null;
+  const source = await getStorage().get(image.originalPath);
+  const meta = await sharp(source).metadata();
+  if (!meta.width || !meta.height) return null;
+  const count = Math.min(grid.cols * grid.rows, Math.max(panel + 1, grid.ideas?.length ?? 0));
+  if (panel < 0 || panel >= count) return null;
+  const cell = computeCells({ width: meta.width, height: meta.height, cols: grid.cols, rows: grid.rows, count })[panel];
+  if (!cell || cell.w < 8 || cell.h < 8) return null;
+  return sharp(source).extract({ left: cell.x, top: cell.y, width: cell.w, height: cell.h }).webp({ quality: WEBP_QUALITY }).toBuffer();
 }
 
 const isUniqueClash = (e: unknown) => typeof e === "object" && e !== null && (e as { code?: string }).code === "P2002";

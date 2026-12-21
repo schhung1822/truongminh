@@ -9,7 +9,7 @@ export const AGENT_HELP_LINES = [
   '• "Tạo ảnh cho khách Minh theo mẫu khách từng ưng": em xem lịch sử rồi làm (việc nhiều ảnh em hỏi trước).',
   '• "Số 3 và 14": cách điệu logo trên các mẫu đó (số in trên catalog vừa gửi, đánh liên tục qua mọi ảnh), mỗi mẫu một ảnh 4 kiểu khắc / cắt. Thêm "làm 12 mẫu" nếu muốn nhiều hơn, nói ngành hàng nếu không phải thời trang, hoặc "làm móc khóa" nếu muốn xem logo trên sản phẩm.',
   '• "Thích mẫu 3 và 5": lưu các mẫu khách ưng (số in trên ảnh em vừa gửi) vào thư mục Yêu thích của khách, để lần sau làm đúng gu.',
-  '• Làm logo theo ảnh mẫu: nhắn "theo mẫu", rồi gửi lần lượt ảnh mẫu, ảnh logo, tên khách và thương hiệu. Sau đó gửi ảnh sản phẩm kèm "gắn logo lên sản phẩm này".',
+  '• Làm logo theo ảnh mẫu: nhắn "theo mẫu", rồi gửi lần lượt ảnh mẫu, ảnh logo, tên khách và thương hiệu. Sau đó gửi ảnh sản phẩm KÈM "gắn logo lên sản phẩm này" hoặc "gắn mẫu 3 lên áo này" (thêm chỗ gắn: "ngực trái", "góc trên bên phải, nhỏ"); em không tự lấy ảnh cũ trong nhóm. Gửi ảnh sản phẩm kèm "gắn logo gốc Gió lên áo này" để gắn thẳng logo gốc; "tự tạo ảnh áo thun trắng rồi gắn logo Gió" nếu chưa có ảnh sản phẩm.',
   '• "Báo giá số 14, logo rộng 5 cm, 1000 cái", "tính giá mẫu vừa thiết kế, cao 3 cm" hoặc "tính giá logo Gió bằng ZY-12, rộng 4,5 cm"; xong nhắn "lưu báo giá" để lưu.',
   '• "Khách Lascote từng làm gì?", "gửi lại mẫu lần trước", "xong chưa?", "còn bao nhiêu lượt?".',
   '• Hỏi kỹ thuật: "mẫu dày 0.3 mm khắc được không?".',

@@ -121,6 +121,12 @@ export function favoriteKey(brandId: string): string {
   return `mockups/${brandId}/favorites/${randomId(16)}.webp`;
 }
 
+/** Key có đúng là ảnh cắt trong Yêu thích của thương hiệu này không (dùng làm hình nguồn gắn lên sản phẩm, D194). */
+export function isFavoriteThumbKey(key: string, brandId: string): boolean {
+  const prefix = `mockups/${brandId}/favorites/`;
+  return !!brandId && key.startsWith(prefix) && /^[a-z0-9]{16}\.webp$/.test(key.slice(prefix.length));
+}
+
 /** Key được phép công khai (đưa thẳng địa chỉ R2 cho trình duyệt và kie.ai). Còn lại đi qua /api/files có kiểm tra đăng nhập. */
 const PUBLIC_PREFIXES = ["materials/", "mockups/", "logos/"];
 export const isPublicKey = (key: string): boolean => PUBLIC_PREFIXES.some((p) => key.startsWith(p));

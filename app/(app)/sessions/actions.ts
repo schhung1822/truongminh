@@ -6,6 +6,8 @@ import { requireUser } from "@/lib/auth/dal";
 import { retryAutoCatalogSession, runAutoCatalogAnalysis, startAutoCatalogSession } from "@/lib/jobs/auto";
 import { createAllMaterialsSession, createCatalogSession, retryImage } from "@/lib/jobs/create";
 import { DEFAULT_STYLES } from "@/lib/design/stylize";
+import { ON_PRODUCT_MAX_SOURCES, parseProducts, parseSources } from "@/lib/design/on-product";
+import { ON_PRODUCT_MAX_PRODUCTS } from "@/lib/design/reference";
 import { createDesignSession } from "@/lib/jobs/design";
 import { createStylizeSession } from "@/lib/jobs/stylize";
 import { createOnProductSession } from "@/lib/jobs/on-product";
@@ -220,21 +222,24 @@ export async function createRefLogoSessionsAction(input: {
   return { ...r, sessionIds: ids };
 }
 
-/** Gắn các ảnh logo đã tạo lên ảnh sản phẩm tải lên hoặc mẫu sản phẩm trong kho Pinterest (D146). */
+/**
+ * Gắn hình (ảnh logo đã tạo, logo gốc, ảnh tải lên) lên sản phẩm (ảnh tải lên, mẫu Pinterest, ảnh sản phẩm AI đã tạo, hoặc mô tả
+ * để AI tự tạo), mỗi sản phẩm kèm vị trí gắn (D146, D194). Mở từ một phiên (`parentSessionId`) hoặc từ logo (`logoId`).
+ */
 export async function createOnProductSessionAction(input: {
-  parentSessionId: string;
-  sourceImageIds: string[];
-  productPaths: string[];
-  pinIds: string[];
+  parentSessionId?: string | null;
+  logoId?: string | null;
+  sources: unknown;
+  products: unknown;
   productName: string;
   note: string;
 }): Promise<{ error?: string; sessionId?: string }> {
   const user = await requireUser();
   const clean = {
-    parentSessionId: String(input?.parentSessionId ?? "").slice(0, 191),
-    sourceImageIds: strings(input?.sourceImageIds, 50),
-    productPaths: strings(input?.productPaths, 50),
-    pinIds: strings(input?.pinIds, 50),
+    parentSessionId: input?.parentSessionId ? String(input.parentSessionId).slice(0, 191) : null,
+    logoId: input?.logoId ? String(input.logoId).slice(0, 191) : null,
+    sources: parseSources(input?.sources).slice(0, ON_PRODUCT_MAX_SOURCES),
+    products: parseProducts(input?.products).slice(0, ON_PRODUCT_MAX_PRODUCTS),
     productName: String(input?.productName ?? ""),
     note: String(input?.note ?? ""),
   };

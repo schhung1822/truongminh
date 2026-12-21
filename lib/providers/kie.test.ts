@@ -48,6 +48,18 @@ describe("KieProvider.createTask", () => {
     expect(body.input.image_urls).toBeUndefined();
   });
 
+  it("không có ảnh tham chiếu (ảnh sản phẩm AI tự tạo, D194): GPT Image gọi model text-to-image và bỏ trường ảnh; Nano Banana giữ model", async () => {
+    const calls = mockFetch(() => ({ code: 200, data: { taskId: "t" } }));
+    await provider().createTask({ model: "gpt-image-2-5-sunburst-image-to-image", prompt: "p", inputUrls: [], aspectRatio: "1:1", resolution: "1K" });
+    const gpt = JSON.parse(calls[0].init!.body as string);
+    expect(gpt.model).toBe("gpt-image-2-5-sunburst-text-to-image");
+    expect(gpt.input).toEqual({ prompt: "p", aspect_ratio: "1:1", resolution: "1K" });
+    await provider().createTask({ model: "nano-banana-3", prompt: "p", inputUrls: [], aspectRatio: "1:1", resolution: "1K" });
+    const nano = JSON.parse(calls[1].init!.body as string);
+    expect(nano.model).toBe("nano-banana-3");
+    expect(nano.input.image_input).toBeUndefined();
+  });
+
   it("model dòng Nano Banana gửi image_input thay vì input_urls (tên trường riêng của model đó)", async () => {
     const calls = mockFetch(() => ({ code: 200, data: { taskId: "t" } }));
     await provider().createTask({ model: "nano-banana-2", prompt: "p", inputUrls: ["https://x/a.png"], aspectRatio: "1:1", resolution: "2K" });

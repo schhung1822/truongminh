@@ -36,6 +36,12 @@ export type KieModel = {
   maxPromptChars: number;
   /** số ảnh tham chiếu tối đa model nhận mỗi lượt; bỏ trống = mức chung 16 của KieProvider */
   maxRefImages?: number;
+  /**
+   * Model gửi khi tác vụ KHÔNG có ảnh tham chiếu nào (ảnh sản phẩm trơn AI tự tạo theo mô tả, D194). Dòng GPT Image của kie.ai
+   * tách "text-to-image" và "image-to-image" thành hai model; dòng Nano Banana dùng một model cho cả hai (image_input không bắt
+   * buộc). Bỏ trống = gửi chính model đó và bỏ trường ảnh tham chiếu.
+   */
+  textToImageId?: string;
   /** true = tạm ẩn khỏi ô chọn model ở Quản trị > Cấu hình (vẫn giữ thông số để bật lại sau: xóa dòng `hidden`) */
   hidden?: boolean;
   /** true = đã đọc được tài liệu API chính thức (docs.kie.ai) hoặc đang chạy thật; false = chỉ có trang giới thiệu */
@@ -48,6 +54,7 @@ const UNVERIFIED_NOTE = "Chưa đọc được tài liệu API chính thức c�
 export const KIE_MODELS: KieModel[] = [
   {
     id: "gpt-image-2-5-sunburst-image-to-image",
+    textToImageId: "gpt-image-2-5-sunburst-text-to-image",
     label: "GPT Image 2.5 Sunburst",
     maxPromptChars: 20_000,
     refField: "input_urls",
@@ -78,6 +85,7 @@ export const KIE_MODELS: KieModel[] = [
   },
   {
     id: "gpt-image-2-5-flare-image-to-image",
+    textToImageId: "gpt-image-2-5-flare-text-to-image",
     label: "GPT Image 2.5 Flare",
     hidden: true,
     maxPromptChars: 20_000,
@@ -92,6 +100,7 @@ export const KIE_MODELS: KieModel[] = [
   },
   {
     id: "gpt-image-2-image-to-image",
+    textToImageId: "gpt-image-2-text-to-image",
     label: "GPT Image 2",
     hidden: true,
     maxPromptChars: 20_000,
@@ -106,6 +115,7 @@ export const KIE_MODELS: KieModel[] = [
   },
   {
     id: "gpt-image-2-6/flare-image-to-image",
+    textToImageId: "gpt-image-2-6/flare-text-to-image",
     label: "GPT Image 2.6 Flare",
     hidden: true,
     maxPromptChars: 20_000,

@@ -55,7 +55,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
   const onProduct = mode?.kind === "onProduct" ? mode : null;
   const productPinIds = onProduct?.pinIds ?? [];
   const batchIds = refLogo ? refLogo.batch.filter((x) => x !== session.id) : [];
-  const [images, settings, quotes, samplePinRows, productPinRows, batchRows, favorites] = await Promise.all([
+  const [images, settings, quotes, samplePinRows, productPinRows, batchRows, favorites, productImageRows] = await Promise.all([
     loadSessionViews(session.id, user),
     getSettings(),
     listQuotes({ sessionId: session.id, limit: 5 }),
@@ -70,6 +70,8 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
       : [],
     // thư mục Yêu thích của khách này (D190): để tô trái tim những mẫu đã lưu
     favoriteKeys(session.logo.brand.customerId),
+    // ảnh sản phẩm AI đã tạo ở lượt trước được dùng lại làm sản phẩm của lượt này (D194)
+    onProduct && onProduct.productImageIds.length > 0 ? db.generatedImage.findMany({ where: { id: { in: onProduct.productImageIds } }, select: { id: true, finalPath: true } }) : [],
   ]);
   const samplePins = samplePinIds.map((pinId) => samplePinRows.find((p) => p.id === pinId)).filter((p): p is NonNullable<typeof p> => !!p);
   const productPins = productPinIds.map((pinId) => productPinRows.find((p) => p.id === pinId)).filter((p): p is NonNullable<typeof p> => !!p);
@@ -98,7 +100,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
         <BackButton fallbackHref={`/customers?logoId=${encodeURIComponent(session.logoId)}`} />
         {isDesign && catalogId && (
           <Link href={`/sessions/${catalogId}`} className={buttonVariants({ variant: "ghost", size: "sm" })}>
-            <ArrowLeftIcon /> {onProduct ? "Về phiên logo theo mẫu" : "Về phiên catalog"}
+            <ArrowLeftIcon /> {onProduct ? "Về phiên gốc" : "Về phiên catalog"}
           </Link>
         )}
       </div>
@@ -165,7 +167,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
               {refLogo.styles && <span className="text-muted-foreground">· Ghép {refLogo.styles} kiểu chọn từ ảnh mẫu</span>}
             </div>
           )}
-          {onProduct && (onProduct.productPaths.length > 0 || productPins.length > 0) && (
+          {onProduct && (onProduct.productPaths.length > 0 || productPins.length > 0 || productImageRows.length > 0 || onProduct.generated.length > 0) && (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
               <span className="text-muted-foreground">Sản phẩm:</span>
               {onProduct.productPaths.map((key) => (
@@ -177,6 +179,18 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
                 <a key={p.id} href={p.sourceImageUrl} target="_blank" rel="noreferrer noopener" className="block size-14 overflow-hidden rounded-md border" title={p.title ?? "Mở ảnh mẫu"}>
                   <PinThumb src={p.sourceImageUrl} alt={p.title ?? "Mẫu Pinterest"} className="size-full object-cover" loading="lazy" />
                 </a>
+              ))}
+              {productImageRows.map((img) =>
+                img.finalPath ? (
+                  <a key={img.id} href={fileUrl(img.finalPath)!} target="_blank" rel="noreferrer noopener" className="block size-14 overflow-hidden rounded-md border bg-muted" title="Ảnh sản phẩm AI đã tạo ở lượt trước">
+                    <img src={fileUrl(img.finalPath)!} alt="Ảnh sản phẩm AI đã tạo" className="size-full object-cover" />
+                  </a>
+                ) : null,
+              )}
+              {onProduct.generated.map((desc, n) => (
+                <span key={n} className="rounded-md border bg-muted px-2 py-1 text-xs" title="AI tự tạo ảnh sản phẩm theo mô tả này rồi mới gắn">
+                  AI tạo: {desc}
+                </span>
               ))}
             </div>
           )}
@@ -210,7 +224,15 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
           initialImages={images}
           canRefinish={canEditOwned(user, session.createdById)}
           designHref={catalogId && (!mode || mode.kind === "stylize") ? `/sessions/${catalogId}/design` : undefined}
-          productHref={refLogo ? `/sessions/${session.id}/product` : onProduct && session.parentId ? `/sessions/${session.parentId}/product` : undefined}
+          productHref={
+            onProduct
+              ? session.parentId
+                ? `/sessions/${session.parentId}/product`
+                : `/sessions/product?logoId=${encodeURIComponent(session.logoId)}`
+              : isDesign
+                ? `/sessions/${session.id}/product`
+                : undefined
+          }
           isDesign={isDesign}
           labelMode={settings.labelMode}
           defaultLabelPos={settings.labelPos}

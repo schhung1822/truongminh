@@ -2,6 +2,8 @@
  * Phần thuần của việc "làm theo mẫu khách từng ưng" và quy tắc xác nhận trước khi tốn lượt (docs/DECISIONS.md D129).
  * Không đụng CSDL: nhận dữ liệu lịch sử đã đọc sẵn, xếp hạng chất liệu, lập kế hoạch, viết câu hỏi xác nhận. Có test.
  */
+import type { OnProductSource } from "@/lib/design/on-product";
+import type { LogoPlacement } from "@/lib/design/placement";
 import { fold } from "../text";
 
 /** Một dấu vết cho thấy khách ưng một chất liệu. */
@@ -89,8 +91,26 @@ export type PlanExec =
       /** câu nói bot đã lấy ảnh nào làm logo, ảnh nào làm mẫu; nhắc lại trong lời nhận việc vì không còn hỏi trước (D163) */
       picked?: string;
     }
-  /** gắn các ảnh logo đã tạo lên sản phẩm (D147): sản phẩm là ảnh gửi trong cuộc chat (`productMessageId`) và/hoặc mẫu Pinterest */
-  | { kind: "on_product"; parentSessionId: string; sourceImageIds: string[]; productMessageId: string | null; pinIds: string[]; productName: string; note: string }
+  /**
+   * gắn logo lên sản phẩm (D147, mở rộng D194): hình nguồn là các ảnh logo đã tạo của phiên `parentSessionId` (`sourceImageIds`)
+   * hoặc logo gốc (`useLogo`, khi đó `logoId` bắt buộc); sản phẩm là ảnh gửi trong cuộc chat (`productMessageId`), mẫu Pinterest,
+   * hoặc mô tả để AI tự tạo ảnh sản phẩm (`generate`); `placement` = vùng / cỡ đọc từ lời nói về vị trí.
+   */
+  | {
+      kind: "on_product";
+      parentSessionId: string | null;
+      logoId: string;
+      sourceImageIds: string[];
+      useLogo: boolean;
+      /** hình chọn theo số mẫu của lượt ảnh bot vừa gửi (mẫu cách điệu = một ô, ảnh thiết kế = cả ảnh), D194 */
+      extraSources?: OnProductSource[];
+      productMessageId: string | null;
+      pinIds: string[];
+      generate: string | null;
+      placement?: LogoPlacement;
+      productName: string;
+      note: string;
+    }
   /** đăng NGAY một bài chăm sóc vào nhóm khách (D138): không tốn lượt tạo ảnh nhưng không rút lại được, nên cũng hỏi xác nhận */
   | { kind: "care_publish"; postId: string; groupName: string };
 

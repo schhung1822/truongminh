@@ -1,3 +1,4 @@
+import { placementWords, type LogoPlacement } from "@/lib/design/placement";
 import { faceWords, type FaceInfo } from "./face-words";
 import { finishKindOf } from "./finish";
 
@@ -190,21 +191,66 @@ ${range(l + 1, s)} = DESIGN${s > 1 ? "S" : ""} TO IMITATE, each cut out of a sam
   ].join("\n\n");
 }
 
+/** Nguồn hình gắn lên sản phẩm (D194): tấm logo thành phẩm đã tạo, tệp logo gốc của khách, hay ảnh bất kỳ sale đưa vào. */
+export type OnProductSourceKind = "piece" | "artwork" | "any";
+
+const SOURCE_ROLE: Record<OnProductSourceKind, string> = {
+  piece:
+    "IMAGE 1 = THE LOGO PIECE: a photo of the finished logo piece made by our workshop, lying on a plain background. Use this exact piece: the same artwork, letters, proportions, colours, material, texture, gloss, thickness, relief, border and outline. Do not redraw, restyle, recolour or simplify it, and do not add anything to it. Leave its plain background and its shadow behind: only the piece itself is used.",
+  artwork:
+    "IMAGE 1 = THE LOGO ARTWORK: the customer's logo as a flat digital file (symbol and/or lettering on a plain or transparent background). Reproduce the artwork exactly: same shapes, letterforms, proportions, spacing and colours; do not redraw, restyle or add anything. The file's background, any panel, frame or corner marks around the logo are NOT part of the artwork and must not appear. Apply the artwork to the product the way a real brand mark is made on that kind of surface (printed, embroidered, woven label, engraved, debossed or heat-pressed, whichever is natural for the material), as one neat mark.",
+  any: "IMAGE 1 = THE LOGO TO APPLY. If it shows a finished logo piece (patch, label, plate, sticker) lying or photographed on its own, use that exact piece: same artwork, material, colours, thickness and outline, leaving its background behind. If it is a flat artwork file (symbol and/or lettering on a plain or transparent background), reproduce the artwork exactly and apply it to the product the way a real brand mark is made on that surface (printed, embroidered, woven, engraved or heat-pressed). Never redraw, restyle or add anything to the logo; any background, frame or corner marks around it are not part of it.",
+};
+
 /**
  * Lời dặn "gắn logo lên sản phẩm". `productName` (không bắt buộc) là tên sản phẩm người dùng gõ, giúp AI hiểu ảnh 2;
- * `note` thường là vị trí gắn ("ngực trái", "góc dưới túi"). Không có ghi chú thì AI tự chọn chỗ một nhãn hiệu hay nằm.
+ * `note` là ghi chú tự do của sale ("ngực trái", "góc dưới túi"). `placement` (D194) là vị trí người dùng chỉ: khung đã vẽ trên
+ * ảnh (`marker` = ảnh 2 gửi AI đã có khung đỏ nét đứt), hoặc vùng và cỡ bằng lời. Không có gì thì AI tự chọn chỗ một nhãn hiệu
+ * hay nằm. `source` nói ảnh 1 là gì (mặc định tấm logo thành phẩm như trước D194).
  */
-export function renderOnProductPrompt(input: { productName: string; note: string }): string {
+export function renderOnProductPrompt(input: { productName: string; note: string; source?: OnProductSourceKind; placement?: LogoPlacement; marker?: boolean }): string {
   const name = clean(input.productName);
   const note = clean(input.note);
+  const source = input.source ?? "piece";
+  const where = placementWords(input.placement, !!input.marker);
+  const piece = source === "artwork" ? "the logo mark" : "the piece";
+  const naturalSpot = `attach ${piece} where a brand label or logo naturally sits on this kind of product, at a realistic size for such a label: clearly readable, never covering most of the product.`;
+  const placement = where
+    ? `${where}${note ? " Also follow the sales team's notes below." : ""}`
+    : note
+      ? `Follow the sales team's notes below. Where they do not say, ${naturalSpot}`
+      : `${naturalSpot[0].toUpperCase()}${naturalSpot.slice(1)}`;
   return [
-    "Create one realistic product photo: the product shown in reference image 2, with our finished logo piece from reference image 1 attached to it.",
-    "Reference image 1 is a photo of the finished logo piece made by our workshop, lying on a plain background. Use this exact piece: the same artwork, letters, proportions, colours, material, texture, gloss, thickness, relief, border and outline. Do not redraw, restyle, recolour or simplify it, and do not add anything to it. Leave its plain background and its shadow behind: only the piece itself is used.",
-    `Reference image 2 is the product photo${name ? ` (${name})` : ""}. Keep the product and the whole scene as they are: the same product, shape, colour, material, camera angle, framing, lighting and background. Change nothing except what is needed to attach the logo piece.`,
-    `Placement: ${note ? `follow the sales team's notes below. Where they do not say, ` : ""}attach the piece where a brand label or logo patch naturally sits on this kind of product, at a realistic size for such a label: clearly readable, never covering most of the product. Show the piece once only.`,
-    "The piece must belong to the scene: it follows the product's surface (same perspective, curvature and folds), is lit by the scene's own light and casts a natural contact shadow, and is attached the way such a piece really is (sewn, heat-pressed or glued flat). It never floats above the product and never looks like a flat graphic pasted over the photo.",
-    "If the product photo already shows another logo, brand name or label, our piece takes its place where that fits; remove any other brand's logo or wording from the product and leave clean material there.",
+    "TWO IMAGES, TWO ROLES. Read this first.",
+    SOURCE_ROLE[source],
+    `IMAGE 2 = THE PRODUCT PHOTO${name ? ` (${name})` : ""}. Keep the product and the whole scene as they are: the same product, shape, colour, material, camera angle, framing, lighting and background. Change nothing except what is needed to attach the logo.`,
+    `TASK: create one realistic product photo: the product of image 2 with the logo of image 1 attached to it, shown once only.`,
+    `Placement: ${placement} Show it once only.`,
+    `${piece[0].toUpperCase()}${piece.slice(1)} must belong to the scene: it follows the product's surface (same perspective, curvature and folds), is lit by the scene's own light${source === "artwork" ? "" : " and casts a natural contact shadow"}, and is attached the way such a mark really is${source === "artwork" ? "" : " (sewn, heat-pressed or glued flat)"}. It never floats above the product and never looks like a flat graphic pasted over the photo.`,
+    "If the product photo already shows another logo, brand name or label, our logo takes its place where that fits; remove any other brand's logo or wording from the product and leave clean material there.",
     `Extra notes from the sales team: ${note || "none"}`,
-    "Do not write any other text, numbers or captions in the image. The letters on the logo piece are the only text.",
+    `FINAL CHECK before answering: (1) the product, scene, angle and background are those of image 2; (2) the logo is exactly that of image 1, shown once${input.marker ? ", inside the marked area, and the red dashed rectangle itself is gone" : ""}; (3) no other brand's mark remains on the product.`,
+    "Do not write any other text, numbers or captions in the image. The letters of the logo are the only text.",
   ].join("\n\n");
+}
+
+/**
+ * Lời dặn AI TỰ TẠO ẢNH SẢN PHẨM (D194) khi khách chưa có ảnh: một tấm ảnh sản phẩm trơn, chưa có logo, chụp kiểu ảnh bán hàng,
+ * để lượt sau gắn logo lên đúng như ảnh sản phẩm thật. Không gửi ảnh tham chiếu nào (văn bản sang ảnh). `placement` chỉ để dặn
+ * chừa mặt phẳng sạch ở vùng sẽ gắn.
+ */
+export function renderProductPhotoPrompt(input: { description: string; note?: string; placement?: LogoPlacement }): string {
+  const description = clean(input.description);
+  const note = clean(input.note);
+  const zone = input.placement?.zone ? placementWords({ zone: input.placement.zone }, false).replace(/^Place the piece in /, "").replace(/ \(not the centre.*$/, "") : "";
+  return [
+    `Create one realistic product photo for a sales catalogue: ${description || "a plain product"}.`,
+    "The product is completely plain: NO logo, brand name, label, badge, print, pattern, text or decoration of any kind on it, so that a logo can be added later. One product only, shown whole, in a natural pose for this kind of item (a garment on an invisible form or laid flat, a bag standing, a cap seen from the front), on a clean neutral light background with soft studio light and a slight contact shadow.",
+    `The side where a brand mark usually sits faces the camera and is clearly visible, smooth and unobstructed${zone ? `, especially ${zone} of the product` : ""}.`,
+    `Colours and materials: as described above${description ? "" : ", otherwise neutral"}; if not stated, use a plain mid-tone colour and the material usual for this product. It must look like a real photograph, not a 3D render or illustration.`,
+    note ? `Extra notes from the sales team: ${note}` : "",
+    "Do not write any text, numbers or captions in the image.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }

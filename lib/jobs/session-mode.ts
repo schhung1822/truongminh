@@ -11,7 +11,11 @@ import { STYLIZE_LABEL } from "@/lib/design/stylize";
  * File này chỉ có kiểu và phép đọc thuần, dùng được ở máy chủ lẫn trình duyệt.
  */
 export type RefLogoMode = { kind: "refLogo"; samplePath: string; colorFrom: RefColorSource; batch: string[]; logoIds: string[]; /** ảnh ghép nhiều kiểu (D193): số mẫu đã chọn */ styles?: number };
-export type OnProductMode = { kind: "onProduct"; productPaths: string[]; pinIds: string[] };
+/**
+ * GẮN LOGO LÊN SẢN PHẨM. Từ D194 phiên không bắt buộc có phiên cha; có thêm `productImageIds` (ảnh sản phẩm AI đã tạo ở lượt
+ * trước được dùng lại) và `generated` (mô tả các sản phẩm AI tự tạo trong chính lượt này).
+ */
+export type OnProductMode = { kind: "onProduct"; productPaths: string[]; pinIds: string[]; productImageIds: string[]; generated: string[] };
 /** CÁCH ĐIỆU LOGO TRÊN CHẤT LIỆU (D154): `{ stylize: { count } }`, phiên con của một phiên catalog hoặc đi thẳng từ logo (kèm `direct: true`). */
 export type StylizeMode = { kind: "stylize"; count: number };
 export type SessionMode = RefLogoMode | OnProductMode | StylizeMode;
@@ -28,8 +32,8 @@ export function readSessionMode(raw: unknown): SessionMode | null {
     return { kind: "refLogo", samplePath: r.samplePath, colorFrom: isRefColorSource(r.colorFrom) ? r.colorFrom : "sample", batch: strings(r.batch), logoIds: strings(r.logoIds), ...(typeof r.styles === "number" && r.styles > 1 ? { styles: r.styles } : {}) };
   }
   if (o.onProduct && typeof o.onProduct === "object") {
-    const p = o.onProduct as { productPaths?: unknown; pinIds?: unknown };
-    return { kind: "onProduct", productPaths: strings(p.productPaths), pinIds: strings(p.pinIds) };
+    const p = o.onProduct as { productPaths?: unknown; pinIds?: unknown; productImageIds?: unknown; generated?: unknown };
+    return { kind: "onProduct", productPaths: strings(p.productPaths), pinIds: strings(p.pinIds), productImageIds: strings(p.productImageIds), generated: strings(p.generated) };
   }
   if (o.stylize && typeof o.stylize === "object") {
     const n = Number((o.stylize as { count?: unknown }).count);

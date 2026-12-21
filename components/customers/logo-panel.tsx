@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ImagesIcon, ListChecksIcon, XIcon } from "lucide-react";
+import { ImagesIcon, ListChecksIcon, ShirtIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 import {
   listLogoFavoritePinsAction,
@@ -82,6 +82,11 @@ export function LogoPanel({
           <Link href={`/sessions/reference?logoId=${encodeURIComponent(logoId)}`} className={buttonVariants({ variant: "outline", className: ACTION_BUTTON_CLASS })}>
             <ImagesIcon />
             <ActionLabel title="Logo theo mẫu" hint="Làm theo ảnh mẫu tham chiếu" />
+          </Link>
+          {/* Gắn logo (hoặc hình bất kỳ) lên sản phẩm, chỉ chỗ gắn (D194): mở trang riêng, không cần phiên nào trước */}
+          <Link href={`/sessions/product?logoId=${encodeURIComponent(logoId)}`} className={buttonVariants({ variant: "outline", className: ACTION_BUTTON_CLASS })}>
+            <ShirtIcon />
+            <ActionLabel title="Gắn lên sản phẩm" hint="Lên ảnh sản phẩm thật hoặc AI tự tạo" />
           </Link>
         </QuickCreate>
       </div>
