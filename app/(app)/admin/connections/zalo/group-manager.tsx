@@ -101,7 +101,7 @@ function SingleGroup({ accountId, groupId, onChanged }: { accountId: string; gro
           <p className="text-xs text-muted-foreground">{role ? "Áp dụng cho mọi nhóm của tài khoản này." : "Đang tắt: chưa nhóm nào nhận lệnh. Chọn một vai trò để trợ lý làm việc."}</p>
         </div>
         <NativeSelect id="single-role" value={role ?? ""} disabled={saving !== null} onChange={(e) => void run(group.id, () => setAccountAgentAction(accountId, e.target.value || null))} className="h-9 w-full sm:w-64">
-          <option value="">Tắt (chỉ lưu tin vào Hộp thư)</option>
+          <option value="">Tắt (trợ lý không nhận lệnh)</option>
           {AGENT_ROLES.map((r) => (
             <option key={r} value={r}>
               {BOT_ROLE_LABEL[r]}
@@ -238,7 +238,7 @@ function Manager({ account, filter, onFilter, onChanged }: { account: AccountRow
                       <span className="flex min-w-0 flex-col">
                         <span className="truncate text-sm font-medium">{g.name}</span>
                         <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-                          <span>{when(g.lastMessageAt) ?? "Chưa có tin"}</span>
+                          <span>{g.mode ? (when(g.lastMessageAt) ?? "Chưa có tin") : "Chưa bật, không lưu tin"}</span>
                           {g.mode === "CUSTOMER" && g.care?.careEnabled && <span className="text-emerald-700">· chăm sóc</span>}
                           {g.mode === "CUSTOMER" && !!g.care?.waiting && <span className="font-medium text-amber-700">· {g.care.waiting} chờ duyệt</span>}
                         </span>
@@ -343,7 +343,7 @@ function Header({ account, onChanged }: { account: AccountRow; onChanged: () => 
             Vai trò trợ lý
           </Label>
           <NativeSelect id="agent-role" value={role ?? ""} disabled={busy} onChange={(e) => void apply(() => setAccountAgentAction(account.id, e.target.value || null))} className="h-9 w-full sm:w-56">
-            <option value="">Tắt (chỉ lưu tin vào Hộp thư)</option>
+            <option value="">Tắt (trợ lý không nhận lệnh)</option>
             {AGENT_ROLES.map((r) => (
               <option key={r} value={r}>
                 {BOT_ROLE_LABEL[r]}
@@ -384,9 +384,11 @@ function GroupDetail({ group, care, busy, run, onMode, onBack }: { group: Person
         <div className="min-w-0">
           <h2 className="text-base font-semibold wrap-break-word">{group.name}</h2>
           <p className="text-xs text-muted-foreground">
-            {group.lastMessageAt ? `Tin gần nhất ${when(group.lastMessageAt)}` : "Chưa có tin"} · {group.messages7d} tin nhận trong 7 ngày
+            {group.mode
+              ? `${group.lastMessageAt ? `Tin gần nhất ${when(group.lastMessageAt)}` : "Chưa có tin"} · ${group.messages7d} tin nhận trong 7 ngày`
+              : "Nhóm chưa bật: tin và ảnh của nhóm không được lưu, tag trợ lý ở đây cũng không được trả lời. Bật trợ lý thì có hiệu lực từ tin kế tiếp."}
           </p>
-          {group.lastMessageText && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground italic">&quot;{group.lastMessageText}&quot;</p>}
+          {group.mode && group.lastMessageText && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground italic">&quot;{group.lastMessageText}&quot;</p>}
         </div>
       </div>
 

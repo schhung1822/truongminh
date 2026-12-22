@@ -5,16 +5,20 @@ import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { getStorage } from "@/lib/storage";
 import { fetchInboundImage } from "../inbound-image";
+import { getZaloSettings } from "../settings";
 import { preview } from "../text";
-import { classifyPersonalContent, personalChatId, personalMessageId, type PersonalKind } from "./classify";
+import { classifyPersonalContent, personalChatId, personalMessageId, type ClassifiedContent, type PersonalKind } from "./classify";
 import { refreshGroupNameIfStale } from "./folder";
+import { isPairRequest, keepGate, keepsMessages, unstoredNeedsAgent, type GateEntry } from "./keep";
 
 /**
- * Nhận một tin từ kết nối Zalo cá nhân: tạo hoặc cập nhật hội thoại, lưu tin (kể cả tin chính chủ gõ trên điện thoại),
- * tải ảnh về kho lưu trữ. Tin của cùng một cuộc chat được xử lý lần lượt để không tạo trùng hội thoại.
+ * Nhận một tin từ kết nối Zalo cá nhân. Chỉ cuộc chat ĐƯỢC LƯU (keep.ts, D196: nhóm đã bật trợ lý, chat riêng khi Hộp thư bật) mới
+ * có tin ghi vào CSDL và ảnh tải về kho lưu trữ (kể cả tin chính chủ gõ trên điện thoại). Nhóm chưa bật chỉ được ghi một dòng vào
+ * danh sách nhóm ở lần đầu thấy tin, rồi mọi tin sau bị bỏ qua. Tin của cùng một cuộc chat được xử lý lần lượt để không tạo trùng
+ * hội thoại.
  */
 
-const g = globalThis as unknown as { __zaloPersonalLocks?: Map<string, Promise<unknown>> };
+const g = globalThis as unknown as { __zaloPersonalLocks?: Map<string, Promise<unknown>>; __zaloPersonalInbox?: { on: boolean; until: number } };
 
 function serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const locks = (g.__zaloPersonalLocks ??= new Map());
@@ -54,11 +58,22 @@ async function downloadImage(contactId: string, msgId: string, url: string): Pro
   }
 }
 
-/** Một tin MỚI vừa được lưu (tin trùng thì không có), đủ để trợ lý quyết định có xử lý không. */
+/** Hộp thư Zalo có đang bật không (chat riêng chỉ lưu khi bật). Nhớ nửa phút để chat riêng dồn dập không hỏi cấu hình từng tin. */
+const INBOX_TTL_MS = 30_000;
+async function inboxOn(now = Date.now()): Promise<boolean> {
+  const hit = g.__zaloPersonalInbox;
+  if (hit && hit.until > now) return hit.on;
+  const s = await getZaloSettings();
+  const on = s.enabled && s.inbox;
+  g.__zaloPersonalInbox = { on, until: now + INBOX_TTL_MS };
+  return on;
+}
+
+/** Một tin vừa nhận, đủ để trợ lý quyết định có xử lý không. Tin trùng, và tin không lưu mà trợ lý cũng không cần, thì không có. */
 export type IngestedMessage = {
   contactId: string;
-  /** id dòng tin trong bảng tin nhắn */
-  messageId: string;
+  /** id dòng tin trong bảng tin nhắn; null = tin chat riêng KHÔNG lưu (Hộp thư tắt) của nhân viên hoặc lệnh ghép nối */
+  messageId: string | null;
   kind: PersonalKind;
   /** chữ gốc của tin, chưa kèm tên người gửi */
   text: string;
@@ -84,25 +99,56 @@ async function lookupThreadName(api: API, threadId: string, isGroup: boolean): P
   return { name: isGroup ? `Nhóm ${threadId.slice(-6)}` : `Zalo ${threadId.slice(-6)}`, avatar: null };
 }
 
-/** Lưu một tin. Trả về thông tin tin vừa lưu, hoặc null nếu tin đã có từ trước (Zalo gửi lại, hoặc tin do web / trợ lý gửi được dội lại). */
+const whenOf = (message: Message) => (Number(message.data.ts) > 0 ? new Date(Number(message.data.ts)) : new Date());
+
+/**
+ * Tin của cuộc chat KHÔNG lưu: không ghi gì. Tin của nhóm chưa bật dừng hẳn ở đây (kể cả tin tag tài khoản); chỉ chat riêng của
+ * nhân viên đã ghép nối và lệnh ghép nối còn được trả cho trợ lý.
+ */
+function unstored(entry: GateEntry, message: Message, isGroup: boolean, classified: ClassifiedContent): IngestedMessage | null {
+  if (!entry.contactId || message.isSelf) return null;
+  if (!unstoredNeedsAgent({ isGroup, kind: classified.kind, text: classified.text, staff: entry.staff })) return null;
+  return { contactId: entry.contactId, messageId: null, kind: classified.kind, text: classified.text, imageError: null, at: whenOf(message) };
+}
+
+/**
+ * Nhận một tin. Trả về thông tin tin đó cho trợ lý, hoặc null nếu không có gì để làm tiếp: tin đã có từ trước (Zalo gửi lại, hoặc
+ * tin do web / trợ lý gửi được dội lại), hoặc tin của cuộc chat không lưu mà trợ lý cũng không cần.
+ */
 export async function ingestPersonalMessage(accountId: string, api: API, message: Message): Promise<IngestedMessage | null> {
   const threadId = message.threadId;
   const isGroup = message.type === ThreadType.Group;
+  const data = message.data;
+  const chatId = personalChatId(accountId, threadId);
+  const incoming = !message.isSelf;
+  const classified = classifyPersonalContent(data.msgType, data.content);
+  // người lạ xin ghép nối ở chat riêng cần có dòng hội thoại, dù tin không được lưu
+  const pairRequest = !isGroup && incoming && isPairRequest(classified.kind, classified.text);
+
+  // Cuộc chat đã biết là không lưu: bỏ qua ngay, không hỏi CSDL, không xếp hàng (đây là phần lớn tin của một tài khoản cá nhân)
+  const known = keepGate().get(chatId, Date.now());
+  if (known && !(pairRequest && !known.contactId)) return unstored(known, message, isGroup, classified);
+
   return serialChat(accountId, threadId, async (): Promise<IngestedMessage | null> => {
-    const data = message.data;
-    const chatId = personalChatId(accountId, threadId);
-    const incoming = !message.isSelf;
-    const classified = classifyPersonalContent(data.msgType, data.content);
     const sender = typeof data.dName === "string" ? data.dName.trim() : "";
 
     let contact = await db.zaloContact.findUnique({ where: { chatId } });
-    if (!contact) {
+    const keep = keepsMessages({ isGroup, agentMode: contact?.agentMode, inboxOn: isGroup ? false : await inboxOn() });
+    if (!contact && (keep || isGroup || pairRequest)) {
       // người nhắn tới: tên nằm ngay trong tin; tin của chính chủ hoặc tin nhóm thì phải tra hồ sơ
       const looked = incoming && !isGroup && sender ? { name: sender, avatar: null } : await lookupThreadName(api, threadId, isGroup);
       contact = await db.zaloContact.create({
         data: { chatId, chatType: isGroup ? "GROUP" : "PRIVATE", displayName: looked.name.slice(0, 150), accountId, threadId, avatarUrl: looked.avatar, nameCheckedAt: isGroup ? new Date() : null },
       });
     }
+    if (!keep) {
+      const entry: GateEntry = { contactId: contact?.id ?? null, staff: !isGroup && contact?.role === "STAFF" };
+      keepGate().set(chatId, entry, Date.now());
+      // tên nhóm vẫn được đối chiếu thưa thớt (tên tạm thì sớm hơn) để danh sách nhóm đọc được; đổi tên nhóm đã có sự kiện riêng
+      if (isGroup && contact) void refreshGroupNameIfStale(api, contact);
+      return unstored(entry, message, isGroup, classified);
+    }
+    if (!contact) return null; // không xảy ra: cuộc chat được lưu thì đã có hoặc vừa tạo dòng hội thoại
 
     const zaloMessageId = personalMessageId(accountId, String(data.msgId));
     let mediaPath: string | null = null;
@@ -114,7 +160,7 @@ export async function ingestPersonalMessage(accountId: string, api: API, message
     }
     // trong nhóm, ghi tên người nói trước nội dung để biết ai nhắn
     const body = isGroup && incoming && sender && classified.kind === "TEXT" ? `${sender}: ${classified.text}` : classified.text;
-    const when = Number(data.ts) > 0 ? new Date(Number(data.ts)) : new Date();
+    const when = whenOf(message);
 
     let messageId: string;
     try {
@@ -136,7 +182,7 @@ export async function ingestPersonalMessage(accountId: string, api: API, message
       });
       messageId = row.id;
     } catch (e) {
-      // tin đã có (tin do web gửi được Zalo dội lại, hoặc Zalo gửi lại): bỏ qua
+      // tin đã có (tin do web gửi được Zalo dội lại, hoặc Zalo gửi lại): bỏ qua. Ảnh vừa tải về trùng tên file với lần trước nên không thừa.
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return null;
       throw e;
     }

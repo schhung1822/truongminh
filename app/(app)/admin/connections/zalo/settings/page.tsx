@@ -4,6 +4,8 @@ import { requireAdmin } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { isZaloConfigured } from "@/lib/zalo";
 import { loadAlertOverview } from "@/lib/zalo/alerts/overview";
+import { purgeState } from "@/lib/zalo/message-purge";
+import { unkeptStats } from "@/lib/zalo/personal/purge";
 import { getZaloSettings } from "@/lib/zalo/settings";
 import { cn } from "@/lib/utils";
 import { AlertSettings } from "../../../zalo/alert-settings";
@@ -51,6 +53,12 @@ const FEATURES: FeatureGroup[] = [
     ],
   },
 ];
+
+/** Số liệu lần hiện đầu của thẻ Dọn dữ liệu (các lần sau thẻ tự hỏi lại qua cleanupStatusAction). */
+async function loadCleanupStatus() {
+  const [messages, unkept] = await Promise.all([db.zaloMessage.count(), unkeptStats()]);
+  return { messages, unkept, purge: purgeState() };
+}
 
 const SECTIONS = [
   { key: "chuc-nang", label: "Bật / tắt chức năng" },
@@ -104,7 +112,7 @@ export default async function ZaloSettingsPage({ searchParams }: { searchParams:
           {section === "lenh" && <StaffSettings initial={settings} />}
           {section === "cham-soc" && <CareSettings initial={settings} tokenSet={configured} />}
           {section === "canh-bao" && <AlertSettings initial={settings} tokenSet={configured} overview={await loadAlertOverview()} />}
-          {section === "don-dep" && <CleanupCard messages={await db.zaloMessage.count()} />}
+          {section === "don-dep" && <CleanupCard initial={await loadCleanupStatus()} />}
         </div>
       </div>
     </div>

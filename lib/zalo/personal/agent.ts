@@ -24,6 +24,7 @@ import { triage } from "./triage";
  * Tài khoản cá nhân CHỈ làm việc trong nhóm; nhắn riêng với trợ lý vẫn là việc của bot. Quy tắc trong nhóm (D166), để trợ lý
  * không làm loạn nhóm:
  * 1. Mặc định mọi nhóm đều TẮT. Quản trị viên bật từng nhóm (Nhóm có khách / Nhóm nội bộ) ở Kết nối > Zalo > Zalo cá nhân.
+ *    Nhóm chưa bật: tin không được lưu và không tới đây (D196); có tag tài khoản thì trợ lý cũng im lặng hoàn toàn.
  * 2. Chỉ nhân viên đã ghép nối @tag tài khoản mới là lệnh. Khách, người lạ tag thì im; tin thường của ai cũng im.
  * 3. Tin trả lời đầu tiên của một lệnh trích dẫn đúng tin của người ra lệnh; tin báo việc xong gắn @tên người giao việc.
  * 4. Chỉ dùng ảnh do chính người ra lệnh gửi (không lấy ảnh của khách hay đồng nghiệp).
@@ -92,16 +93,11 @@ async function handleGroup(s: ZaloSettings, accountId: string, ownUid: string, g
   const staff = await db.zaloContact.findFirst({ where: { accountId, threadId: senderUid, role: "STAFF", chatType: "PRIVATE" }, select: { id: true, chatId: true } });
   if (!staff) return;
 
-  if (group.agentMode !== "CUSTOMER" && group.agentMode !== "INTERNAL") {
-    // nhóm chưa được bật: không nói gì trong nhóm (có khách đọc), chỉ nhắn riêng cho người vừa tag, mỗi nhóm mỗi người 12 giờ một lần
-    if (hints().take(`off:${group.id}:${staff.id}`, Date.now())) {
-      await sayToChat(
-        staff.chatId,
-        `Em chưa được bật trợ lý trong nhóm "${group.displayName}" nên chưa nhận lệnh ở đó. Nhờ quản trị viên bật nhóm này ở Hệ thống > Kết nối > Zalo > Zalo cá nhân > Nhóm.`,
-      );
-    }
-    return;
-  }
+  // Nhóm chưa được bật: im lặng hoàn toàn, không trả lời trong nhóm và cũng không nhắn riêng người vừa tag (chủ dự án 22/12/2026, D196).
+  // Tin của nhóm chưa bật vốn đã bị bỏ từ ingest.ts; chốt này chặn trường hợp nhóm vừa bị tắt lúc tin đang xử lý.
+  if (group.agentMode !== "CUSTOMER" && group.agentMode !== "INTERNAL") return;
+  const messageId = rec.messageId;
+  if (!messageId) return;
 
   // chốt an toàn: nhóm đang ồn (hoặc có lỗi lặp) thì không để trợ lý nói liên tục
   const now = Date.now();
@@ -117,6 +113,6 @@ async function handleGroup(s: ZaloSettings, accountId: string, ownUid: string, g
 
   // tin trả lời đầu tiên trích dẫn đúng tin của người ra lệnh (xem withReplyTo)
   await withReplyTo(quoteFromMessage(message.data), () =>
-    handleAgentMessage({ s, chat: group, isGroup: true, senderId: senderUid, kind: rec.kind, text, imageError: rec.imageError, messageId: rec.messageId, quoted }),
+    handleAgentMessage({ s, chat: group, isGroup: true, senderId: senderUid, kind: rec.kind, text, imageError: rec.imageError, messageId, quoted }),
   );
 }

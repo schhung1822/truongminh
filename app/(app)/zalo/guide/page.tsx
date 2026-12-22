@@ -458,7 +458,7 @@ export default async function ZaloGuidePage() {
                     Mở menu <B>Zalo › Hộp thư Zalo</B>. Hội thoại có tin mới nổi lên trên.
                   </li>
                   <li>
-                    Hàng nút trên cùng, phía trên khung hộp thư, để chọn xem tin của tất cả, của bot hay của từng tài khoản Zalo cá nhân. Trong danh sách có ô tìm và các mục Chưa đọc, Chờ người, Đã chặn.
+                    Hàng nút trên cùng, phía trên khung hộp thư, để chọn xem tin của tất cả, của bot hay của từng tài khoản Zalo cá nhân. Trong danh sách có ô tìm và các mục Chưa đọc, Chờ người, Đã chặn. Với Zalo cá nhân, chỉ nhóm đã bật trợ lý mới được lưu tin và ảnh; nhóm chưa bật chỉ có tên trong danh sách nhóm ở Kết nối › Zalo.
                   </li>
                   <li>
                     Bấm vào hội thoại, gõ trả lời rồi nhấn <B>Enter</B> để gửi (<B>Shift+Enter</B> xuống dòng; trên điện thoại bấm nút gửi). Hoặc bấm AI soạn để có bản nháp rồi sửa.

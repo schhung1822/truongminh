@@ -32,7 +32,10 @@ async function careNumbers(groups: { id: string; requireApproval: boolean }[]): 
   );
 }
 
-/** Các nhóm mà tài khoản đã nhận tin (nhóm chưa có tin nào từ lúc kết nối thì chưa có), nhóm đang bật xếp trước. */
+/**
+ * Các nhóm mà tài khoản đã thấy tin ít nhất một lần (nhóm chưa có tin nào từ lúc kết nối thì chưa có), nhóm đang bật xếp trước.
+ * Nhóm chưa bật chỉ có dòng tên: tin và ảnh của nó không được lưu (D196).
+ */
 export async function loadAccountGroups(accountId: string): Promise<PersonalGroup[]> {
   // nhóm "Có khách" bật trước khi có kịch bản chăm sóc (D180) cũng phải có dòng để thiết lập được
   await syncPersonalCareGroups().catch((e) => console.error("Không đồng bộ được nhóm vào kịch bản chăm sóc:", e instanceof Error ? e.message : e));

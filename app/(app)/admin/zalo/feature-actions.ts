@@ -7,6 +7,8 @@ import { db } from "@/lib/db";
 import { restartPinFeed } from "@/lib/pinterest/feed-queue";
 import { BOT_ACCESS_LABELS, isBotAccess } from "@/lib/zalo/access";
 import { canManageBot } from "@/lib/zalo/bot-access";
+import { deleteMessagesWithMedia, purgeState, startPurge, type PurgeState } from "@/lib/zalo/message-purge";
+import { startUnkeptPurge, unkeptStats, type UnkeptStats } from "@/lib/zalo/personal/purge";
 import { testChat } from "@/lib/zalo/bot";
 import { ZALO_SETTING_DEFAULTS, updateZaloSettings, type ZaloSettings } from "@/lib/zalo/settings";
 import { ensurePairCode, regeneratePairCode } from "@/lib/zalo/staff";
@@ -137,12 +139,41 @@ export async function revokeStaffAction(contactId: string): Promise<Result> {
   return { ok: `Đã gỡ ghép nối Zalo ${c.displayName}.` };
 }
 
-/** Xóa tin nhắn Zalo đã lưu cũ hơn N ngày (nội dung hội thoại trong Hộp thư). Không đụng tới ảnh đã gửi nhóm hay kịch bản chăm sóc. */
+const BUSY = "Một lượt dọn khác đang chạy, chờ nó xong rồi bấm lại.";
+
+/**
+ * Xóa tin nhắn Zalo đã lưu cũ hơn N ngày, KÈM ảnh khách gửi đã tải về kho của các tin đó (D196; trước đây ảnh nằm lại trong kho).
+ * Không đụng tới ảnh đã gửi nhóm, ảnh mẫu, chất liệu hay kịch bản chăm sóc. Chạy nền: trang hỏi tiến độ bằng cleanupStatusAction.
+ */
 export async function clearOldMessagesAction(days: number): Promise<Result> {
-  await requireAdmin();
+  const admin = await requireAdmin();
   if (!Number.isInteger(days) || days < 1 || days > 3650) return { error: "Số ngày phải từ 1 đến 3650." };
   const before = new Date(Date.now() - days * 86400_000);
-  const r = await db.zaloMessage.deleteMany({ where: { createdAt: { lt: before } } });
-  refresh();
-  return { ok: `Đã xóa ${r.count.toLocaleString("vi-VN")} tin cũ hơn ${days} ngày.` };
+  if (!startPurge(`Xóa tin cũ hơn ${days} ngày`, (report) => deleteMessagesWithMedia({ createdAt: { lt: before } }, report))) return { error: BUSY };
+  await logActivity({ actor: admin, action: "ZALO_MESSAGES_PURGE", target: `Tin cũ hơn ${days} ngày` });
+  return { ok: `Đang xóa tin cũ hơn ${days} ngày kèm ảnh của chúng. Việc chạy nền, có thể mất vài phút.` };
+}
+
+/**
+ * Dọn tin và ảnh đã lưu của các hội thoại Zalo cá nhân KHÔNG được lưu nữa (D196): nhóm chưa bật trợ lý, và chat riêng khi Hộp thư
+ * tắt. Danh sách nhóm và ghép nối nhân viên giữ nguyên. Chạy nền.
+ */
+export async function purgeUnkeptAction(): Promise<Result> {
+  const admin = await requireAdmin();
+  if (!startUnkeptPurge()) return { error: BUSY };
+  await logActivity({ actor: admin, action: "ZALO_MESSAGES_PURGE", target: "Hội thoại Zalo cá nhân chưa bật" });
+  return { ok: "Đang dọn tin và ảnh của các hội thoại chưa bật. Việc chạy nền, có thể mất vài phút." };
+}
+
+/** Tiến độ lượt dọn đang / vừa chạy. Không đụng CSDL nên thẻ hỏi vài giây một lần được. */
+export async function purgeProgressAction(): Promise<PurgeState> {
+  await requireAdmin();
+  return purgeState();
+}
+
+/** Số liệu cho thẻ Dọn dữ liệu: tổng số tin đang lưu, phần dọn được của Zalo cá nhân, và lượt dọn đang / vừa chạy. */
+export async function cleanupStatusAction(): Promise<{ messages: number; unkept: UnkeptStats; purge: PurgeState }> {
+  await requireAdmin();
+  const [messages, unkept] = await Promise.all([db.zaloMessage.count(), unkeptStats()]);
+  return { messages, unkept, purge: purgeState() };
 }

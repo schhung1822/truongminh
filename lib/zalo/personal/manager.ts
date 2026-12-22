@@ -9,7 +9,8 @@ import { handleGroupEvent } from "./folder";
 
 /**
  * Quản lý các tài khoản Zalo CÁ NHÂN (đăng nhập QR bằng thư viện không chính thức zca-js).
- * - Mỗi tài khoản giữ một kết nối nghe tin riêng trong tiến trình máy chủ; tin đến được lưu vào Hộp thư chung.
+ * - Mỗi tài khoản giữ một kết nối nghe tin riêng trong tiến trình máy chủ; chỉ tin của cuộc chat được lưu (keep.ts, D196: nhóm đã
+ *   bật trợ lý, chat riêng khi Hộp thư bật) mới ghi vào CSDL, tin của các cuộc chat khác bị bỏ qua.
  * - Cookie đăng nhập lưu mã hóa trong CSDL; máy chủ khởi động lại thì tự đăng nhập lại bằng cookie (không cần quét QR).
  * - Chỉ một kết nối nghe tin cho mỗi tài khoản: mở Zalo Web cùng tài khoản sẽ làm kết nối này bị ngắt (có nút kết nối lại).
  * Trạng thái nằm trên globalThis để không mất khi Next nạp lại module lúc phát triển.
@@ -49,7 +50,7 @@ async function imageMetadataGetter(filePath: string) {
 }
 
 function newZalo(): Zalo {
-  // selfListen: nhận cả tin chính chủ gõ trên điện thoại/máy khác, để hội thoại trên web đầy đủ
+  // selfListen: nhận cả tin chính chủ gõ trên điện thoại/máy khác, để hội thoại được lưu trên web đầy đủ
   return new Zalo({ selfListen: true, checkUpdate: false, logging: false, imageMetadataGetter });
 }
 

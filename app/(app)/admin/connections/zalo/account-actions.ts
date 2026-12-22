@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { BOT_ROLE_LABEL, isBotRole, type BotRole } from "@/lib/zalo/bot-roles";
 import { syncPersonalCareGroups } from "@/lib/zalo/care-personal-load";
 import { ensureGroupFolder } from "@/lib/zalo/personal/folder";
+import { keepGate } from "@/lib/zalo/personal/keep";
 import { connectAccount, disconnectAccount } from "@/lib/zalo/personal/manager";
 import { loadAccountGroups } from "@/lib/zalo/personal/overview";
 import type { PersonalGroup } from "@/lib/zalo/personal/overview-stats";
@@ -61,7 +62,7 @@ export async function setAccountAgentAction(id: string, role: string | null): Pr
   }
   await logActivity({ actor: admin, action: "ZALO_ACCOUNT_AGENT", target: name, detail: role ? BOT_ROLE_LABEL[role as BotRole] : "Tắt" });
   refresh();
-  return { ok: role ? `Đã bật trợ lý trên "${name}" với vai trò "${BOT_ROLE_LABEL[role as BotRole]}".` : `Đã tắt trợ lý trên "${name}". Tin vẫn về Hộp thư như trước.` };
+  return { ok: role ? `Đã bật trợ lý trên "${name}" với vai trò "${BOT_ROLE_LABEL[role as BotRole]}".` : `Đã tắt trợ lý trên "${name}".` };
 }
 
 /**
@@ -77,14 +78,17 @@ export async function listAccountGroupsAction(accountId: string): Promise<{ erro
 /**
  * Bật, đổi loại hoặc tắt trợ lý trong MỘT nhóm của tài khoản cá nhân (D166). `mode` trống = tắt (mặc định của mọi nhóm).
  * CUSTOMER = nhóm có khách (trợ lý giấu thông tin nội bộ); INTERNAL = nhóm nội bộ của xưởng. Có hiệu lực từ tin kế tiếp.
+ * Bật cũng là lúc tin và ảnh của nhóm bắt đầu được lưu; tắt thì ngừng lưu (D196), tin đã lưu nằm lại tới khi dọn ở Cài đặt chung.
  * Bật kiểu CUSTOMER thì nhóm có luôn thư mục khách mang tên nhóm (D171): lập mới, hoặc nhận khách có sẵn trùng đúng tên.
  */
 export async function setGroupAgentModeAction(contactId: string, mode: string | null): Promise<Result> {
   const admin = await requireAdmin();
   if (mode !== null && mode !== "CUSTOMER" && mode !== "INTERNAL") return { error: "Loại nhóm không hợp lệ." };
-  const group = await db.zaloContact.findFirst({ where: { id: contactId, accountId: { not: null }, chatType: "GROUP" }, select: { displayName: true, account: { select: { name: true } } } });
+  const group = await db.zaloContact.findFirst({ where: { id: contactId, accountId: { not: null }, chatType: "GROUP" }, select: { chatId: true, displayName: true, account: { select: { name: true } } } });
   if (!group) return { error: "Không tìm thấy nhóm này." };
   await db.zaloContact.update({ where: { id: contactId }, data: { agentMode: mode } });
+  // nhóm chỉ được lưu tin khi đang bật (D196): quên điều đã nhớ về nhóm để tin kế tiếp theo đúng chế độ mới
+  keepGate().forget(group.chatId);
   // nhóm "Có khách" có mặt trong kịch bản chăm sóc (D180); đổi chế độ thì danh sách ở đó đổi ngay
   await syncPersonalCareGroups(contactId).catch((e) => console.error("Không đồng bộ được nhóm vào kịch bản chăm sóc:", e instanceof Error ? e.message : e));
   const folder = mode === "CUSTOMER" ? await ensureGroupFolder(contactId, admin).catch(() => null) : null;
@@ -96,8 +100,9 @@ export async function setGroupAgentModeAction(contactId: string, mode: string | 
     detail: `${mode === "CUSTOMER" ? "Bật: nhóm có khách" : mode === "INTERNAL" ? "Bật: nhóm nội bộ" : "Tắt"}${folder ? `. ${folderNote}` : ""}`,
   });
   refresh();
+  const keepNote = " Tin và ảnh của nhóm được lưu từ tin kế tiếp.";
   const warn = mode === "CUSTOMER" && !folder ? " Nhóm chưa có tên thật nên chưa lập thư mục khách; có tin kế tiếp hệ thống sẽ tra tên rồi lập." : "";
-  return { ok: mode ? `Đã bật trợ lý trong nhóm "${group.displayName}". ${folderNote}${warn}`.trim() : `Đã tắt trợ lý trong nhóm "${group.displayName}".` };
+  return { ok: mode ? `Đã bật trợ lý trong nhóm "${group.displayName}".${keepNote} ${folderNote}${warn}`.trim() : `Đã tắt trợ lý trong nhóm "${group.displayName}". Từ giờ tin và ảnh của nhóm không được lưu nữa.` };
 }
 
 /**

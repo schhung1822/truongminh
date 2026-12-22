@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { BotIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, HeartHandshakeIcon, Loader2Icon, SendIcon, Trash2Icon, UsersIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -9,44 +9,106 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { clearOldMessagesAction, toggleZaloFeatureAction } from "./feature-actions";
+import { cleanupStatusAction, clearOldMessagesAction, purgeProgressAction, purgeUnkeptAction, toggleZaloFeatureAction } from "./feature-actions";
 import type { BoolKey } from "./settings-kit";
 
-/** Dọn các tin nhắn Zalo đã lưu (nội dung hội thoại bot dùng làm ngữ cảnh) để bảng không phình mãi. */
-export function CleanupCard({ messages }: { messages: number }) {
+export type CleanupStatus = Awaited<ReturnType<typeof cleanupStatusAction>>;
+
+const num = (n: number) => n.toLocaleString("vi-VN");
+
+/**
+ * Dọn tin nhắn Zalo đã lưu để bảng tin nhắn và kho ảnh không phình mãi (D196). Hai việc: dọn tin của các hội thoại Zalo cá nhân
+ * không còn được lưu (nhóm chưa bật trợ lý), và xóa tin cũ hơn N ngày. Cả hai xóa kèm ảnh khách gửi đã tải về kho và chạy nền trên
+ * máy chủ; thẻ tự hỏi tiến độ vài giây một lần trong lúc chạy.
+ */
+export function CleanupCard({ initial }: { initial: CleanupStatus }) {
+  const [status, setStatus] = useState(initial);
   const [days, setDays] = useState(90);
   const [pending, startTransition] = useTransition();
+  const { unkept, purge } = status;
+  const busy = pending || purge.running;
+
+  useEffect(() => {
+    if (!purge.running) return;
+    // trong lúc chạy chỉ hỏi tiến độ (không đụng CSDL); xong mới đếm lại số tin còn lưu
+    const timer = setInterval(() => {
+      void purgeProgressAction()
+        .then((p) => (p.running ? setStatus((s) => ({ ...s, purge: p })) : cleanupStatusAction().then(setStatus)))
+        .catch(() => {});
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [purge.running]);
+
+  function start(action: () => Promise<{ error?: string; ok?: string }>) {
+    startTransition(async () => {
+      const r = await action();
+      if (r.error) toast.error(r.error);
+      else toast.success(r.ok ?? "Đã bắt đầu.");
+      setStatus(await cleanupStatusAction());
+    });
+  }
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>Dọn dữ liệu</CardTitle>
         <CardDescription>
-          Hiện đang lưu {messages.toLocaleString("vi-VN")} tin nhắn hội thoại (lưu khi bật Hộp thư hoặc Trợ lý nhận lệnh). Xóa tin cũ không ảnh hưởng ảnh đã gửi nhóm,
+          Hiện đang lưu {num(status.messages)} tin nhắn hội thoại. Dọn tin xóa luôn ảnh khách gửi đã tải về kho của các tin đó; không ảnh hưởng ảnh đã gửi nhóm, ảnh mẫu,
           kịch bản chăm sóc hay danh sách nhân viên.
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-wrap items-end gap-3">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="cleanup-days">Xóa tin cũ hơn (ngày)</Label>
-          <Input id="cleanup-days" type="number" min={1} max={3650} value={days} onChange={(e) => setDays(Number(e.target.value))} className="h-10 w-32" />
+      <CardContent className="flex flex-col gap-5">
+        {(purge.running || purge.finishedAt) && (
+          <p className={`rounded-lg border p-3 text-sm ${purge.error ? "border-destructive/40 text-destructive" : "bg-muted/40"}`} role="status">
+            {purge.running ? <Loader2Icon className="mr-1.5 inline size-4 animate-spin" /> : null}
+            {purge.label}: {purge.running ? "đang chạy, " : purge.error ? "dừng vì lỗi, " : "đã xong, "}
+            đã xóa {num(purge.done.messages)} tin và {num(purge.done.files)} ảnh.{purge.error ? ` ${purge.error}` : ""}
+          </p>
+        )}
+
+        <div className="flex flex-col gap-2">
+          <p className="text-sm font-medium">Hội thoại Zalo cá nhân chưa bật</p>
+          <p className="text-sm text-muted-foreground">
+            Tài khoản Zalo cá nhân chỉ lưu tin và ảnh của nhóm đã bật trợ lý (Có khách hoặc Nội bộ); chat riêng chỉ lưu khi Hộp thư Zalo đang bật. Nhóm chưa bật chỉ có tên
+            trong danh sách nhóm.{" "}
+            {unkept.messages > 0
+              ? `Còn lưu từ trước: ${num(unkept.messages)} tin và ${num(unkept.images)} ảnh của ${num(unkept.contacts)} hội thoại chưa bật.`
+              : "Không còn tin nào của hội thoại chưa bật."}
+          </p>
+          <div>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-10"
+              disabled={busy || unkept.messages === 0}
+              onClick={() => {
+                if (!confirm(`Xóa ${num(unkept.messages)} tin và ${num(unkept.images)} ảnh của ${num(unkept.contacts)} hội thoại Zalo cá nhân chưa bật? Không khôi phục được.`)) return;
+                start(purgeUnkeptAction);
+              }}
+            >
+              {busy ? <Loader2Icon className="animate-spin" /> : <Trash2Icon />} Dọn hội thoại chưa bật
+            </Button>
+          </div>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          className="h-10"
-          disabled={pending}
-          onClick={() => {
-            if (!confirm(`Xóa mọi tin nhắn Zalo cũ hơn ${days} ngày? Không khôi phục được.`)) return;
-            startTransition(async () => {
-              const r = await clearOldMessagesAction(days);
-              if (r.error) toast.error(r.error);
-              else toast.success(r.ok ?? "Đã xóa.");
-            });
-          }}
-        >
-          {pending ? <Loader2Icon className="animate-spin" /> : <Trash2Icon />} Xóa tin cũ
-        </Button>
+
+        <div className="flex flex-wrap items-end gap-3 border-t pt-4">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="cleanup-days">Xóa tin cũ hơn (ngày)</Label>
+            <Input id="cleanup-days" type="number" min={1} max={3650} value={days} onChange={(e) => setDays(Number(e.target.value))} className="h-10 w-32" />
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-10"
+            disabled={busy}
+            onClick={() => {
+              if (!confirm(`Xóa mọi tin nhắn Zalo cũ hơn ${days} ngày kèm ảnh khách gửi của các tin đó? Không khôi phục được.`)) return;
+              start(() => clearOldMessagesAction(days));
+            }}
+          >
+            {busy ? <Loader2Icon className="animate-spin" /> : <Trash2Icon />} Xóa tin cũ
+          </Button>
+        </div>
       </CardContent>
     </Card>
   );

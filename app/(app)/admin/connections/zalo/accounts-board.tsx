@@ -80,7 +80,7 @@ function AccountCard({ account, disabled, children, onOpen, onRole }: { account:
             Trợ lý Zalo trong nhóm
           </Label>
           <NativeSelect id={`role-${account.id}`} value={role ?? ""} disabled={disabled} onChange={(e) => onRole(e.target.value || null)} className="h-9 w-64">
-            <option value="">Tắt (chỉ lưu tin vào Hộp thư)</option>
+            <option value="">Tắt (trợ lý không nhận lệnh)</option>
             {AGENT_ROLES.map((r) => (
               <option key={r} value={r}>
                 {BOT_ROLE_LABEL[r]}
@@ -133,7 +133,7 @@ export function AccountsBoard({ accounts }: { accounts: AccountRow[] }) {
               Tài khoản Zalo cá nhân <Badge variant="outline">Thử nghiệm</Badge>
             </CardTitle>
             <CardDescription className="mt-1">
-              {accounts.length === 0 ? "Chưa có tài khoản nào." : `${accounts.length} tài khoản.`} Đăng nhập bằng QR như Zalo Web, tin nhắn gom về Hộp thư Zalo.
+              {accounts.length === 0 ? "Chưa có tài khoản nào." : `${accounts.length} tài khoản.`} Đăng nhập bằng QR như Zalo Web. Chỉ nhóm đã bật trợ lý mới được lưu tin và ảnh; nhóm khác chỉ hiện tên trong danh sách nhóm.
             </CardDescription>
           </div>
           <Button type="button" variant="outline" onClick={() => setAdding(true)}>
@@ -311,7 +311,7 @@ function QrDialog({ open, onOpenChange, onDone }: { open: boolean; onOpenChange:
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           ) : done ? (
-            <p className="text-center text-emerald-700">Đăng nhập thành công. Tài khoản đang kết nối, tin nhắn sẽ về Hộp thư Zalo.</p>
+            <p className="text-center text-emerald-700">Đăng nhập thành công. Tài khoản đang kết nối. Vào danh sách nhóm để bật trợ lý cho nhóm cần dùng: chỉ nhóm đã bật mới được lưu tin.</p>
           ) : failed ? (
             <p className="text-center text-red-600">{view?.error ?? "Đăng nhập không thành công."}</p>
           ) : view?.status === "SCANNED" ? (
