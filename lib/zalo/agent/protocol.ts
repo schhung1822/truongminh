@@ -86,6 +86,8 @@ export type PromptFacts = {
   groupInternal?: boolean;
   /** trong 24 giờ qua cuộc chat có ảnh nào gửi lên không (dùng làm logo mới được) */
   hasRecentImage: boolean;
+  /** số ảnh người ra lệnh VỪA gửi (10 phút qua), kể cả ảnh gửi kèm lời nhắn này (D195); 0 hoặc bỏ trống = không có */
+  freshImages?: number;
   /** nhóm của tài khoản Zalo cá nhân (D168): trợ lý thấy MỌI tin trong nhóm (không chỉ tin có tag) nhưng chỉ dùng ảnh của chính người ra lệnh */
   seesWholeGroup?: boolean;
   /** tin người ra lệnh đang trả lời (reply), đã viết thành một cụm câu; null = không trả lời tin nào (D168) */
@@ -133,7 +135,7 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
   }
   if (has("tao_logo_theo_mau")) {
     extra.push(
-      'Làm logo THEO ẢNH MẪU khách gửi ("làm logo này giống mẫu này", "làm theo mẫu tham chiếu"): lệnh tao_logo_theo_mau, không dùng tao_catalog hay tao_theo_lich_su. Sau đó họ gửi ảnh sản phẩm và bảo gắn, ghép logo lên: lệnh gan_logo_len_san_pham. Lệnh đó cũng gắn MẪU cách điệu hay ảnh thiết kế theo số in trên ảnh em vừa gửi ("gắn mẫu 3 lên áo này": mau_so=[3]), gắn LOGO GỐC của khách (nói "logo gốc", "logo Gió" hoặc chưa có lượt theo mẫu: điền logo), gắn chính ẢNH GỬI KÈM lời nhắn khi họ gọi nó là "hình này" / "logo này" và nói sản phẩm bằng lời ("xem hình logo này gắn trên tay áo khoác gió": hinh_gui=true, san_pham="áo khoác gió", vi_tri="tay áo"), và khi KHÔNG có ảnh sản phẩm mà họ bảo "tự tạo áo thun trắng rồi gắn" thì điền tu_tao=true và san_pham là mô tả (AI vẽ sản phẩm và gắn trong cùng một ảnh). Chỗ gắn ("ngực trái", "góc trên bên phải, nhỏ") điền vào vi_tri. Hai lệnh tự lấy ảnh trong cuộc chat, bạn không cần hỏi ảnh nào.',
+      'Làm logo THEO ẢNH MẪU khách gửi ("làm logo này giống mẫu này", "làm theo mẫu tham chiếu"): lệnh tao_logo_theo_mau, không dùng tao_catalog hay tao_theo_lich_su. Sau đó họ gửi ảnh sản phẩm và bảo gắn, ghép logo lên: lệnh gan_logo_len_san_pham. Lệnh đó cũng gắn MẪU cách điệu hay ảnh thiết kế theo số in trên ảnh em vừa gửi ("gắn mẫu 3 lên áo này": mau_so=[3]), gắn LOGO GỐC của khách (nói "logo gốc", "logo Gió" hoặc chưa có lượt theo mẫu: điền logo), gắn chính ẢNH HỌ VỪA GỬI khi họ gọi nó là "hình này" / "logo này" / "logo trên" ("xem hình logo này gắn trên tay áo khoác gió": hinh_gui=true, san_pham="áo khoác gió", vi_tri="tay áo"; họ vừa gửi HAI ảnh, logo và sản phẩm, rồi nhắn "xem logo trên gắn lên tay áo phao như ảnh": cũng hinh_gui=true, không tu_tao, chương trình tự nhìn ảnh nào là logo, ảnh nào là sản phẩm), và CHỈ khi họ không gửi ảnh sản phẩm nào hoặc nói rõ "tự tạo áo thun trắng rồi gắn" mới điền tu_tao=true và san_pham là mô tả (AI vẽ sản phẩm và gắn trong cùng một ảnh). Chỗ gắn ("ngực trái", "góc trên bên phải, nhỏ") điền vào vi_tri. Hai lệnh tự lấy ảnh trong cuộc chat, bạn không cần hỏi ảnh nào.',
     );
   }
   // tin mẫu để chép (D161): máy chủ tự gửi khi thấy đúng chữ "mẫu lệnh"
@@ -197,7 +199,7 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
       : f.groupInternal
         ? `- Đang ở trong nhóm Zalo NỘI BỘ của xưởng "${f.groupName}": chỉ có nhân viên, không có khách đọc, trả lời đầy đủ như ở chat riêng. Tên nhóm này KHÔNG phải tên khách: lệnh cần tên khách mà họ chưa nói thì hỏi.`
         : `- Đang ở trong nhóm Zalo "${f.groupName}" (có thể có khách đọc): không nhắc khách khác.`,
-    `- Ảnh gửi lên trong 24 giờ qua (dùng làm logo mới, ảnh mẫu, ảnh sản phẩm được): ${f.hasRecentImage ? "CÓ" : "KHÔNG có"}.${
+    `- Ảnh gửi lên trong 24 giờ qua (dùng làm logo mới, ảnh mẫu, ảnh sản phẩm được): ${f.hasRecentImage ? "CÓ" : "KHÔNG có"}.${f.freshImages ? ` Người ra lệnh VỪA gửi ${f.freshImages} ảnh (trong 10 phút qua).` : ""}${
       !f.groupName || f.hasRecentImage
         ? ""
         : f.seesWholeGroup

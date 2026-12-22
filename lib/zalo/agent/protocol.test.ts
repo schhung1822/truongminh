@@ -119,6 +119,18 @@ describe("buildSystemPrompt", () => {
     expect(p).toContain("MÃ ĐÃ BIẾT: K1 = khách Anh Minh; L1 = logo Lascote.");
   });
 
+  it("báo số ảnh người ra lệnh vừa gửi, để model biết họ gửi một ảnh hay một cặp logo và sản phẩm (D195); không có thì không tốn chữ", () => {
+    const p = buildSystemPrompt(tools, { ...facts, groupName: "Cà phê Gió", hasRecentImage: true, freshImages: 2 });
+    expect(p).toContain("ảnh sản phẩm được): CÓ. Người ra lệnh VỪA gửi 2 ảnh (trong 10 phút qua).");
+    expect(buildSystemPrompt(tools, { ...facts, hasRecentImage: true, freshImages: 0 })).not.toContain("VỪA gửi");
+    expect(buildSystemPrompt(tools, { ...facts, hasRecentImage: true })).not.toContain("VỪA gửi");
+    // lời dặn về lệnh gắn nêu rõ ca gửi hai ảnh và không tự bật "tự vẽ" khi họ đã gửi ảnh sản phẩm
+    const ref: ToolSpec = { name: "tao_logo_theo_mau", usage: "logo", description: "Làm logo theo ảnh mẫu." };
+    const withRef = buildSystemPrompt([...tools, ref], facts);
+    expect(withRef).toContain("họ vừa gửi HAI ảnh, logo và sản phẩm");
+    expect(withRef).toContain("CHỈ khi họ không gửi ảnh sản phẩm nào hoặc nói rõ");
+  });
+
   it("nhóm NỘI BỘ của xưởng: nói rõ không có khách đọc và tên nhóm không phải tên khách (D151)", () => {
     const p = buildSystemPrompt(tools, { ...facts, groupName: "Tư vấn sản xuất", groupInternal: true, hasRecentImage: true });
     expect(p).toContain('nhóm Zalo NỘI BỘ của xưởng "Tư vấn sản xuất"');

@@ -19,8 +19,8 @@ import { runAssistantTurn } from "./loop";
 import { isContinuous, sampleRanges, startsWithTag, stripTag, tagNames } from "./parse";
 import { sayToChat } from "./tasks";
 import { loadThread, saveThread } from "./thread";
-import { catalogImagesOf, lastCatalogTask, lastSentBatch, latestImageMessage, type ToolCtx } from "./tools";
-import { LOST_IMAGE_NOW } from "./image-note";
+import { catalogImagesOf, freshImageCount, lastCatalogTask, lastSentBatch, latestImageMessage, type ToolCtx } from "./tools";
+import { IMAGE_FRESH_MS, LOST_IMAGE_NOW } from "./image-note";
 import { loneImage } from "./ref-flow-run";
 import type { QuotedContext } from "../personal/quote-ref";
 import { loadGroupContext } from "./group-context-load";
@@ -202,7 +202,7 @@ export async function runForStaff(
   }
   // ảnh người ra lệnh trả lời (reply) vào: thắng mọi ảnh khác. Tin này tự mang ảnh thì ảnh đó mới là ảnh chính, không ghim ảnh nào.
   const pinnedImage = input.kind === "IMAGE" ? null : (input.quoted?.image ?? null);
-  const [sheets, lastCatalog, newestImage, group, settings, thread, groupContext, sentBatch] = await Promise.all([
+  const [sheets, lastCatalog, newestImage, group, settings, thread, groupContext, sentBatch, freshImages] = await Promise.all([
     db.sheet.findMany({ where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], select: { name: true } }),
     lastCatalogTask(chat.chatId),
     pinnedImage ? Promise.resolve(pinnedImage) : latestImageMessage(chat, staff),
@@ -213,6 +213,8 @@ export async function runForStaff(
     isGroup ? loadGroupContext(chat, input.messageId) : Promise.resolve(null),
     // lượt ảnh bot gửi gần nhất (D190): để AI biết "thích mẫu 3" đang nói về ảnh cách điệu, catalog hay ảnh thiết kế. Lỗi thì coi như chưa có.
     lastSentBatch(chat.chatId).catch(() => []),
+    // số ảnh người ra lệnh vừa gửi (D195): model chat chỉ đọc chữ, phải được báo là họ vừa gửi một hay hai ảnh
+    freshImageCount(chat, staff, IMAGE_FRESH_MS).catch(() => 0),
   ]);
   const catalogImages = lastCatalog ? await catalogImagesOf(lastCatalog.sessionId) : [];
   // tên nhóm do quản trị viên đặt (nhóm mới nhận ra có tên tạm "Nhóm mới (...)" thì coi như chưa đặt)
@@ -232,6 +234,7 @@ export async function runForStaff(
     // ảnh không kèm chữ: nhận vào việc đang chờ; ảnh này làm cho đủ đồ thì chạy tiếp như một tin chữ
     const text = image && !input.text ? await loneImage(ctx) : input.text;
     if (text === null) return;
+    ctx.commandText = text;
     await runAssistantTurn({
       chat: chatProvider,
       model: s.chatModel,
@@ -245,6 +248,7 @@ export async function runForStaff(
         groupName: isGroup ? (groupName ?? "(chưa đặt tên)") : null,
         groupInternal: internal,
         hasRecentImage: !!logoMsg,
+        freshImages,
         seesWholeGroup: isGroup && !!chat.accountId,
         replyTo: input.quoted?.text ?? null,
         groupContext,

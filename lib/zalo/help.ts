@@ -273,6 +273,7 @@ const TOPIC_TEXT: Record<HelpTopic, (c: HelpCtx) => string> = {
       "   tự tạo ảnh áo thun trắng cổ tròn rồi gắn logo Gió lên ngực trái",
       "Gắn chính ảnh logo vừa gửi: gửi ảnh logo KÈM lời nhắn",
       "   xem hình logo này gắn trên tay áo khoác gió",
+      "Gửi kèm cả ảnh sản phẩm cũng được: bot tự nhận ảnh nào là logo.",
       "Chọn đúng chỗ gắn bằng cách vẽ khung trên ảnh: dùng trang Gắn lên sản phẩm trên web.",
       "",
       "Ít ảnh thì bot làm luôn; nhiều ảnh hoặc ảnh gửi đã lâu thì bot hỏi trước:",

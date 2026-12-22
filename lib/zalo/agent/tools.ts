@@ -52,6 +52,8 @@ import { groupSendEnabled, type ZaloSettings } from "../settings";
 import { fold, preview } from "../text";
 import { changeLogoBrand } from "./brand-change-run";
 import { inferBrandName } from "./brand-infer-run";
+import { asksSelfMade, assignImages, ROLE_IMAGES_MAX, shouldAskRoles } from "./image-roles";
+import { readImageRoles } from "./image-roles-run";
 import { matchFolderLogos } from "./folder-match";
 import { loadCustomerHistory, type CustomerHistory } from "./history";
 import { isContinuous, resolvePicks, type CatalogImageCells } from "./parse";
@@ -139,6 +141,8 @@ export type ToolCtx = {
   say: (text: string, usage?: { promptTokens: number; completionTokens: number }) => Promise<unknown>;
   /** mã tin đang xử lý trong bảng tin nhắn (ảnh vừa gửi, câu lệnh vừa nhắn) */
   messageId?: string;
+  /** lời nhắn của người ra lệnh ở lượt này (đã bỏ tag): để lệnh đối chiếu cờ AI tự bật với điều họ thật sự nói (D195); bỏ trống = không biết */
+  commandText?: string;
 };
 
 type ToolDef<A> = ToolSpec & { schema: z.ZodType<A>; run: (ctx: ToolCtx, args: A) => Promise<ToolOutcome> };
@@ -243,6 +247,16 @@ async function recentImageMessages(chat: ImageChat, take: number, asker: SenderR
   const rows = withPinnedImage(found, pinned, take);
   const lost = rows.findIndex((r) => !r.mediaPath);
   return { images: lost < 0 ? rows : rows.slice(0, lost), lostAt: lost < 0 ? null : rows[lost].createdAt };
+}
+
+/**
+ * Số ảnh người ra lệnh VỪA gửi (trong `withinMs` trước lúc này, tải được): đưa vào lời dặn để model chat biết họ vừa gửi một hay
+ * hai ảnh, vì nó chỉ đọc chữ và lời nhắn "gắn logo trên lên áo như ảnh" không nói có mấy ảnh (D195).
+ */
+export function freshImageCount(chat: ImageChat, asker: SenderRef, withinMs: number): Promise<number> {
+  return db.zaloMessage.count({
+    where: { contactId: chat.id, direction: "IN", kind: "IMAGE", mediaPath: { not: null }, createdAt: { gte: new Date(Date.now() - withinMs) }, ...askerImageFilter(chat, asker) },
+  });
 }
 
 /** Số ảnh dùng được gần đây của cuộc chat, đếm tới 2 là đủ: lệnh rút gọn "theo mẫu" cần biết đã có cả logo lẫn mẫu chưa (D161). */
@@ -1253,7 +1267,10 @@ async function runPlan(ctx: ToolCtx, exec: PlanExec): Promise<string> {
       const count = await db.generatedImage.count({ where: { sessionId: r.sessionId } });
       const what = exec.sourceMessageId ? "hình vừa gửi" : `logo ${await brandOf(logo.id)}`;
       const made = exec.generate ? ` (sản phẩm em tự vẽ theo mô tả "${exec.generate}", logo gắn ngay trong ảnh)` : "";
-      return `Dạ em nhận rồi ạ. Đang gắn ${what} lên sản phẩm${made}: ${count} ảnh, khoảng vài phút. ${DONE_TAIL}`;
+      // cả hình lẫn sản phẩm đều là ảnh gửi trong cuộc chat (D195): nói rõ bot lấy ảnh nào làm gì, vì việc chạy luôn không hỏi trước
+      const picked = exec.sourceMessageId && exec.productMessageId ? " Trong hai ảnh anh/chị gửi, em lấy ảnh logo làm hình gắn và ảnh còn lại làm sản phẩm." : "";
+      const onto = exec.productMessageId ? "ảnh sản phẩm anh/chị gửi" : "sản phẩm";
+      return `Dạ em nhận rồi ạ.${picked} Đang gắn ${what} lên ${onto}${made}: ${count} ảnh, khoảng vài phút. ${DONE_TAIL}`;
     }
     case "care_publish": {
       const r = await publishPost(exec.postId);
@@ -2034,7 +2051,7 @@ const ganLogoLenSanPham: ToolDef<OnProductArgs> = {
   name: "gan_logo_len_san_pham",
   usage: "anh[số ảnh logo theo mẫu], mau_so[số MẪU in trên ảnh cách điệu/thiết kế em vừa gửi], mau[mã M], phien: mã P, logo: mã L hoặc tên thương hiệu (gắn LOGO GỐC), hinh_gui, san_pham, vi_tri, tu_tao, ghi_chu",
   description:
-    'Gắn logo lên sản phẩm ("gắn logo lên áo này", "ghép ảnh 2 vào sản phẩm này", "gắn mẫu 3 lên áo này", "gắn logo gốc Gió lên túi này", "tự tạo ảnh áo thun trắng rồi gắn logo Gió lên ngực trái", gửi ảnh logo kèm "xem hình logo này gắn trên tay áo khoác gió"). HÌNH GẮN, chọn một trong bốn: (a) MẪU cách điệu / thiết kế theo SỐ IN TRÊN ẢNH của lượt ảnh em gửi gần nhất: mau_so ("mẫu 3", "mẫu số 2 và 5" → [3] / [2,5]); (b) ảnh logo ĐÃ TẠO bằng tao_logo_theo_mau: anh = số ảnh ("ảnh 2" → [2]; bỏ trống = mọi ảnh của lượt đó; phien = mã P, bỏ trống = lượt gần nhất); (c) họ nói "logo gốc" / nêu tên thương hiệu, hoặc chưa có lượt nào: logo (mã L hoặc tên thương hiệu); (d) ẢNH GỬI KÈM lời nhắn (hoặc ảnh họ reply) chính là hình cần gắn khi họ gọi nó là "hình này", "logo này", "mẫu này" và nói sản phẩm bằng lời ("hình logo này gắn trên tay áo khoác gió"): hinh_gui = true, san_pham = mô tả sản phẩm; khi đó ảnh gửi kèm KHÔNG phải sản phẩm. SẢN PHẨM: ảnh gửi KÈM lời nhắn này (khi họ gọi nó là "áo này", "sản phẩm này"), ảnh họ trả lời (reply) vào, hoặc ảnh vừa gửi ngay trước lệnh (ảnh cũ trong cuộc chat không tự lấy), và/hoặc mẫu Pinterest (mau); không có ảnh sản phẩm thì em TỰ VẼ sản phẩm theo san_pham ngay trong ảnh gắn (không tốn thêm lượt): họ bảo tự tạo / vẽ sản phẩm thì tu_tao = true và san_pham là mô tả ("áo thun trắng cổ tròn"). san_pham = tên hoặc mô tả sản phẩm; vi_tri = chỗ gắn đúng lời họ ("ngực trái", "tay dưới", "góc trên bên phải, nhỏ"); ghi_chu = dặn thêm. Chương trình tự hỏi xác nhận khi cần, đừng tự hỏi trước.',
+    'Gắn logo lên sản phẩm ("gắn logo lên áo này", "ghép ảnh 2 vào sản phẩm này", "gắn mẫu 3 lên áo này", "gắn logo gốc Gió lên túi này", "tự tạo ảnh áo thun trắng rồi gắn logo Gió lên ngực trái", gửi ảnh logo kèm "xem hình logo này gắn trên tay áo khoác gió"). HÌNH GẮN, chọn một trong bốn: (a) MẪU cách điệu / thiết kế theo SỐ IN TRÊN ẢNH của lượt ảnh em gửi gần nhất: mau_so ("mẫu 3", "mẫu số 2 và 5" → [3] / [2,5]); (b) ảnh logo ĐÃ TẠO bằng tao_logo_theo_mau: anh = số ảnh ("ảnh 2" → [2]; bỏ trống = mọi ảnh của lượt đó; phien = mã P, bỏ trống = lượt gần nhất); (c) họ nói "logo gốc" / nêu tên thương hiệu, hoặc chưa có lượt nào: logo (mã L hoặc tên thương hiệu); (d) ẢNH HỌ VỪA GỬI (kèm lời nhắn, ngay trước lời nhắn, hoặc ảnh họ reply) chính là hình cần gắn khi họ gọi nó là "hình này", "logo này", "logo trên", "mẫu này": hinh_gui = true, bỏ trống logo, san_pham = sản phẩm họ nói ("hình logo này gắn trên tay áo khoác gió"). Họ vừa gửi HAI ảnh (ảnh logo và ảnh sản phẩm) rồi bảo gắn logo đó lên sản phẩm "như ảnh", "trong ảnh" ("xem logo trên gắn lên tay áo phao giống như ảnh"): cũng hinh_gui = true, KHÔNG tu_tao; chương trình tự nhìn ảnh để biết ảnh nào là hình, ảnh nào là sản phẩm. Ảnh họ gọi là "áo này", "sản phẩm này" là SẢN PHẨM: không hinh_gui. SẢN PHẨM: ảnh gửi KÈM lời nhắn này (khi họ gọi nó là "áo này", "sản phẩm này"), ảnh họ trả lời (reply) vào, hoặc ảnh vừa gửi ngay trước lệnh (ảnh cũ trong cuộc chat không tự lấy), và/hoặc mẫu Pinterest (mau); không có ảnh sản phẩm thì em TỰ VẼ sản phẩm theo san_pham ngay trong ảnh gắn (không tốn thêm lượt). tu_tao = true CHỈ khi họ nói rõ tự tạo / tự vẽ sản phẩm ("tự tạo ảnh áo thun trắng rồi gắn"), hoặc họ không gửi ảnh sản phẩm nào mà tả sản phẩm bằng lời; san_pham khi đó là mô tả ("áo thun trắng cổ tròn"). san_pham = tên hoặc mô tả sản phẩm; vi_tri = chỗ gắn đúng lời họ ("ngực trái", "tay dưới", "góc trên bên phải, nhỏ"); ghi_chu = dặn thêm. Chương trình tự hỏi xác nhận khi cần, đừng tự hỏi trước.',
   schema: z.object({
     anh: list(z.coerce.number().int().min(1).max(99), 24),
     mau_so: numbersArg,
@@ -2048,7 +2065,7 @@ const ganLogoLenSanPham: ToolDef<OnProductArgs> = {
     ghi_chu: opt(1000),
   }),
   async run(ctx, args) {
-    // 1. HÌNH GẮN: logo gốc (logo = ...), hoặc các ảnh logo đã tạo của lượt "logo theo mẫu"
+    // 1. HÌNH GẮN chỉ bằng số / tên: mẫu theo số in trên ảnh, logo nêu tên, hoặc các ảnh logo đã tạo của lượt "logo theo mẫu"
     let parent: { id: string; logoId: string; createdAt: Date } | null = null;
     let logoId: string;
     let useLogo = false;
@@ -2070,34 +2087,79 @@ const ganLogoLenSanPham: ToolDef<OnProductArgs> = {
       }
       if (!batchLogoId) return { final: "Lượt ảnh đó không còn logo trong hệ thống nên em không gắn được ạ." };
     }
-    // (d) ảnh gửi kèm lệnh là hình cần gắn: logo chỉ để biết thương hiệu / thư mục chứa ảnh, không gắn logo gốc và không lấy
-    //     ảnh của lượt logo theo mẫu nào
-    const sentIsSource = !!args.hinh_gui;
+    // logo nêu tên: tra trước (sai tên thì dừng sớm, chưa tốn lượt đọc ảnh nào)
+    let namedLogoId: string | null = null;
     if (args.logo) {
       const l = await resolveLogo(ctx, args.logo);
       if ("error" in l) return l;
-      logoId = l.id;
-      useLogo = !sentIsSource;
+      namedLogoId = l.id;
+    }
+    // (d) model chat bảo ảnh gửi kèm lệnh là hình cần gắn. Chương trình còn tự nhìn ảnh ở bước 2 (D195), nên cờ này chỉ là gợi ý.
+    const sentIsSource = !!args.hinh_gui;
+    // lượt "logo theo mẫu" mà lệnh có thể đang nói tới (mã P, hoặc lượt gần nhất của cuộc chat): hình gắn mặc định khi không có gì khác
+    const refSession = namedLogoId || batchLogoId ? null : await refLogoSessionFor(ctx, args.phien);
+    parent = refSession && !("error" in refSession) ? refSession : null;
+
+    // 2. ẢNH TRONG CUỘC CHAT: tối đa HAI ảnh gần nhất. Ảnh phải được CHỈ ĐỊNH: trả lời (reply) vào ảnh, gửi kèm chính lời nhắn này,
+    //    hoặc vừa gửi trong ít phút trước lệnh (và sau khi phiên logo được tạo, vì ảnh cũ hơn là ảnh mẫu hoặc logo của chính lượt
+    //    đó). Ảnh cũ hơn trong cuộc chat (mẫu, catalog, ảnh khách gửi từ trước) không tự lấy: muốn dùng thì reply vào ảnh đó.
+    const { images: recent, lostAt } = await recentImageMessages(ctx.chat, ROLE_IMAGES_MAX, ctx.staff, ctx.pinnedImage);
+    const since = parent?.createdAt.getTime() ?? 0;
+    const isFresh = (at: Date) => Date.now() - at.getTime() <= PRODUCT_IMAGE_WINDOW_MS;
+    const pinnedLost = !!ctx.pinnedImage && !ctx.pinnedImage.mediaPath;
+    if (lostAt && (isFresh(lostAt) || pinnedLost) && (sentIsSource || (args.mau.length === 0 && !args.tu_tao)) && (pinnedLost || lostAt.getTime() > since)) return { final: lostImageText(lostAt) };
+    type ChatImage = (typeof recent)[number];
+    const usable = (m: ChatImage | undefined): m is ChatImage => !!m && (m.id === ctx.pinnedImage?.id || ((m.id === ctx.messageId || isFresh(m.createdAt)) && m.createdAt.getTime() > since));
+    const chosen = usable(recent[0]) ? recent[0] : null;
+    const other = chosen && usable(recent[1]) ? recent[1] : null;
+
+    //    VAI của ảnh (D195): ảnh nào là HÌNH CẦN GẮN, ảnh nào là SẢN PHẨM. Model chat không thấy ảnh, cờ hinh_gui / tu_tao của nó
+    //    chỉ đoán theo chữ (đã sai cả hai chiều khi thử thật), và người ra lệnh hay gửi MỘT CẶP ảnh (logo và sản phẩm mẫu, "xem
+    //    logo trên gắn lên áo phao như ảnh") mà thứ tự tới nơi không nói được ảnh nào là gì. Vì vậy nhờ AI NHÌN ảnh phân vai;
+    //    AI không nhìn ra thì theo cờ như trước. Có ảnh sản phẩm vừa gửi thì gắn lên đúng sản phẩm đó, không vẽ cái khác.
+    const said = ctx.commandText;
+    const before = said !== undefined && said.length <= 60 ? ctx.thread.state.messages.filter((m) => m.r === "u").at(-1)?.c : null;
+    const hints = {
+      hintSource: sentIsSource,
+      hintSelfMade: !!args.tu_tao,
+      selfMade: !!args.tu_tao && (said === undefined || asksSelfMade(said, before)),
+      sourceFixed: extraSources.length > 0 || args.anh.length > 0 || !!args.phien || (!!namedLogoId && !sentIsSource),
+    };
+    const asked = [chosen, other].filter((m): m is ChatImage => !!m);
+    const roles = shouldAskRoles(asked.length, hints) ? await readImageRoles({ mediaPaths: asked.flatMap((m) => (m.mediaPath ? [m.mediaPath] : [])), command: said ?? "", model: ctx.settings.chatModel }) : null;
+    const assigned = assignImages(asked.length, roles, hints);
+    const sourceMsg = assigned.source === null ? null : asked[assigned.source];
+    let productMsg = assigned.product === null ? null : asked[assigned.product];
+    if (sentIsSource && asked.length === 0) {
+      return { final: `Em chưa thấy hình nào gửi kèm lệnh này để gắn ạ. Anh/chị gửi ảnh logo kèm lời nhắn (ví dụ "gắn hình này lên áo khoác gió, tay dưới")${ctx.isGroup ? " và nhớ tag em" : ""}, hoặc trả lời vào ảnh logo đã gửi giúp em.` };
+    }
+
+    // 3. THƯƠNG HIỆU và hình nguồn. Ảnh vừa gửi là hình cần gắn (lưu vào kho rồi gắn như ảnh bất kỳ: tấm logo thành phẩm hay tệp
+    //    logo đều được) thì logo chỉ để biết thương hiệu / thư mục chứa ảnh: không gắn logo gốc, không lấy ảnh của lượt logo theo mẫu nào.
+    if (namedLogoId) {
+      logoId = namedLogoId;
+      useLogo = !sourceMsg;
     } else if (batchLogoId) {
       logoId = batchLogoId;
-    } else if (sentIsSource) {
-      const fb = folderOf(ctx) ? await folderDefaultLogo(ctx) : null;
-      const last = fb && !("error" in fb) ? null : await latestTask(ctx.chat.chatId);
-      if (fb && !("error" in fb)) logoId = fb.id;
+    } else if (sourceMsg) {
+      parent = null;
+      // ảnh này bot từng lưu thành logo của khách (làm catalog): đúng thương hiệu đó; không thì thư mục của nhóm, rồi việc gần nhất
+      const made = await scopedLogoMadeFrom(ctx, sourceMsg.id);
+      const fb = made || !folderOf(ctx) ? null : await folderDefaultLogo(ctx);
+      const last = made || (fb && !("error" in fb)) ? null : await latestTask(ctx.chat.chatId);
+      if (made) logoId = made;
+      else if (fb && !("error" in fb)) logoId = fb.id;
       else if (last?.logoId && Date.now() - last.createdAt.getTime() <= DESIGN_CONTEXT_MAX_AGE_MS && (await inFolder(ctx, last.logoId))) logoId = last.logoId;
       else return { final: "Hình này của khách / thương hiệu nào ạ? Anh/chị nói tên thương hiệu (ví dụ: gắn hình này của Gió lên áo khoác gió) để em xếp ảnh vào đúng chỗ." };
+    } else if (parent) {
+      logoId = parent.logoId;
     } else {
-      const p = await refLogoSessionFor(ctx, args.phien);
-      if ("error" in p) {
-        // chưa có lượt logo theo mẫu: trong nhóm có thư mục khách thì gắn thẳng logo của thư mục, còn lại hỏi logo
-        const fb = folderOf(ctx) ? await folderDefaultLogo(ctx) : null;
-        if (!fb || "error" in fb) return { error: `${p.error} Hoặc gắn thẳng LOGO GỐC của khách: điền logo (mã L hoặc tên thương hiệu).` };
-        logoId = fb.id;
-        useLogo = true;
-      } else {
-        parent = p;
-        logoId = p.logoId;
-      }
+      // chưa có lượt logo theo mẫu: trong nhóm có thư mục khách thì gắn thẳng logo của thư mục, còn lại hỏi logo
+      const fb = folderOf(ctx) ? await folderDefaultLogo(ctx) : null;
+      const why = refSession && "error" in refSession ? `${refSession.error} ` : "";
+      if (!fb || "error" in fb) return { error: `${why}Hoặc gắn thẳng LOGO GỐC của khách: điền logo (mã L hoặc tên thương hiệu).` };
+      logoId = fb.id;
+      useLogo = true;
     }
     if (parent) {
       // ảnh logo đã xong của lượt đó, đánh số như số "Ảnh N" in ở đầu mỗi ảnh
@@ -2118,27 +2180,8 @@ const ganLogoLenSanPham: ToolDef<OnProductArgs> = {
       if (missing.length > 0) return { final: `Lượt làm logo theo mẫu đó chỉ có ảnh ${pieces.map((p) => p.number).join(", ")}, không có ảnh ${missing.join(", ")}. Anh/chị nói lại số ảnh logo muốn gắn giúp em ạ.` };
       if (wanted.length > 0) pieces = pieces.filter((p) => wanted.includes(p.number));
     }
-    // 2. ẢNH TRONG CUỘC CHAT: ảnh gửi gần nhất (sau khi phiên logo được tạo, vì ảnh cũ hơn là ảnh mẫu hoặc logo của chính lượt đó)
-    //    là SẢN PHẨM, hoặc là HÌNH CẦN GẮN khi họ gọi nó là "hình này" (hinh_gui). Ảnh phải được CHỈ ĐỊNH: gửi kèm chính lời nhắn
-    //    này, trả lời (reply) vào ảnh, hoặc vừa gửi trong ít phút trước lệnh. Ảnh cũ hơn trong cuộc chat (mẫu, catalog, ảnh khách
-    //    gửi từ trước) không tự lấy: muốn dùng thì reply vào ảnh đó.
-    const { images: recent, lostAt } = await recentImageMessages(ctx.chat, 1, ctx.staff, ctx.pinnedImage);
-    const since = parent?.createdAt.getTime() ?? 0;
-    const isFresh = (at: Date) => Date.now() - at.getTime() <= PRODUCT_IMAGE_WINDOW_MS;
-    const pinnedLost = !!ctx.pinnedImage && !ctx.pinnedImage.mediaPath;
-    if (lostAt && (isFresh(lostAt) || pinnedLost) && (sentIsSource || (args.mau.length === 0 && !args.tu_tao)) && lostAt.getTime() > since) return { final: lostImageText(lostAt) };
-    const latest = recent[0];
-    const designated = !!latest && (latest.id === ctx.pinnedImage?.id || latest.id === ctx.messageId);
-    const chosen = latest && (designated || isFresh(latest.createdAt)) && latest.createdAt.getTime() > since ? latest : null;
-    // ảnh gửi kèm là hình cần gắn: lưu vào kho rồi gắn như ảnh bất kỳ (tấm logo thành phẩm hay tệp logo đều được)
-    const sourceMsg = sentIsSource ? chosen : null;
-    if (sentIsSource && !sourceMsg) {
-      return { final: `Em chưa thấy hình nào gửi kèm lệnh này để gắn ạ. Anh/chị gửi ảnh logo kèm lời nhắn (ví dụ "gắn hình này lên áo khoác gió, tay dưới")${ctx.isGroup ? " và nhớ tag em" : ""}, hoặc trả lời vào ảnh logo đã gửi giúp em.` };
-    }
     // gắn logo gốc: ảnh vừa gửi có thể chính là ảnh logo đã được lưu thành logo của khách (không phải sản phẩm)
-    const madeLogo = chosen && !sentIsSource && useLogo && !parent ? await logoMadeFrom(chosen.id) : null;
-    // họ bảo tự tạo ảnh sản phẩm thì không lấy ảnh trong cuộc chat làm sản phẩm
-    const productMsg = chosen && !sentIsSource && !args.tu_tao && !madeLogo ? chosen : null;
+    if (productMsg && useLogo && !parent && (await logoMadeFrom(productMsg.id))) productMsg = null;
     const sourceCount = pieces.length + extraSources.length + (useLogo ? 1 : 0) + (sourceMsg ? 1 : 0);
     const pinIds: string[] = [];
     for (const m of args.mau) {
@@ -2146,12 +2189,12 @@ const ganLogoLenSanPham: ToolDef<OnProductArgs> = {
       if ("error" in r) return r;
       if (!pinIds.includes(r.id)) pinIds.push(r.id);
     }
-    // 3. SẢN PHẨM: ảnh đã chỉ định, mẫu Pinterest, hoặc AI TỰ VẼ theo mô tả ngay trong ảnh gắn (không tốn thêm lượt): khi họ bảo
+    // 4. SẢN PHẨM: ảnh đã chỉ định, mẫu Pinterest, hoặc AI TỰ VẼ theo mô tả ngay trong ảnh gắn (không tốn thêm lượt): khi họ bảo
     //    tự tạo, hoặc khi ảnh gửi kèm là hình cần gắn và họ nói sản phẩm bằng lời
     const productName = clean(args.san_pham, PRODUCT_DESCRIPTION_MAX) ?? "";
-    const generate = !productMsg && (args.tu_tao || (sentIsSource && pinIds.length === 0)) ? productName : "";
+    const generate = !productMsg && (args.tu_tao || (sourceMsg && pinIds.length === 0)) ? productName : "";
     if (args.tu_tao && !productMsg && !productName) return { final: "Anh/chị mô tả sản phẩm muốn em tự tạo giúp em ạ (ví dụ: áo thun trắng cổ tròn, túi vải bố, mũ lưỡi trai đen)." };
-    if (sentIsSource && pinIds.length === 0 && !productName) return { final: "Hình này gắn lên sản phẩm gì ạ? Anh/chị mô tả sản phẩm (ví dụ: áo khoác gió xanh đậm, túi vải bố) để em tự vẽ rồi gắn, hoặc gửi ảnh sản phẩm kèm lời nhắn giúp em." };
+    if (sourceMsg && !productMsg && pinIds.length === 0 && !productName) return { final: "Hình này gắn lên sản phẩm gì ạ? Anh/chị mô tả sản phẩm (ví dụ: áo khoác gió xanh đậm, túi vải bố) để em tự vẽ rồi gắn, hoặc gửi ảnh sản phẩm kèm lời nhắn giúp em." };
     if (!productMsg && pinIds.length === 0 && !generate) {
       return {
         final: `Em chưa thấy ảnh sản phẩm nào gửi kèm lệnh này${parent ? " (sau khi có ảnh logo)" : ""}; ảnh cũ trong cuộc chat em không tự lấy. Anh/chị gửi ảnh sản phẩm kèm lời nhắn "gắn logo lên sản phẩm này"${ctx.isGroup ? " (nhớ tag em)" : ""}, hoặc trả lời vào ảnh sản phẩm đã gửi, hoặc bảo em tự tạo ảnh sản phẩm (ví dụ "tự tạo ảnh áo thun trắng rồi gắn") giúp em ạ.`,
@@ -2165,7 +2208,7 @@ const ganLogoLenSanPham: ToolDef<OnProductArgs> = {
       return { final: "Em đang gắn logo lên sản phẩm này rồi ạ, xong em gửi ngay." };
     }
 
-    // 4. VỊ TRÍ: vùng / cỡ đọc được từ lời nói đi vào vị trí; nguyên văn lời nói vẫn vào ghi chú cho AI đọc ("ngực trái" là bộ phận sản phẩm)
+    // 5. VỊ TRÍ: vùng / cỡ đọc được từ lời nói đi vào vị trí; nguyên văn lời nói vẫn vào ghi chú cho AI đọc ("ngực trái" là bộ phận sản phẩm)
     const where = clean(args.vi_tri, 200) ?? "";
     const placement = where ? placementFromText(where) : undefined;
     const note = [where ? `Vị trí gắn: ${where}` : "", clean(args.ghi_chu, 1000) ?? ""].filter(Boolean).join(". ").slice(0, 1000);
@@ -2203,7 +2246,7 @@ const ganLogoLenSanPham: ToolDef<OnProductArgs> = {
         tasks,
         summary: `Em sẽ gắn ${what} của ${await brandOf(logoId)} lên ${onWhat}: ${tasks} ảnh${extra ? ` (${extra})` : ""}.`,
       },
-      { inferred: true, oldImage: !!chatImage && isStaleImage(chatImage.createdAt) },
+      { inferred: true, oldImage: [productMsg, sourceMsg].some((m) => !!m && isStaleImage(m.createdAt)) },
     );
   },
 };
