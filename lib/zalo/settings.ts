@@ -16,6 +16,7 @@ import {
   SLOT_PATTERN,
 } from "@/lib/pinterest/group-feed-plan";
 import { ALERT_DEFAULTS } from "./alerts/rules";
+import { DEFAULT_GUEST_DAILY_IMAGES, GUEST_DAILY_IMAGES_MAX } from "./personal/commander";
 import { isZaloConfigured } from "./index";
 
 /**
@@ -117,6 +118,15 @@ export const zaloSettingsSchema = z.object({
     .transform((list) => normalizeSlots(list)),
 
   /**
+   * Ai trong nhóm cũng ra lệnh được cho trợ lý trên tài khoản Zalo cá nhân (D199). Mức quyền của người CHƯA ghép nối khi @tag tài khoản
+   * trong một nhóm đã bật: FULL = như nhân viên (tạo ảnh được), LOOKUP = chỉ tra cứu, NONE = không nhận (chỉ nhân viên đã ghép nối, như
+   * trước). Lệnh của họ chạy dưới tài khoản của người phụ trách nhóm.
+   */
+  groupGuestAccess: z.enum(["FULL", "LOOKUP", "NONE"]),
+  /** Số lượt tạo ảnh mỗi ngày, mỗi nhóm, cho lệnh của người chưa ghép nối (0 = không cho tạo ảnh). Chặn việc cả nhóm xin ảnh không giới hạn. */
+  groupGuestDailyImages: z.coerce.number().int("Phải là số nguyên.").min(0, "Tối thiểu 0.").max(GUEST_DAILY_IMAGES_MAX, `Tối đa ${GUEST_DAILY_IMAGES_MAX}.`),
+
+  /**
    * Cảnh báo cho quản lý qua Zalo (D187): bot nhắn vào Zalo của các tài khoản web được chọn khi token kie.ai xuống thấp, một Zalo
    * cá nhân mất kết nối, kie.ai báo lỗi quá nhiều hoặc máy chủ có vấn đề. Mặc định TẮT cho tới khi chọn người nhận.
    */
@@ -174,6 +184,8 @@ export const ZALO_SETTING_DEFAULTS: ZaloSettings = {
   groupFeedDailyMax: DEFAULT_GROUP_FEED_DAILY,
   groupFeedColorFrom: "logo",
   groupFeedSlots: DEFAULT_GROUP_FEED_SLOTS,
+  groupGuestAccess: "FULL",
+  groupGuestDailyImages: DEFAULT_GUEST_DAILY_IMAGES,
   alertEnabled: false,
   alertUserIds: [],
   alertRepeatHours: ALERT_DEFAULTS.repeatHours,

@@ -80,6 +80,8 @@ import {
   type SavedQuote,
 } from "./quote-text";
 import { startTaskWatch } from "./tasks";
+import { duplicateOf, duplicateQuestion, guestQuotaError, planFingerprint } from "../personal/commander";
+import { guestImagesToday } from "./guest-quota";
 import type { Thread } from "./thread";
 
 /**
@@ -107,7 +109,13 @@ export type ToolCtx = {
   botRole?: BotRole;
   /** tên gợi nhớ của bot đó (để nói rõ trong câu từ chối); bot trong .env thì null */
   botName?: string | null;
-  staff: ZaloContact;
+  /** người ra lệnh: hội thoại riêng của nhân viên đã ghép nối, hoặc một bản dựng tạm cho người chưa ghép nối trong nhóm (D199) */
+  staff: AskerContact;
+  /**
+   * Người ra lệnh trong nhóm của tài khoản Zalo cá nhân (D199): mã Zalo thật và tên đã làm sạch. Có giá trị = cả nhóm dùng chung một
+   * mạch việc. `guest` = người CHƯA ghép nối: `user` là tài khoản của người phụ trách nhóm, và việc tạo ảnh tính vào hạn mức riêng của nhóm.
+   */
+  asker?: { uid: string; name: string; guest: boolean } | null;
   /** cuộc chat đang nhắn (nhóm hoặc chat riêng với bot): kết quả gửi về đây */
   chat: ZaloContact;
   isGroup: boolean;
@@ -144,6 +152,9 @@ export type ToolCtx = {
   /** lời nhắn của người ra lệnh ở lượt này (đã bỏ tag): để lệnh đối chiếu cờ AI tự bật với điều họ thật sự nói (D195); bỏ trống = không biết */
   commandText?: string;
 };
+
+/** Phần của hội thoại người ra lệnh mà các lệnh dùng tới (người chưa ghép nối không có dòng hội thoại thật, D199). */
+export type AskerContact = Pick<ZaloContact, "id" | "chatId" | "accountId" | "threadId" | "displayName"> & { coUids?: readonly string[] };
 
 type ToolDef<A> = ToolSpec & { schema: z.ZodType<A>; run: (ctx: ToolCtx, args: A) => Promise<ToolOutcome> };
 
@@ -205,8 +216,8 @@ export function lastCatalogTask(chatId: string) {
 function noLogoAnywhere(ctx: ToolCtx, name: string): string {
   const head = `Em chưa tìm thấy khách hay thương hiệu nào tên "${name}" trong hệ thống`;
   if (ctx.isGroup && ctx.chat.accountId) {
-    // tài khoản Zalo cá nhân (D166) thấy mọi tin trong nhóm, nên không cần tag ảnh; nhưng chỉ lấy ảnh do chính người ra lệnh gửi
-    return `${head}, và em cũng chưa thấy ảnh logo nào do chính anh/chị gửi trong nhóm này (trong 24 giờ qua).\nAnh/chị gửi ảnh logo vào nhóm rồi tag em kèm tên khách và thương hiệu; em chỉ dùng ảnh do chính người ra lệnh gửi.\nNếu là thương hiệu đã có sẵn thì anh/chị cho em tên chính xác ạ.`;
+    // tài khoản Zalo cá nhân (D166) thấy mọi tin trong nhóm, nên không cần tag ảnh; nhưng chỉ lấy ảnh do người ra lệnh (và người đang cùng ra lệnh, D199) gửi
+    return `${head}, và em cũng chưa thấy ảnh logo nào do anh/chị (hay người đang cùng ra lệnh với em) gửi trong nhóm này (trong 24 giờ qua).\nAnh/chị gửi ảnh logo vào nhóm rồi tag em kèm tên khách và thương hiệu, hoặc bấm trả lời (reply) vào đúng tin ảnh rồi tag em; em không tự lấy ảnh của người chưa từng ra lệnh.\nNếu là thương hiệu đã có sẵn thì anh/chị cho em tên chính xác ạ.`;
   }
   if (ctx.isGroup) {
     return `${head}, và em cũng không nhận được ảnh logo nào trong nhóm này (trong 24 giờ qua).\nTrong nhóm em chỉ thấy những tin có tag em: nếu anh/chị vừa gửi ảnh logo thì gửi lại ảnh đó KÈM TAG em, ghi luôn tên khách và thương hiệu; hoặc nhắn riêng cho em thì không cần tag.\nNếu là thương hiệu đã có sẵn thì anh/chị cho em tên chính xác ạ.`;
@@ -217,7 +228,7 @@ function noLogoAnywhere(ctx: ToolCtx, name: string): string {
 /** Lời nhắc thêm cho AI khi đang ở trong nhóm mà bot không nhận được ảnh nào: nguyên nhân thường là ảnh gửi không kèm tag. */
 const untaggedImageHint = (ctx: ToolCtx) =>
   ctx.isGroup && !ctx.logoMsg && ctx.chat.accountId
-    ? ' Lưu ý: em chỉ dùng ảnh do chính người ra lệnh gửi trong nhóm (trong 24 giờ qua) và chưa thấy ảnh nào; nếu họ nói tới ảnh hay logo "ở trên", "vừa gửi" thì nói rõ em chưa thấy ảnh do họ gửi và nhờ họ gửi ảnh vào nhóm rồi tag em.'
+    ? ' Lưu ý: em chỉ dùng ảnh do người ra lệnh (hoặc người đang cùng ra lệnh trong mạch) gửi trong nhóm (trong 24 giờ qua) và chưa thấy ảnh nào; nếu họ nói tới ảnh hay logo "ở trên", "vừa gửi" thì nói rõ em chưa thấy ảnh đó và nhờ họ gửi ảnh vào nhóm, hoặc bấm trả lời (reply) vào đúng tin ảnh, rồi tag em.'
     : ctx.isGroup && !ctx.logoMsg
       ? ' Lưu ý: trong nhóm bot KHÔNG thấy ảnh gửi không kèm tag; nếu người ra lệnh nói tới ảnh hay logo "ở trên", "vừa gửi" thì nói rõ em không nhận được ảnh đó và nhờ gửi lại ảnh kèm tag em.'
       : "";
@@ -660,17 +671,35 @@ const xemLichSu: ToolDef<{ khach?: string; logo?: string }> = {
 /* ---------- Xác nhận trước khi tốn lượt ---------- */
 
 /**
+ * Hạn mức tạo ảnh của người CHƯA ghép nối (D199): mỗi nhóm một số lượt mỗi ngày, tách khỏi hạn mức của tài khoản phụ trách (tài khoản
+ * đó có thể là quản trị viên, vốn không giới hạn). `needed` = số lượt việc này cần; null = chỉ xét còn lượt nào không (lúc đồng ý một
+ * việc đang chờ, số lượt đã được xét khi lập việc). Người đã ghép nối thì không xét ở đây.
+ */
+async function guestQuotaFor(ctx: ToolCtx, needed: number | null): Promise<string | null> {
+  if (!ctx.asker?.guest) return null;
+  const limit = ctx.settings.groupGuestDailyImages;
+  const used = limit > 0 ? await guestImagesToday(ctx.chat.chatId) : 0;
+  return guestQuotaError(limit, used, needed ?? 1);
+}
+
+/**
  * Lập xong kế hoạch: chạy luôn rồi báo lại (D174), chỉ lưu lại và hỏi khi needsConfirm đòi. Hạn mức được kiểm tra ngay, trước cả
  * lúc làm. `notice` = điều cần báo kèm lời nhận việc khi chạy luôn, ví dụ tên thương hiệu bot tự đọc từ ảnh (D171): người ra
  * lệnh thấy sai thì trả lời vào tin báo đó để sửa (lệnh sua_thuong_hieu), không phải xác nhận trước.
  */
 async function planOrRun(ctx: ToolCtx, plan: Omit<PendingPlan, "createdAt">, opts: { inferred: boolean; oldImage?: boolean; notice?: string }): Promise<ToolOutcome> {
-  const quotaError = await assertQuota(ctx.user, plan.tasks);
+  const quotaError = (await assertQuota(ctx.user, plan.tasks)) ?? (await guestQuotaFor(ctx, plan.tasks));
   if (quotaError) return { final: `${plan.summary}\nNhưng chưa làm được: ${quotaError}` };
   // nhờ gửi kết quả vào nhóm (D151): ghi luôn vào việc chờ xác nhận để lúc đồng ý vẫn gửi đúng nhóm đó, và nói rõ trong câu hỏi
   const target = ctx.target ?? null;
   const full: PendingPlan = { ...plan, summary: target ? `${plan.summary} Xong em gửi vào nhóm "${target.name}".` : plan.summary, target, createdAt: new Date().toISOString() };
   if (!needsConfirm({ tasks: plan.tasks, toGroup: !!target, inferred: opts.inferred, oldImage: opts.oldImage })) {
+    // nhiều người cùng ra lệnh (D199): việc y hệt mà người KHÁC vừa giao thì hỏi lại thay vì làm trùng
+    const twice = ctx.asker ? duplicateOf(ctx.thread.state.lastRun, planFingerprint(full.exec), ctx.asker.uid, Date.now()) : null;
+    if (twice) {
+      ctx.thread.pending = full;
+      return { final: duplicateQuestion(full.summary, twice, Date.now()) };
+    }
     ctx.thread.pending = null;
     const said = await executePlan(ctx, full.exec);
     return { final: opts.notice ? `${opts.notice}\n${said}` : said };
@@ -1036,7 +1065,17 @@ async function startTask(ctx: ToolCtx, kind: "CATALOG" | "DESIGN", sessionId: st
   // nhờ gửi vào nhóm (D151): ảnh tới nhóm đó, còn cuộc chat đã ra lệnh được báo lại khi xong (notifyChatId)
   const to = ctx.target ? { chatId: ctx.target.chatId, chatType: "GROUP", notifyChatId: ctx.chat.chatId } : { chatId: ctx.chat.chatId, chatType: ctx.isGroup ? "GROUP" : "PRIVATE", notifyChatId: null };
   const task = await db.zaloBotTask.create({
-    data: { ...to, kind, sessionId, userId: ctx.user.id, logoId: extra.logoId, imageMessageId: extra.imageMessageId ?? null, resend: extra.resend ?? false },
+    data: {
+      ...to,
+      kind,
+      sessionId,
+      userId: ctx.user.id,
+      logoId: extra.logoId,
+      imageMessageId: extra.imageMessageId ?? null,
+      resend: extra.resend ?? false,
+      // người ra lệnh thật trong nhóm (D199): tin báo việc xong gắn @ đúng người này; người chưa ghép nối thì tính vào hạn mức của nhóm
+      ...(ctx.asker ? { askerUid: ctx.asker.uid.slice(0, 100), askerName: ctx.asker.name.slice(0, 150), askerGuest: ctx.asker.guest } : {}),
+    },
   });
   startTaskWatch(task.id);
 }
@@ -1153,6 +1192,11 @@ function stylizeStarted(materials: number, styles: number, brand: string | null,
  * lý do chưa làm được (hết lượt, thiếu trang mẫu...) do chính các hàm nghiệp vụ trả về.
  */
 export async function executePlan(ctx: ToolCtx, exec: PlanExec): Promise<string> {
+  // người đồng ý một việc đang chờ có thể không phải người đã lập việc đó (D199): hạn mức của người chưa ghép nối xét lúc chạy
+  const guestError = await guestQuotaFor(ctx, null);
+  if (guestError) return `Em chưa làm được: ${guestError}`;
+  // ghi lại việc vừa chạy để người khác giao đúng việc đó thì em hỏi lại (planOrRun)
+  if (ctx.asker) ctx.thread.state.lastRun = { fp: planFingerprint(exec), at: Date.now(), u: ctx.asker.uid, n: ctx.asker.name };
   const said = await runPlan(ctx, exec);
   // kết quả đi vào nhóm khác (D151): câu "xong em gửi lại ngay đây" phải nói đúng nơi ảnh sẽ tới
   return ctx.target ? said.replace(DONE_TAIL, `Xong em gửi vào nhóm "${ctx.target.name}" và báo lại anh/chị ở đây.`) : said;
@@ -1433,6 +1477,12 @@ const hanMuc: ToolDef<Record<string, never>> = {
   description: "Hôm nay người ra lệnh đã dùng và còn bao nhiêu lượt tạo ảnh.",
   schema: z.object({}),
   async run(ctx) {
+    // người chưa ghép nối (D199): hạn mức là của nhóm, không phải của tài khoản phụ trách
+    if (ctx.asker?.guest) {
+      const limit = ctx.settings.groupGuestDailyImages;
+      const used = limit > 0 ? await guestImagesToday(ctx.chat.chatId) : 0;
+      return { final: limit > 0 ? `Hôm nay nhóm này đã dùng ${used}/${limit} lượt tạo ảnh dành cho người chưa ghép nối với em, còn ${Math.max(0, limit - used)} lượt.` : "Nhóm này chưa mở việc tạo ảnh cho người chưa ghép nối với em." };
+    }
     const q = await getQuotaInfo(ctx.user);
     return { final: q ? `Hôm nay ${ctx.user.name} đã dùng ${q.used}/${q.limit} lượt tạo ảnh, còn ${q.left} lượt.` : `Tài khoản quản trị của ${ctx.user.name} không giới hạn lượt tạo ảnh.` };
   },
@@ -1446,7 +1496,7 @@ const hoiKienThuc: ToolDef<{ cau_hoi: string }> = {
   async run(ctx, args) {
     const recent = await db.zaloMessage.findMany({ where: { contactId: ctx.chat.id, failed: false, createdAt: { gt: ctx.chat.contextResetAt ?? new Date(0) } }, orderBy: { createdAt: "desc" }, take: 8 });
     const lines = recent.reverse().filter((m) => m.text).map((m) => `- ${m.author === "CONTACT" ? "Người trong nhóm" : "Bot"}: ${preview(m.text, 200)}`);
-    const who = `Người hỏi là nhân viên ${ctx.staff.displayName}.`;
+    const who = ctx.asker?.guest ? `Người hỏi là ${ctx.asker.name}, một người trong nhóm.` : `Người hỏi là nhân viên ${ctx.staff.displayName}.`;
     const context = lines.length ? `Tin nhắn gần đây trong cuộc chat (để hiểu bối cảnh):\n${lines.join("\n")}\n\n${who}` : who;
     try {
       // vai SALE_ASSISTANT: được đọc kiến thức CÔNG KHAI và NỘI BỘ (nhân viên đã ghép nối), không bao giờ đọc ADMIN_ONLY
@@ -2338,6 +2388,7 @@ export async function runTool(ctx: ToolCtx, name: string, rawArgs: Record<string
   // Quyền "Chỉ tra cứu" (D133): máy chủ tự từ chối và tự trả lời, không để AI quyết định hay nói sai lý do
   if (!toolAllowed(ctx.access ?? "FULL", name)) {
     const what = CARE_WRITE_TOOLS.has(name) ? "sửa hay đăng kịch bản chăm sóc" : "tạo ảnh";
+    if (ctx.asker?.guest) return { final: `Việc ${what} trong nhóm này em chỉ nhận từ nhân viên của xưởng đã ghép nối với em. Anh/chị nhờ nhân viên phụ trách tag em giúp ạ.` };
     return { final: `Tài khoản của ${ctx.user.name} đang ở quyền "${BOT_ACCESS_LABELS.LOOKUP}" nên em chưa ${what} qua Zalo được. Nhờ quản trị viên đổi ở Kết nối > Zalo > Nhân viên và quyền.` };
   }
   // Nơi nhận kết quả (D151): mặc định là cuộc chat này; đồng ý một việc đang chờ thì theo nơi nhận đã chốt lúc hỏi; lệnh ra ảnh

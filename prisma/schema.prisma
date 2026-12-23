@@ -891,6 +891,12 @@ model ZaloBotTask {
   notifyChatId   String?           @db.VarChar(100)
   // Việc sinh ra từ "mẫu mới" (D172): không ai ra lệnh, kết quả chỉ đi vào nhóm với câu "Bên em có mẫu mới..." (không tag ai, không báo lỗi vào nhóm).
   feedId         String?
+  // Người ra lệnh trong nhóm của tài khoản Zalo cá nhân (D199): mã Zalo và tên của họ, để tin báo việc xong gắn @ đúng người đó. Trống = lệnh
+  // từ bot hoặc chat riêng (khi đó gắn theo userId như trước). askerGuest = người CHƯA ghép nối: việc chạy dưới tài khoản của người phụ trách
+  // nhóm (userId) và tính vào hạn mức ngày dành cho người chưa ghép nối của nhóm đó.
+  askerUid       String?           @db.VarChar(100)
+  askerName      String?           @db.VarChar(150)
+  askerGuest     Boolean           @default(false)
   summary        String?           @db.Text
   error          String?           @db.Text
   createdAt      DateTime          @default(now())

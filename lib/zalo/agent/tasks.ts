@@ -67,7 +67,13 @@ export function runFeedAlbums(now?: number): Promise<AlbumRun> {
  * Gửi tin chữ vào một cuộc chat và lưu vào hội thoại (nếu cuộc chat đã có trong Hộp thư). Không bao giờ ném lỗi.
  * `usage`: số token AI đã dùng để ra được tin này, ghi vào đoạn đầu để trang thống kê Zalo cộng được.
  */
-export async function sayToChat(chatId: string, text: string, usage?: { promptTokens: number; completionTokens: number }, opts?: { mentionUserId?: string }): Promise<boolean> {
+export async function sayToChat(
+  chatId: string,
+  text: string,
+  usage?: { promptTokens: number; completionTokens: number },
+  /** `mention` = gắn @ thẳng một người theo mã Zalo (người ra lệnh trong nhóm, D199); `mentionUserId` = tìm nhân viên đã ghép nối của tài khoản web đó */
+  opts?: { mentionUserId?: string; mention?: { uid: string; name: string } | null },
+): Promise<boolean> {
   const client = await getChatClient(chatId);
   const contact = await db.zaloContact.findUnique({ where: { chatId }, select: { id: true, chatType: true, displayName: true } }).catch(() => null);
   // tin không tới được người ra lệnh: ghi vào nhật ký sự cố (D130), vì ngoài nhật ký máy chủ không còn dấu vết nào khác
@@ -79,7 +85,8 @@ export async function sayToChat(chatId: string, text: string, usage?: { promptTo
   }
   const chunks = splitMessage(stripMarkdown(text));
   // tin báo việc xong trong nhóm của tài khoản cá nhân (D166): gắn @tên người giao việc để cả nhóm biết tin này nói với ai
-  const mention = contact?.chatType === "GROUP" && opts?.mentionUserId ? await mentionOf(chatId, opts.mentionUserId) : undefined;
+  const mention =
+    contact?.chatType !== "GROUP" ? undefined : opts?.mention && parsePersonalChatId(chatId) ? opts.mention : opts?.mentionUserId ? await mentionOf(chatId, opts.mentionUserId) : undefined;
   for (const [i, chunk] of chunks.entries()) {
     let error: string | null = null;
     let zaloId: string | undefined;
@@ -117,6 +124,15 @@ async function mentionOf(chatId: string, userId: string): Promise<{ uid: string;
   });
   return staff?.threadId ? { uid: staff.threadId, name: staff.displayName } : undefined;
 }
+
+/**
+ * Ai được gắn @ trong tin báo của một việc: người ra lệnh thật trong nhóm nếu việc có ghi (D199, kể cả người chưa ghép nối), không
+ * thì nhân viên đã ghép nối của tài khoản web chịu trách nhiệm (như trước).
+ */
+const tagOf = (task: { userId: string; askerUid: string | null; askerName: string | null }) => ({
+  mentionUserId: task.userId,
+  mention: task.askerUid && task.askerName ? { uid: task.askerUid, name: task.askerName } : null,
+});
 
 /** Tên nhóm để nói với người ra lệnh: nhóm của bot có tên do quản trị viên đặt; nhóm của Zalo cá nhân (D165) lấy tên trong hội thoại. */
 async function groupTitle(chatId: string): Promise<string> {
@@ -235,7 +251,7 @@ async function deliver(taskId: string, stillOpen: number): Promise<void> {
       `Dạ rất tiếc, ${what} của ${brand.name} chưa tạo được ạ${toGroup ? ` nên em chưa gửi gì vào nhóm "${toGroup}"` : ""}. ${reason}
 ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `: ${link}` : "."}`,
       undefined,
-      { mentionUserId: task.userId },
+      tagOf(task),
     );
     await finish("FAILED", null, why.slice(0, 500));
     await failed(`${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} không ra ảnh nào: ${why}`);
@@ -289,7 +305,7 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
     task.chatId,
     `Xong rồi ạ. ${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} (${brand.customer.name}): ${rows.length} ảnh${notes.length ? `, ${notes.join(", ")} (xem và tạo lại trên web)` : ""}.${ideaLines}${styleNote}${catalogNote}${doneLink ? `\nXem trên web: ${doneLink}` : ""}`,
     undefined,
-    { mentionUserId: task.userId },
+    tagOf(task),
   );
 
   const settings = await getZaloSettings();
@@ -321,8 +337,8 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
     lastError = r.lastError;
   }
 
-  if (sent < rows.length) await sayToChat(backChat, `Em gửi được ${sent}/${rows.length} ảnh${toGroup ? ` vào nhóm "${toGroup}"` : ""}${lastError ? ` (${lastError.slice(0, 200)})` : ""}.${url ? ` Xem đủ ảnh tại ${url}` : ""}`, undefined, { mentionUserId: task.userId });
-  else if (toGroup) await sayToChat(backChat, `Em đã gửi ${what} của ${brand.name} vào nhóm "${toGroup}" rồi ạ: ${sent} ảnh.${url ? ` Xem trên web: ${url}` : ""}`, undefined, { mentionUserId: task.userId });
+  if (sent < rows.length) await sayToChat(backChat, `Em gửi được ${sent}/${rows.length} ảnh${toGroup ? ` vào nhóm "${toGroup}"` : ""}${lastError ? ` (${lastError.slice(0, 200)})` : ""}.${url ? ` Xem đủ ảnh tại ${url}` : ""}`, undefined, tagOf(task));
+  else if (toGroup) await sayToChat(backChat, `Em đã gửi ${what} của ${brand.name} vào nhóm "${toGroup}" rồi ạ: ${sent} ảnh.${url ? ` Xem trên web: ${url}` : ""}`, undefined, tagOf(task));
   await finish(sent > 0 ? "DONE" : "FAILED", `Gửi ${sent}/${rows.length} ảnh`, sent < rows.length ? lastError : null);
   if (sent < rows.length) await failed(`Chỉ gửi được ${sent}/${rows.length} ảnh của ${brand.name} vào cuộc chat: ${lastError ?? "không rõ lý do"}`);
 }

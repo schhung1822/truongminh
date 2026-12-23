@@ -14,6 +14,7 @@ import { getZaloSettings, type ZaloSettings } from "../settings";
 import { activeBotNames } from "../staff";
 import { quoteFromMessage, withReplyTo } from "./client-core";
 import { resolveQuoted } from "./quoted";
+import { resolveCommander } from "./commander-load";
 import { serialAgent, type IngestedMessage } from "./ingest";
 import { COMMAND_WINDOW_MS, GROUP_COMMANDS_PER_WINDOW, OncePer, PERSON_COMMANDS_PER_WINDOW, SlidingLimiter } from "./limits";
 import { triage } from "./triage";
@@ -25,9 +26,11 @@ import { triage } from "./triage";
  * không làm loạn nhóm:
  * 1. Mặc định mọi nhóm đều TẮT. Quản trị viên bật từng nhóm (Nhóm có khách / Nhóm nội bộ) ở Kết nối > Zalo > Zalo cá nhân.
  *    Nhóm chưa bật: tin không được lưu và không tới đây (D196); có tag tài khoản thì trợ lý cũng im lặng hoàn toàn.
- * 2. Chỉ nhân viên đã ghép nối @tag tài khoản mới là lệnh. Khách, người lạ tag thì im; tin thường của ai cũng im.
+ * 2. AI trong nhóm @tag tài khoản cũng là lệnh (D199, thay quy tắc "chỉ nhân viên đã ghép nối" của D166): nhân viên đã ghép nối chạy
+ *    dưới tài khoản của mình; người chưa ghép nối chạy dưới tài khoản người phụ trách nhóm, ở mức quyền quản trị viên chọn (Cài đặt
+ *    chung > Nhóm; chọn "Không nhận" là quay về quy tắc cũ). Tin thường của ai cũng im. Cả nhóm dùng chung một mạch việc.
  * 3. Tin trả lời đầu tiên của một lệnh trích dẫn đúng tin của người ra lệnh; tin báo việc xong gắn @tên người giao việc.
- * 4. Chỉ dùng ảnh do chính người ra lệnh gửi (không lấy ảnh của khách hay đồng nghiệp).
+ * 4. Chỉ dùng ảnh do người ra lệnh, hoặc người đang cùng ra lệnh trong mạch việc của nhóm, gửi (không lấy ảnh của người chưa từng ra lệnh).
  * 5. Nhóm có khách: trợ lý giấu thông tin nội bộ (không liệt kê khách khác, báo giá không kèm giá vốn).
  * 6. Chốt an toàn: mỗi nhóm tối đa 12 lệnh, mỗi người 6 lệnh trong 10 phút; vượt thì nhắc một câu rồi im.
  * 7. Mọi tin ra cách nhau tối thiểu 1,2 giây (có lệch ngẫu nhiên), mỗi cuộc chat xử lý lần lượt từng lệnh.
@@ -88,21 +91,20 @@ async function handleDirect(s: ZaloSettings, contact: ZaloContact, rec: Ingested
 /** Tin @tag tài khoản trong một nhóm. */
 async function handleGroup(s: ZaloSettings, accountId: string, ownUid: string, group: ZaloContact, message: Message, rec: IngestedMessage, text: string): Promise<void> {
   if (!s.agent) return;
-  const senderUid = String(message.data.uidFrom);
-  // chỉ nhân viên đã ghép nối (với CHÍNH tài khoản này) mới là người ra lệnh; khách và người lạ tag thì im lặng như bot
-  const staff = await db.zaloContact.findFirst({ where: { accountId, threadId: senderUid, role: "STAFF", chatType: "PRIVATE" }, select: { id: true, chatId: true } });
-  if (!staff) return;
-
   // Nhóm chưa được bật: im lặng hoàn toàn, không trả lời trong nhóm và cũng không nhắn riêng người vừa tag (chủ dự án 22/12/2026, D196).
   // Tin của nhóm chưa bật vốn đã bị bỏ từ ingest.ts; chốt này chặn trường hợp nhóm vừa bị tắt lúc tin đang xử lý.
   if (group.agentMode !== "CUSTOMER" && group.agentMode !== "INTERNAL") return;
   const messageId = rec.messageId;
   if (!messageId) return;
+  const senderUid = String(message.data.uidFrom ?? "");
+  // ai trong nhóm đã bật cũng ra lệnh được (D199): nhân viên đã ghép nối, hoặc người chưa ghép nối chạy dưới tài khoản người phụ trách nhóm
+  const commander = await resolveCommander({ accountId, group, senderUid, senderName: typeof message.data.dName === "string" ? message.data.dName : null, guestAccess: s.groupGuestAccess });
+  if (!commander) return;
 
   // chốt an toàn: nhóm đang ồn (hoặc có lỗi lặp) thì không để trợ lý nói liên tục
   const now = Date.now();
   const inGroup = groupLimiter().hit(group.chatId, now);
-  const byPerson = inGroup.allowed ? personLimiter().hit(`${group.chatId}:${staff.id}`, now) : { allowed: true, first: false };
+  const byPerson = inGroup.allowed ? personLimiter().hit(`${group.chatId}:${senderUid}`, now) : { allowed: true, first: false };
   if (!inGroup.allowed || !byPerson.allowed) {
     if (inGroup.first || byPerson.first) await sayToChat(group.chatId, "Em đang nhận nhiều việc trong nhóm này quá, anh/chị chờ vài phút rồi tag em lại giúp em ạ.");
     return;
@@ -113,6 +115,6 @@ async function handleGroup(s: ZaloSettings, accountId: string, ownUid: string, g
 
   // tin trả lời đầu tiên trích dẫn đúng tin của người ra lệnh (xem withReplyTo)
   await withReplyTo(quoteFromMessage(message.data), () =>
-    handleAgentMessage({ s, chat: group, isGroup: true, senderId: senderUid, kind: rec.kind, text, imageError: rec.imageError, messageId, quoted }),
+    handleAgentMessage({ s, chat: group, isGroup: true, senderId: senderUid, kind: rec.kind, text, imageError: rec.imageError, messageId, quoted, commander }),
   );
 }

@@ -224,6 +224,11 @@ export default async function ZaloGuidePage() {
                   <Note tone="info" title="Trong nhóm có khách đọc.">
                     Bot chỉ tra khách khi bạn gõ đúng tên khách hoặc thương hiệu, và không nhắc tới khách khác. Muốn tra gần đúng thì nhắn riêng cho bot.
                   </Note>
+                  <Note tone="info" title="Nhóm của Zalo cá nhân: ai trong nhóm cũng ra lệnh được.">
+                    Trong nhóm đã bật trợ lý của một tài khoản Zalo cá nhân, không cần ghép nối: ai tag tài khoản đó cũng giao việc được. Cả nhóm chung một mạch việc, nên người sau cứ nói tiếp việc của
+                    người trước (ví dụ <Cmd>làm tiếp mẫu 3</Cmd>), trợ lý làm lần lượt từng lệnh và theo lời mới nhất khi hai người nói trái nhau. Tag kèm <Cmd>/reset</Cmd> để bỏ việc đang dở. Người chưa
+                    ghép nối được làm tới đâu và được tạo bao nhiêu ảnh mỗi ngày do quản trị viên đặt ở Kết nối &gt; Zalo &gt; Cài đặt chung &gt; Nhóm.
+                  </Note>
                 </div>
                 <Figure
                   name="zalo-tag-bot-nhom"

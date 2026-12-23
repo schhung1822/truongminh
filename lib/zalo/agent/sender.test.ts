@@ -54,3 +54,21 @@ describe("withPinnedImage", () => {
     expect(out.findIndex((r) => !r.mediaPath)).toBe(0);
   });
 });
+
+describe("askerImageFilter: nhóm dùng chung mạch việc (D199)", () => {
+  const chat = { accountId: "acc1", chatType: "GROUP" };
+  const asker = { chatId: "p:acc1:8888", accountId: "acc1", threadId: "8888" };
+
+  it("lấy cả ảnh của người đang cùng ra lệnh trong mạch, không trùng, không gồm mã trống", () => {
+    expect(askerImageFilter(chat, { ...asker, coUids: ["7777", "7777", "", "8888"] })).toEqual({ senderId: { in: ["8888", "7777"] } });
+  });
+
+  it("không có ai cùng ra lệnh thì như cũ: chỉ ảnh của chính người ra lệnh", () => {
+    expect(askerImageFilter(chat, { ...asker, coUids: [] })).toEqual({ senderId: "8888" });
+    expect(askerImageFilter(chat, { ...asker, coUids: ["8888"] })).toEqual({ senderId: "8888" });
+  });
+
+  it("nhóm của bot và chat riêng vẫn không lọc", () => {
+    expect(askerImageFilter({ accountId: null, chatType: "GROUP" }, { chatId: "u1", accountId: null, threadId: null, coUids: ["x"] })).toEqual({});
+  });
+});

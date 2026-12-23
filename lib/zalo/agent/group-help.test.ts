@@ -11,7 +11,7 @@ describe("agentHelp", () => {
     expect(text).not.toContain("Kịch bản chăm sóc");
     expect(text).not.toContain("phải kèm tag em thì em mới thấy");
     expect(text).not.toContain("Nhắn riêng cho em /help");
-    expect(text).toContain("chính người ra lệnh gửi");
+    expect(text).toContain("Em chỉ dùng ảnh do người ra lệnh, hoặc người đang cùng ra lệnh với em trong nhóm, gửi");
     expect(text).toContain("bot trợ lý của xưởng");
   });
 
@@ -39,5 +39,19 @@ describe("agentHelp", () => {
     expect(text).toContain("Em là trợ lý của xưởng");
     expect(text).toContain("Báo giá số 14");
     expect(text).toContain("theo mẫu");
+  });
+});
+
+describe("agentHelp: nhiều người ra lệnh trong nhóm của Zalo cá nhân (D199)", () => {
+  it("nói về mạch việc chung và cách bỏ việc đang dở", () => {
+    const text = agentHelp(true);
+    expect(text).toContain("nhóm chung một mạch việc");
+    expect(text).toContain("/reset");
+    expect(text).not.toContain("Ai trong nhóm tag em cũng ra lệnh được");
+  });
+
+  it("chỉ nói ai cũng ra lệnh được khi quyền đó đang mở", () => {
+    expect(agentHelp(true, false, true)).toContain("Ai trong nhóm tag em cũng ra lệnh được");
+    expect(agentHelp(false, false, true)).not.toContain("mạch việc");
   });
 });

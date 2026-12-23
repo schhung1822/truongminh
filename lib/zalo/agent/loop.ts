@@ -10,6 +10,7 @@ import {
   parseAction,
   refLegend,
   skipsTools,
+  spoken,
   STEP_SUFFIX,
   TOOL_NUDGE,
   TOOL_RESULT_PREFIX,
@@ -57,7 +58,7 @@ const OLD_RESULT = "(dữ liệu cũ đã lược bỏ; cần số liệu thì g
 
 /** Đổi các bước thành tin gửi AI, gắn câu nhắc quy ước vào cuối tin sau cùng. */
 function toChat(messages: ThreadMsg[]): ChatMessage[] {
-  return messages.map((m, i) => ({ role: m.r === "a" ? "assistant" : "user", content: [textPart(i === messages.length - 1 && m.r !== "a" ? m.c + STEP_SUFFIX : m.c)] }));
+  return messages.map((m, i) => ({ role: m.r === "a" ? "assistant" : "user", content: [textPart(i === messages.length - 1 && m.r !== "a" ? spoken(m) + STEP_SUFFIX : spoken(m))] }));
 }
 
 /** Dòng kết quả công cụ sau khi lượt đã xong: chỉ còn tên công cụ, phần dữ liệu được lược bỏ. */
@@ -97,7 +98,8 @@ export async function runAssistantTurn(input: {
   const thread = ctx.thread;
   const history = thread.state.messages;
   /** các bước của riêng lượt này: lời người ra lệnh, bước AI chọn, kết quả công cụ */
-  const turn: ThreadMsg[] = [{ r: "u", c: input.text }];
+  // mạch việc chung của nhóm (D199): lời này ghi kèm tên người nói, để người sau nói tiếp mà AI vẫn biết ai nói gì
+  const turn: ThreadMsg[] = [ctx.asker ? { r: "u", c: input.text, w: ctx.asker.name } : { r: "u", c: input.text }];
   /** ghi một sự cố của lượt này vào nhật ký để quản trị viên xem lại ở Kết nối > Zalo > Hoạt động (D130); không bao giờ ném lỗi */
   const note = (kind: IssueKind, extra: { detail?: string | null; tool?: string } = {}) =>
     logIssue({ kind, chatId: ctx.chat.chatId, isGroup: ctx.isGroup, chatName: ctx.groupName, staffName: ctx.user.name, command: input.text, model, ...extra });
