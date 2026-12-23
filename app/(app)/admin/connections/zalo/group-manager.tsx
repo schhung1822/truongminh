@@ -125,21 +125,30 @@ function Avatar({ url, className }: { url: string | null; className: string }) {
 }
 
 /** Nạp nhóm của một tài khoản và chạy các thay đổi trên chúng; dùng cho cả hộp quản lý lẫn hộp thiết lập một nhóm. */
+/** Cài đặt chung mà hộp nhóm cần biết: kịch bản chăm sóc, tự đăng, và mức quyền của người chưa ghép nối (D199). */
+type CareState = { on: boolean; autoRun: boolean; guestAccess: "FULL" | "LOOKUP" | "NONE" };
+
+const GUEST_ACCESS_NOTE = {
+  FULL: "Ai trong nhóm tag tài khoản này cũng ra lệnh được như nhân viên, không cần ghép nối.",
+  LOOKUP: "Ai trong nhóm tag tài khoản này cũng tra cứu, tính giá được mà không cần ghép nối; tạo ảnh thì chỉ nhân viên đã ghép nối.",
+  NONE: "Chỉ nhân viên đã ghép nối tag tài khoản này mới ra lệnh được.",
+} as const;
+
 function useAccountGroups(accountId: string, onChanged: () => void) {
   const [groups, setGroups] = useState<PersonalGroup[] | null>(null);
-  const [care, setCare] = useState({ on: true, autoRun: false });
+  const [care, setCare] = useState<CareState>({ on: true, autoRun: false, guestAccess: "FULL" });
   const [agentRole, setAgentRole] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
 
   const fetchGroups = useCallback(
-    () => listAccountGroupsAction(accountId).catch(() => ({ error: "Không tải được danh sách nhóm.", groups: undefined, careOn: undefined, autoRun: undefined, agentRole: undefined })),
+    () => listAccountGroupsAction(accountId).catch(() => ({ error: "Không tải được danh sách nhóm.", groups: undefined, careOn: undefined, autoRun: undefined, agentRole: undefined, guestAccess: undefined })),
     [accountId],
   );
   const apply = useCallback((r: Awaited<ReturnType<typeof listAccountGroupsAction>>) => {
     if (r.error || !r.groups) return setError(r.error ?? "Không tải được danh sách nhóm.");
     const fresh = r.groups;
-    setCare({ on: !!r.careOn, autoRun: !!r.autoRun });
+    setCare({ on: !!r.careOn, autoRun: !!r.autoRun, guestAccess: r.guestAccess ?? "FULL" });
     setAgentRole(r.agentRole ?? null);
     setGroups((cur) => (cur ? keepOrder(cur, fresh) : fresh));
   }, []);
@@ -370,7 +379,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function GroupDetail({ group, care, busy, run, onMode, onBack }: { group: PersonalGroup; care: { on: boolean; autoRun: boolean }; busy: boolean; run: Run; onMode: (mode: PersonalGroupMode) => void; onBack?: () => void }) {
+function GroupDetail({ group, care, busy, run, onMode, onBack }: { group: PersonalGroup; care: CareState; busy: boolean; run: Run; onMode: (mode: PersonalGroupMode) => void; onBack?: () => void }) {
   return (
     <div className="flex flex-col gap-4">
       {onBack && (
@@ -412,6 +421,15 @@ function GroupDetail({ group, care, busy, run, onMode, onBack }: { group: Person
             </button>
           ))}
         </div>
+        {group.mode && (
+          <p className="text-xs text-muted-foreground">
+            {GUEST_ACCESS_NOTE[care.guestAccess]} Đổi mức này và số lượt tạo ảnh mỗi ngày ở{" "}
+            <Link href="/admin/connections/zalo/settings?muc=tro-ly#ai-ra-lenh" className="underline underline-offset-4">
+              Cài đặt chung &gt; Trợ lý AI
+            </Link>
+            .
+          </p>
+        )}
       </Section>
 
       {group.mode === "CUSTOMER" && (
@@ -434,7 +452,7 @@ function GroupDetail({ group, care, busy, run, onMode, onBack }: { group: Person
               <Switch checked={group.sampleFeed} disabled={busy} onCheckedChange={(on) => void run(group.id, () => setGroupSampleFeedAction(group.id, on))} className="mt-0.5" />
               <span>
                 Nhận mẫu mới
-                <span className="block text-xs text-muted-foreground">Pin mới ở board bật &quot;Vẽ lại logo khách theo mẫu mới&quot; (Kết nối &gt; Pinterest) được vẽ lại logo của khách rồi gửi vào nhóm theo giờ gửi đã đặt (Cài đặt chung &gt; Nhóm).</span>
+                <span className="block text-xs text-muted-foreground">Pin mới ở board bật &quot;Vẽ lại logo khách theo mẫu mới&quot; (Kết nối &gt; Pinterest) được vẽ lại logo của khách rồi gửi vào nhóm theo giờ gửi đã đặt (Cài đặt chung &gt; Gửi ảnh vào nhóm).</span>
               </span>
             </label>
           </Section>

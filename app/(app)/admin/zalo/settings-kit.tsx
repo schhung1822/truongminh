@@ -96,7 +96,9 @@ export function MasterOffNotice({ enabled, tokenSet }: { enabled: boolean; token
     <p className="rounded-lg border border-dashed border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">
       {tokenSet
         ? "Zalo đang tắt (công tắc tổng ở mục Tổng quan). Các chức năng bên dưới sẽ chưa chạy cho tới khi bật."
-        : "Chưa kết nối bot Zalo nào nên Zalo chưa chạy. Thêm bot ở Hệ thống > Kết nối > Zalo."}
+        : enabled
+          ? "Chưa kết nối bot Zalo nào nên phần của bot chưa chạy (thêm bot ở Hệ thống > Kết nối > Zalo). Tài khoản Zalo cá nhân đã kết nối không cần bot, vẫn chạy theo các cài đặt này."
+          : "Chưa kết nối bot Zalo nào nên Zalo chưa chạy. Thêm bot ở Hệ thống > Kết nối > Zalo."}
     </p>
   );
 }

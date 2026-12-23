@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { DEFAULT_GUEST_DAILY_IMAGES, GUEST_DAILY_IMAGES_MAX } from "@/lib/zalo/personal/commander";
 import type { ZaloSettings } from "@/lib/zalo/settings";
 import { testChatAction } from "./feature-actions";
 import { MasterOffNotice, numberChange, SaveButton, SwitchRow, useZaloSettings } from "./settings-kit";
@@ -48,12 +50,12 @@ export function BotSettings({ initial, tokenSet }: { initial: ZaloSettings; toke
           <CardDescription>
             Nhân viên đã ghép nối và gắn tài khoản web tag bot trong nhóm khách (hoặc nhắn riêng cho bot) rồi nói việc cần làm bằng lời thường. Bot tự tra khách, xem lịch sử, tạo ảnh, tính giá và hỏi lại khi thiếu
             thông tin: &quot;tạo ảnh cho khách Minh theo mẫu khách từng ưng&quot;, làm catalog cho logo vừa gửi (AI chọn chất liệu hợp logo), chọn ô trên catalog để thiết kế, gửi lại mẫu cũ, hỏi tiến độ, hỏi kỹ thuật.
-            Việc từ 4 ảnh trở xuống bot làm luôn. Nhiều hơn mà do bot tự suy ra, hoặc từ 12 lượt trở lên, thì bot hỏi xác nhận trước khi làm. Ảnh tạo xong bot gửi lại đúng cuộc chat đó. Khách trong nhóm không ra lệnh được. Mỗi tin tốn 1-3 lượt hỏi AI
+            Việc từ 4 ảnh trở xuống bot làm luôn. Nhiều hơn mà do bot tự suy ra, hoặc từ 12 lượt trở lên, thì bot hỏi xác nhận trước khi làm. Ảnh tạo xong bot gửi lại đúng cuộc chat đó. Với bot Zalo, khách trong nhóm không ra lệnh được; với tài khoản Zalo cá nhân, ai trong nhóm đã bật trợ lý cũng ra lệnh được (thẻ ngay bên dưới). Mỗi tin tốn 1-3 lượt hỏi AI
             (mỗi lượt khoảng 5-10 giây); ảnh tạo thuộc hạn mức của nhân viên. Xem ví dụ ở Hướng dẫn sử dụng.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          <SwitchRow checked={v.agent} onChange={(c) => toggle("agent", c)} disabled={off} title="Bật trợ lý nhận lệnh" desc="Cần webhook, và nhân viên đã ghép nối Zalo với tài khoản web của mình (Nhân viên và quyền). Bot chỉ nhận được tin trong nhóm khi có người @bot." />
+          <SwitchRow checked={v.agent} onChange={(c) => toggle("agent", c)} disabled={off} title="Bật trợ lý nhận lệnh" desc="Công tắc chung cho cả bot Zalo và tài khoản Zalo cá nhân: tắt thì không ai ra lệnh được ở đâu cả. Bot cần webhook và nhân viên đã ghép nối (Nhân viên và quyền); tài khoản Zalo cá nhân cần đã chọn vai trò trợ lý và bật trợ lý ở từng nhóm. Trong nhóm phải @tag thì mới được coi là lệnh." />
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="agentTagName">Tên gọi chung cho mọi bot (không bắt buộc)</Label>
             <Input id="agentTagName" value={v.agentTagName} onChange={(e) => set("agentTagName", e.target.value)} maxLength={200} className="h-10 sm:max-w-md" placeholder="Ví dụ: Trợ lý xưởng" />
@@ -64,6 +66,58 @@ export function BotSettings({ initial, tokenSet }: { initial: ZaloSettings; toke
           </div>
           <SaveButton onClick={() => save(["agentTagName"])} saving={saving}>
             Lưu tên gọi chung
+          </SaveButton>
+        </CardContent>
+      </Card>
+
+      <Card id="ai-ra-lenh" className="scroll-mt-6">
+        <CardHeader>
+          <CardTitle>Ai được ra lệnh trong nhóm của Zalo cá nhân</CardTitle>
+          <CardDescription>
+            Trong nhóm đã bật trợ lý, nhân viên đã ghép nối tag tài khoản Zalo để ra lệnh dưới tài khoản và hạn mức của chính họ. Ở đây chọn người CHƯA ghép nối (khách, quản lý, đồng nghiệp) tag
+            tài khoản thì được làm tới đâu. Lệnh của họ chạy dưới tài khoản của người phụ trách nhóm (sale phụ trách thư mục khách; nhóm nội bộ thì là quản trị viên). Cả nhóm dùng chung một mạch
+            việc: người sau nói tiếp được việc của người trước, lệnh được xử lý lần lượt từng cái.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-5">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="groupGuestAccess">Người chưa ghép nối tag tài khoản thì</Label>
+            <NativeSelect
+              id="groupGuestAccess"
+              value={v.groupGuestAccess}
+              onChange={(e) => set("groupGuestAccess", e.target.value === "NONE" ? "NONE" : e.target.value === "LOOKUP" ? "LOOKUP" : "FULL")}
+              className="h-10 sm:max-w-md"
+            >
+              <option value="FULL">Ra lệnh được như nhân viên (cả tạo ảnh)</option>
+              <option value="LOOKUP">Chỉ tra cứu, tính giá, lưu mẫu ưng (không tạo ảnh)</option>
+              <option value="NONE">Không nhận lệnh (chỉ nhân viên đã ghép nối)</option>
+            </NativeSelect>
+            <p className="text-xs text-muted-foreground">
+              Nhóm có khách vẫn giấu thông tin nội bộ và chỉ làm việc trong thư mục khách của nhóm, ai ra lệnh cũng vậy. Nhóm nội bộ thì người chưa ghép nối cũng xem được thông tin nội bộ, nên chỉ
+              bật &quot;Nhóm nội bộ&quot; cho nhóm toàn người của xưởng.
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-1.5 sm:max-w-md">
+            <Label htmlFor="groupGuestDailyImages">Lượt tạo ảnh mỗi ngày cho người chưa ghép nối, tính riêng từng nhóm</Label>
+            <Input
+              id="groupGuestDailyImages"
+              type="number"
+              min={0}
+              max={GUEST_DAILY_IMAGES_MAX}
+              value={v.groupGuestDailyImages}
+              onChange={numberChange(set, "groupGuestDailyImages")}
+              disabled={v.groupGuestAccess !== "FULL"}
+              className="h-10 sm:max-w-xs"
+            />
+            <p className="text-xs text-muted-foreground">
+              Mặc định {DEFAULT_GUEST_DAILY_IMAGES}. Hết lượt thì trợ lý báo trong nhóm và chỉ còn nhận việc tạo ảnh từ nhân viên đã ghép nối cho tới hôm sau. Đặt 0 để người chưa ghép nối không tạo
+              được ảnh nào. Ảnh họ tạo vẫn tính vào hạn mức ngày của người phụ trách nhóm (quản trị viên thì không giới hạn).
+            </p>
+          </div>
+
+          <SaveButton onClick={() => save(["groupGuestAccess", "groupGuestDailyImages"])} saving={saving}>
+            Lưu quyền ra lệnh trong nhóm
           </SaveButton>
         </CardContent>
       </Card>

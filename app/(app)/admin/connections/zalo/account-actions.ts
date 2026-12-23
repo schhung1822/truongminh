@@ -67,12 +67,12 @@ export async function setAccountAgentAction(id: string, role: string | null): Pr
 
 /**
  * Danh sách nhóm của một tài khoản kèm chi tiết từng nhóm; `careOn` / `autoRun` = kịch bản chăm sóc và tự đăng đang bật,
- * `agentRole` = vai trò trợ lý của tài khoản (trống = đang tắt).
+ * `agentRole` = vai trò trợ lý của tài khoản (trống = đang tắt), `guestAccess` = mức quyền của người chưa ghép nối (D199).
  */
-export async function listAccountGroupsAction(accountId: string): Promise<{ error?: string; groups?: PersonalGroup[]; careOn?: boolean; autoRun?: boolean; agentRole?: string | null }> {
+export async function listAccountGroupsAction(accountId: string): Promise<{ error?: string; groups?: PersonalGroup[]; careOn?: boolean; autoRun?: boolean; agentRole?: string | null; guestAccess?: "FULL" | "LOOKUP" | "NONE" }> {
   await requireAdmin();
   const [groups, s, account] = await Promise.all([loadAccountGroups(accountId), getZaloSettings(), db.zaloAccount.findUnique({ where: { id: accountId }, select: { agentRole: true } })]);
-  return { groups, careOn: s.enabled && s.care, autoRun: s.careAutoRun, agentRole: account?.agentRole ?? null };
+  return { groups, careOn: s.enabled && s.care, autoRun: s.careAutoRun, agentRole: account?.agentRole ?? null, guestAccess: s.groupGuestAccess };
 }
 
 /**

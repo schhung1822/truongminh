@@ -19,7 +19,6 @@ import {
 } from "@/lib/pinterest/feed";
 import { DEFAULT_GROUP_FEED_SLOTS, DEFAULT_GROUP_FEED_TEXT, GROUP_FEED_DAILY_MAX, GROUP_FEED_DAILY_MIN, GROUP_FEED_SLOTS_MAX, GROUP_FEED_TEXT_MAX } from "@/lib/pinterest/group-feed-plan";
 import { buildCaption, CAPTION_PLACEHOLDERS, DEFAULT_CAPTION_TEMPLATE } from "@/lib/zalo/caption";
-import { DEFAULT_GUEST_DAILY_IMAGES, GUEST_DAILY_IMAGES_MAX } from "@/lib/zalo/personal/commander";
 import type { ZaloSettings } from "@/lib/zalo/settings";
 import { MasterOffNotice, numberChange, SaveButton, SwitchRow, useZaloSettings } from "./settings-kit";
 
@@ -175,58 +174,6 @@ export function GroupsSettings({ initial, tokenSet }: { initial: ZaloSettings; t
 
           <SaveButton onClick={() => save(["pinFeedCaption", "pinFeedIntervalSec"])} saving={saving}>
             Lưu cài đặt mẫu Pinterest
-          </SaveButton>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Ai được ra lệnh trong nhóm của Zalo cá nhân</CardTitle>
-          <CardDescription>
-            Trong nhóm đã bật trợ lý, nhân viên đã ghép nối tag tài khoản Zalo để ra lệnh dưới tài khoản và hạn mức của chính họ. Ở đây chọn người CHƯA ghép nối (khách, quản lý, đồng nghiệp) tag
-            tài khoản thì được làm tới đâu. Lệnh của họ chạy dưới tài khoản của người phụ trách nhóm (sale phụ trách thư mục khách; nhóm nội bộ thì là quản trị viên). Cả nhóm dùng chung một mạch
-            việc: người sau nói tiếp được việc của người trước, lệnh được xử lý lần lượt từng cái.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-5">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="groupGuestAccess">Người chưa ghép nối tag tài khoản thì</Label>
-            <NativeSelect
-              id="groupGuestAccess"
-              value={v.groupGuestAccess}
-              onChange={(e) => set("groupGuestAccess", e.target.value === "NONE" ? "NONE" : e.target.value === "LOOKUP" ? "LOOKUP" : "FULL")}
-              className="h-10 sm:max-w-md"
-            >
-              <option value="FULL">Ra lệnh được như nhân viên (cả tạo ảnh)</option>
-              <option value="LOOKUP">Chỉ tra cứu, tính giá, lưu mẫu ưng (không tạo ảnh)</option>
-              <option value="NONE">Không nhận lệnh (chỉ nhân viên đã ghép nối)</option>
-            </NativeSelect>
-            <p className="text-xs text-muted-foreground">
-              Nhóm có khách vẫn giấu thông tin nội bộ và chỉ làm việc trong thư mục khách của nhóm, ai ra lệnh cũng vậy. Nhóm nội bộ thì người chưa ghép nối cũng xem được thông tin nội bộ, nên chỉ
-              bật &quot;Nhóm nội bộ&quot; cho nhóm toàn người của xưởng.
-            </p>
-          </div>
-
-          <div className="flex flex-col gap-1.5 sm:max-w-md">
-            <Label htmlFor="groupGuestDailyImages">Lượt tạo ảnh mỗi ngày cho người chưa ghép nối, tính riêng từng nhóm</Label>
-            <Input
-              id="groupGuestDailyImages"
-              type="number"
-              min={0}
-              max={GUEST_DAILY_IMAGES_MAX}
-              value={v.groupGuestDailyImages}
-              onChange={numberChange(set, "groupGuestDailyImages")}
-              disabled={v.groupGuestAccess !== "FULL"}
-              className="h-10 sm:max-w-xs"
-            />
-            <p className="text-xs text-muted-foreground">
-              Mặc định {DEFAULT_GUEST_DAILY_IMAGES}. Hết lượt thì trợ lý báo trong nhóm và chỉ còn nhận việc tạo ảnh từ nhân viên đã ghép nối cho tới hôm sau. Đặt 0 để người chưa ghép nối không tạo
-              được ảnh nào. Ảnh họ tạo vẫn tính vào hạn mức ngày của người phụ trách nhóm (quản trị viên thì không giới hạn).
-            </p>
-          </div>
-
-          <SaveButton onClick={() => save(["groupGuestAccess", "groupGuestDailyImages"])} saving={saving}>
-            Lưu quyền ra lệnh trong nhóm
           </SaveButton>
         </CardContent>
       </Card>
