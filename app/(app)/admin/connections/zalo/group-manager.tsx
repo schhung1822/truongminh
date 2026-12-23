@@ -434,7 +434,7 @@ function GroupDetail({ group, care, busy, run, onMode, onBack }: { group: Person
               <Switch checked={group.sampleFeed} disabled={busy} onCheckedChange={(on) => void run(group.id, () => setGroupSampleFeedAction(group.id, on))} className="mt-0.5" />
               <span>
                 Nhận mẫu mới
-                <span className="block text-xs text-muted-foreground">Pin mới ở board bật &quot;Vẽ lại logo khách theo mẫu mới&quot; (Kết nối &gt; Pinterest) được vẽ lại logo của khách rồi gửi vào nhóm.</span>
+                <span className="block text-xs text-muted-foreground">Pin mới ở board bật &quot;Vẽ lại logo khách theo mẫu mới&quot; (Kết nối &gt; Pinterest) được vẽ lại logo của khách rồi gửi vào nhóm theo giờ gửi đã đặt (Cài đặt chung &gt; Nhóm).</span>
               </span>
             </label>
           </Section>

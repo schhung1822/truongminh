@@ -41,7 +41,7 @@ function makeDeps(over: Partial<FeedDeliveryDeps> = {}) {
   const deps: FeedDeliveryDeps = {
     say,
     getClient: vi.fn().mockResolvedValue(client),
-    settings: vi.fn().mockResolvedValue({ enabled: true, groupFeedText: "Bên em có mẫu mới bên mình tham khảo xem ạ", sendGapMs: 0 }),
+    settings: vi.fn().mockResolvedValue({ enabled: true, groupFeedText: "Bên em có mẫu mới bên mình tham khảo xem ạ", groupFeedSlots: [], sendGapMs: 0 }),
     loadJpeg: vi.fn().mockResolvedValue(Buffer.from("jpeg")),
     gate: (fn) => fn(),
     sleep: async () => {},
@@ -112,7 +112,7 @@ describe("deliverFeed", () => {
   });
 
   it("Zalo đang tắt: không gửi", async () => {
-    const { deps, say } = makeDeps({ settings: vi.fn().mockResolvedValue({ enabled: false, groupFeedText: "x", sendGapMs: 0 }) });
+    const { deps, say } = makeDeps({ settings: vi.fn().mockResolvedValue({ enabled: false, groupFeedText: "x", groupFeedSlots: [], sendGapMs: 0 }) });
     const fin = finish();
     await deliverFeed(task, rows, fin, deps);
     expect(say).not.toHaveBeenCalled();
@@ -162,5 +162,79 @@ describe("deliverFeed", () => {
     expect(client.sendPhoto).toHaveBeenCalledTimes(1);
     expect(fin).toHaveBeenCalledWith("DONE", "Gửi 1/2 ảnh", expect.any(String));
     expect(logIssue).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("deliverFeed khi có đặt giờ gửi (D197)", () => {
+  const slotted = () => makeDeps({ settings: vi.fn().mockResolvedValue({ enabled: true, groupFeedText: "Bên em có mẫu mới bên mình tham khảo xem ạ", groupFeedSlots: ["09:00", "15:00", "20:00"], sendGapMs: 0 }) });
+
+  it("ảnh vẽ xong KHÔNG vào nhóm ngay: dòng chuyển sang chờ giờ gửi, việc đóng lại, không nói gì vào nhóm", async () => {
+    const { deps, say, client } = slotted();
+    const fin = finish();
+    await deliverFeed(task, rows, fin, deps);
+    expect(say).not.toHaveBeenCalled();
+    expect(client.sendPhotos).not.toHaveBeenCalled();
+    expect(client.sendPhoto).not.toHaveBeenCalled();
+    expect(m.pinterestGroupDelivery.updateMany).toHaveBeenCalledTimes(1);
+    expect(m.pinterestGroupDelivery.updateMany).toHaveBeenCalledWith({ where: { id: "f1", status: "RUNNING" }, data: { status: "READY", error: null } });
+    expect(fin).toHaveBeenCalledWith("DONE", "Vẽ xong 2/2 ảnh, chờ giờ gửi", null);
+    // không chốt dòng là "đã gửi", và chưa chiếm câu mở đầu
+    expect(settleFeed).not.toHaveBeenCalled();
+    expect(logIssue).not.toHaveBeenCalled();
+  });
+
+  it("dòng chuyển sang chờ TRƯỚC khi việc đóng lại (lượt quét không kịp chốt nhầm là đã gửi)", async () => {
+    const { deps } = slotted();
+    const order: string[] = [];
+    m.pinterestGroupDelivery.updateMany.mockImplementation(async () => {
+      order.push("row");
+      return { count: 1 };
+    });
+    const fin = vi.fn(async () => {
+      order.push("task");
+    });
+    await deliverFeed(task, rows, fin, deps);
+    expect(order).toEqual(["row", "task"]);
+  });
+
+  it("chưa cần tài khoản Zalo kết nối ở bước này: ảnh vẫn được giữ lại chờ giờ gửi", async () => {
+    const { deps } = makeDeps({
+      getClient: vi.fn().mockResolvedValue(null),
+      settings: vi.fn().mockResolvedValue({ enabled: true, groupFeedText: "x", groupFeedSlots: ["09:00"], sendGapMs: 0 }),
+    });
+    const fin = finish();
+    await deliverFeed(task, rows, fin, deps);
+    expect(fin).toHaveBeenCalledWith("DONE", expect.stringContaining("chờ giờ gửi"), null);
+  });
+
+  it("một ảnh của bộ vẽ không ra: các ảnh còn lại vẫn chờ giờ gửi, ghi nhật ký", async () => {
+    const { deps } = slotted();
+    const fin = finish();
+    await deliverFeed({ ...task, missing: 1 }, rows, fin, deps);
+    expect(fin).toHaveBeenCalledWith("DONE", "Vẽ xong 2/3 ảnh, chờ giờ gửi", "1 ảnh vẽ không ra");
+    expect(logIssue).toHaveBeenCalledTimes(1);
+  });
+
+  it("không ra ảnh nào, hoặc nhóm vừa tắt nhận mẫu: không giữ gì, đóng là lỗi như trước", async () => {
+    const a = slotted();
+    const fin = finish();
+    await deliverFeed(task, [], fin, a.deps);
+    expect(fin).toHaveBeenCalledWith("FAILED", null, "Không ra ảnh nào.");
+    expect(m.pinterestGroupDelivery.updateMany).not.toHaveBeenCalled();
+
+    m.zaloContact.findUnique.mockResolvedValue({ ...eligible, sampleFeed: false });
+    const fin2 = finish();
+    await deliverFeed(task, rows, fin2, slotted().deps);
+    expect(fin2).toHaveBeenCalledWith("FAILED", null, expect.stringContaining("tắt nhận mẫu"));
+    expect(m.pinterestGroupDelivery.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("dòng đã bị đóng trước khi ảnh vẽ xong (quá hạn): không giữ, việc đóng là lỗi", async () => {
+    m.pinterestGroupDelivery.updateMany.mockResolvedValue({ count: 0 });
+    const { deps, say } = slotted();
+    const fin = finish();
+    await deliverFeed(task, rows, fin, deps);
+    expect(say).not.toHaveBeenCalled();
+    expect(fin).toHaveBeenCalledWith("FAILED", null, expect.stringContaining("đã đóng"));
   });
 });

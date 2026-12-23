@@ -116,7 +116,8 @@ export async function setGroupSampleFeedAction(contactId: string, on: boolean): 
   if (!group) return { error: "Không tìm thấy nhóm này." };
   await db.zaloContact.update({ where: { id: contactId }, data: { sampleFeed: on } });
   if (!on) {
-    await db.pinterestGroupDelivery.updateMany({ where: { contactId, status: "PENDING" }, data: { status: "SKIPPED", error: "Nhóm đã tắt nhận mẫu mới.", finishedAt: new Date() } });
+    // cả lượt chưa vẽ (PENDING) lẫn ảnh đã vẽ xong đang chờ giờ gửi (READY, D197)
+    await db.pinterestGroupDelivery.updateMany({ where: { contactId, status: { in: ["PENDING", "READY"] } }, data: { status: "SKIPPED", error: "Nhóm đã tắt nhận mẫu mới.", finishedAt: new Date() } });
   }
   await logActivity({
     actor: admin,

@@ -10,8 +10,15 @@ import {
   feedSkipReason,
   GROUP_FEED_TEXT_MAX,
   LEGACY_GROUP_FEED_TEXT,
+  albumRowsDue,
+  DEFAULT_GROUP_FEED_SLOTS,
+  lastSlotAt,
+  nextSlotAt,
   normalizeFeedText,
+  normalizeSlots,
   pickFeedLogos,
+  SLOT_GRACE_MS,
+  SLOT_OPEN_MS,
   staleReason,
 } from "./group-feed-plan";
 
@@ -125,5 +132,128 @@ describe("câu mở đầu gửi vào nhóm (D189)", () => {
     expect(normalizeFeedText("Dạ chị Lan, bên em có mẫu mới ạ")).toBe("Dạ chị Lan, bên em có mẫu mới ạ");
     expect(normalizeFeedText("Bên em có mẫu mới anh tham khảo nhé")).toBe("Bên em có mẫu mới anh tham khảo nhé");
     expect(normalizeFeedText(DEFAULT_GROUP_FEED_TEXT)).toBe(DEFAULT_GROUP_FEED_TEXT);
+  });
+});
+
+describe("khung giờ gửi (D197)", () => {
+  const TZ = "Asia/Ho_Chi_Minh"; // UTC+7: 9h = 02:00Z, 15h = 08:00Z, 20h = 13:00Z
+  const SLOTS = DEFAULT_GROUP_FEED_SLOTS;
+  /** thời điểm theo giờ Việt Nam của ngày 15/12/2026 (ngày khác thì truyền `day`) */
+  const vn = (h: number, min = 0, day = 15) => Date.UTC(2026, 11, day, h - 7, min);
+  const at = (h: number, min = 0, day = 15) => new Date(vn(h, min, day));
+
+  it("mặc định gửi lúc 9h, 15h và 20h", () => {
+    expect(DEFAULT_GROUP_FEED_SLOTS).toEqual(["09:00", "15:00", "20:00"]);
+  });
+
+  it("normalizeSlots: bỏ giờ trùng, giờ sai dạng, và xếp từ sớm tới muộn", () => {
+    expect(normalizeSlots(["20:00", "09:00", " 15:00 ", "09:00"])).toEqual(["09:00", "15:00", "20:00"]);
+    expect(normalizeSlots(["9:00", "24:00", "12:60", "", "abc", "07:30"])).toEqual(["07:30"]);
+    expect(normalizeSlots([])).toEqual([]);
+  });
+
+  it("lastSlotAt: khung giờ gần nhất đã tới, tính theo giờ Việt Nam", () => {
+    expect(lastSlotAt(SLOTS, vn(9, 0), TZ)).toBe(vn(9));
+    expect(lastSlotAt(SLOTS, vn(14, 59), TZ)).toBe(vn(9));
+    expect(lastSlotAt(SLOTS, vn(15, 1), TZ)).toBe(vn(15));
+    expect(lastSlotAt(SLOTS, vn(23, 30), TZ)).toBe(vn(20));
+  });
+
+  it("lastSlotAt: sáng sớm chưa tới khung nào thì là khung cuối của hôm trước", () => {
+    expect(lastSlotAt(SLOTS, vn(8, 30), TZ)).toBe(vn(20, 0, 14));
+    expect(lastSlotAt(SLOTS, vn(0, 5), TZ)).toBe(vn(20, 0, 14));
+  });
+
+  it("nextSlotAt: khung giờ kế tiếp, qua đêm thì là khung đầu của hôm sau", () => {
+    expect(nextSlotAt(SLOTS, vn(8, 30), TZ)).toBe(vn(9));
+    expect(nextSlotAt(SLOTS, vn(9, 0), TZ)).toBe(vn(15));
+    expect(nextSlotAt(SLOTS, vn(21, 0), TZ)).toBe(vn(9, 0, 16));
+  });
+
+  it("không đặt giờ nào thì không có khung giờ", () => {
+    expect(lastSlotAt([], vn(10), TZ)).toBeNull();
+    expect(nextSlotAt([], vn(10), TZ)).toBeNull();
+  });
+
+  describe("albumRowsDue", () => {
+    const ready = (id: string, queued: Date) => ({ id, status: "READY", queuedAt: queued, finishedAt: null });
+    const running = (id: string, queued: Date) => ({ id, status: "RUNNING", queuedAt: queued, finishedAt: null });
+    const sent = (id: string, queued: Date, finished: Date) => ({ id, status: "SENT", queuedAt: queued, finishedAt: finished });
+
+    it("chưa tới giờ thì chưa gửi: mẫu lưu lúc 10h chờ tới 15h", () => {
+      const rows = [ready("a", at(10)), ready("b", at(11))];
+      expect(albumRowsDue(rows, SLOTS, vn(14, 59), TZ)).toEqual([]);
+      expect(albumRowsDue(rows, SLOTS, vn(15, 0), TZ)).toEqual(["a", "b"]);
+    });
+
+    it("tới giờ: mọi mẫu lưu trước giờ đó đi chung một lượt, theo thứ tự lưu", () => {
+      const rows = [ready("c", at(13)), ready("a", at(10)), ready("b", at(11))];
+      expect(albumRowsDue(rows, SLOTS, vn(15, 0, 15) + 30_000, TZ)).toEqual(["a", "b", "c"]);
+    });
+
+    it("mẫu lưu SAU giờ gửi thuộc về khung kế tiếp", () => {
+      const rows = [ready("a", at(14)), ready("late", at(15, 5))];
+      expect(albumRowsDue(rows, SLOTS, vn(15, 10), TZ)).toEqual(["a"]);
+      expect(albumRowsDue([ready("late", at(15, 5))], SLOTS, vn(15, 10), TZ)).toEqual([]);
+      expect(albumRowsDue([ready("late", at(15, 5))], SLOTS, vn(20, 0), TZ)).toEqual(["late"]);
+    });
+
+    it("mẫu lưu buổi tối sau 20h đi lúc 9h sáng hôm sau", () => {
+      const rows = [ready("a", at(21))];
+      expect(albumRowsDue(rows, SLOTS, vn(23, 0), TZ)).toEqual([]);
+      expect(albumRowsDue(rows, SLOTS, vn(9, 0, 16), TZ)).toEqual(["a"]);
+    });
+
+    it("tới giờ mà còn ảnh của khung này đang vẽ dở thì chờ, vẽ xong là đi chung một album", () => {
+      const rows = [ready("a", at(10)), running("b", at(14, 58))];
+      expect(albumRowsDue(rows, SLOTS, vn(15, 2), TZ)).toEqual([]);
+      const done = [ready("a", at(10)), ready("b", at(14, 58))];
+      expect(albumRowsDue(done, SLOTS, vn(15, 4), TZ)).toEqual(["a", "b"]);
+    });
+
+    it("ảnh vẽ dở quá lâu thì không chờ nữa: hết thời gian chờ là gửi phần đã xong", () => {
+      const rows = [ready("a", at(10)), running("b", at(14, 58))];
+      expect(albumRowsDue(rows, SLOTS, vn(15) + SLOT_GRACE_MS - 1000, TZ)).toEqual([]);
+      expect(albumRowsDue(rows, SLOTS, vn(15) + SLOT_GRACE_MS, TZ)).toEqual(["a"]);
+    });
+
+    it("ảnh đang vẽ của mẫu lưu sau giờ gửi không làm album phải chờ", () => {
+      const rows = [ready("a", at(10)), running("b", at(15, 1))];
+      expect(albumRowsDue(rows, SLOTS, vn(15, 2), TZ)).toEqual(["a"]);
+    });
+
+    it("mỗi khung giờ một album cho mỗi nhóm: đã gửi rồi thì mẫu xong trễ để dành khung sau", () => {
+      const rows = [sent("a", at(10), at(15, 20)), ready("b", at(14, 58))];
+      expect(albumRowsDue(rows, SLOTS, vn(15, 25), TZ)).toEqual([]);
+      expect(albumRowsDue(rows, SLOTS, vn(20, 0), TZ)).toEqual(["b"]);
+    });
+
+    it("lượt gửi của khung trước không chặn khung này", () => {
+      const rows = [sent("a", at(8), at(9, 0)), ready("b", at(10))];
+      expect(albumRowsDue(rows, SLOTS, vn(15, 0), TZ)).toEqual(["b"]);
+    });
+
+    it("quá giờ gửi hơn một tiếng (máy chủ nghỉ, Zalo mất kết nối) thì để dành khung kế tiếp", () => {
+      const rows = [ready("a", at(10))];
+      expect(albumRowsDue(rows, SLOTS, vn(15) + SLOT_OPEN_MS, TZ)).toEqual(["a"]);
+      expect(albumRowsDue(rows, SLOTS, vn(15) + SLOT_OPEN_MS + 1000, TZ)).toEqual([]);
+      expect(albumRowsDue(rows, SLOTS, vn(20, 0), TZ)).toEqual(["a"]);
+    });
+
+    it("không đặt giờ nào: mọi ảnh đang chờ đi ngay (kể cả ảnh bị giữ từ lúc còn đặt giờ)", () => {
+      const rows = [ready("b", at(11)), ready("a", at(10)), running("c", at(11))];
+      expect(albumRowsDue(rows, [], vn(11, 30), TZ)).toEqual(["a", "b"]);
+    });
+
+    it("không có dòng nào đang chờ thì không gửi gì", () => {
+      expect(albumRowsDue([], SLOTS, vn(15), TZ)).toEqual([]);
+      expect(albumRowsDue([running("a", at(10))], SLOTS, vn(15), TZ)).toEqual([]);
+    });
+
+    it("đổi giờ gửi là có hiệu lực ngay: đặt 12:30 thì mẫu lưu 10h đi lúc 12:30", () => {
+      const rows = [ready("a", at(10))];
+      expect(albumRowsDue(rows, ["12:30"], vn(12, 29), TZ)).toEqual([]);
+      expect(albumRowsDue(rows, ["12:30"], vn(12, 30), TZ)).toEqual(["a"]);
+    });
   });
 });

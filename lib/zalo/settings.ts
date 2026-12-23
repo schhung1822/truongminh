@@ -3,7 +3,18 @@ import { BOT_ROLES } from "./bot-roles";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { DEFAULT_PIN_FEED_CAPTION, DEFAULT_PIN_FEED_INTERVAL_SEC, PIN_FEED_INTERVAL_MAX_SEC, PIN_FEED_INTERVAL_MIN_SEC } from "@/lib/pinterest/feed";
-import { DEFAULT_GROUP_FEED_DAILY, DEFAULT_GROUP_FEED_TEXT, GROUP_FEED_DAILY_MAX, GROUP_FEED_DAILY_MIN, GROUP_FEED_TEXT_MAX, normalizeFeedText } from "@/lib/pinterest/group-feed-plan";
+import {
+  DEFAULT_GROUP_FEED_DAILY,
+  DEFAULT_GROUP_FEED_SLOTS,
+  DEFAULT_GROUP_FEED_TEXT,
+  GROUP_FEED_DAILY_MAX,
+  GROUP_FEED_DAILY_MIN,
+  GROUP_FEED_SLOTS_MAX,
+  GROUP_FEED_TEXT_MAX,
+  normalizeFeedText,
+  normalizeSlots,
+  SLOT_PATTERN,
+} from "@/lib/pinterest/group-feed-plan";
 import { ALERT_DEFAULTS } from "./alerts/rules";
 import { isZaloConfigured } from "./index";
 
@@ -96,6 +107,14 @@ export const zaloSettingsSchema = z.object({
     .max(GROUP_FEED_DAILY_MAX, `Tối đa ${GROUP_FEED_DAILY_MAX}.`),
   /** Màu của logo thành phẩm: "logo" = giữ màu logo của khách, "sample" = lấy màu của ảnh mẫu. */
   groupFeedColorFrom: z.enum(["logo", "sample"]),
+  /**
+   * Giờ gửi vào nhóm (D197), dạng "HH:MM" theo múi giờ hệ thống: ảnh vẽ xong nằm chờ, tới giờ thì mọi ảnh đang chờ của một nhóm đi chung
+   * một album kèm một câu mở đầu. Để trống = vẽ xong gửi ngay.
+   */
+  groupFeedSlots: z
+    .array(z.string().trim().regex(SLOT_PATTERN, "Giờ gửi phải có dạng giờ:phút, ví dụ 09:00."))
+    .max(GROUP_FEED_SLOTS_MAX, `Tối đa ${GROUP_FEED_SLOTS_MAX} giờ gửi mỗi ngày.`)
+    .transform((list) => normalizeSlots(list)),
 
   /**
    * Cảnh báo cho quản lý qua Zalo (D187): bot nhắn vào Zalo của các tài khoản web được chọn khi token kie.ai xuống thấp, một Zalo
@@ -154,6 +173,7 @@ export const ZALO_SETTING_DEFAULTS: ZaloSettings = {
   groupFeedText: DEFAULT_GROUP_FEED_TEXT,
   groupFeedDailyMax: DEFAULT_GROUP_FEED_DAILY,
   groupFeedColorFrom: "logo",
+  groupFeedSlots: DEFAULT_GROUP_FEED_SLOTS,
   alertEnabled: false,
   alertUserIds: [],
   alertRepeatHours: ALERT_DEFAULTS.repeatHours,

@@ -13,7 +13,7 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/zalo", () => ({ getChatClient: vi.fn() }));
 vi.mock("@/lib/zalo/settings", () => ({ getZaloSettings: vi.fn() }));
-vi.mock("@/lib/zalo/agent/tasks", () => ({ startTaskWatch: vi.fn() }));
+vi.mock("@/lib/zalo/agent/tasks", () => ({ startTaskWatch: vi.fn(), runFeedAlbums: vi.fn() }));
 vi.mock("@/lib/zalo/agent/issues", () => ({ logIssue: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("@/lib/jobs/ref-logo", () => ({ createRefLogoSessions: vi.fn(), createRefLogoGroupSession: vi.fn(), createRefLogoMixSession: vi.fn() }));
 vi.mock("@/lib/jobs/pieces", () => ({ detectPieces: vi.fn(), saveCrops: vi.fn() }));
@@ -29,7 +29,7 @@ import { detectPieces, saveCrops } from "@/lib/jobs/pieces";
 import { createRefLogoGroupSession, createRefLogoMixSession, createRefLogoSessions } from "@/lib/jobs/ref-logo";
 import { getChatClient } from "@/lib/zalo";
 import { logIssue } from "@/lib/zalo/agent/issues";
-import { startTaskWatch } from "@/lib/zalo/agent/tasks";
+import { runFeedAlbums, startTaskWatch } from "@/lib/zalo/agent/tasks";
 import { getZaloSettings } from "@/lib/zalo/settings";
 import { runGroupFeed, queuePinsForGroups } from "./group-feed";
 import { feedImagesLast24h } from "./group-feed-settle";
@@ -67,6 +67,7 @@ beforeEach(() => {
   m.pinterestGroupDelivery.findMany.mockResolvedValue([]); // sweep rỗng; từng test đặt lại cho lượt lấy dòng chờ
   m.pinterestGroupDelivery.updateMany.mockResolvedValue({ count: 1 });
   vi.mocked(feedImagesLast24h).mockResolvedValue(0);
+  vi.mocked(runFeedAlbums).mockResolvedValue({ albums: 0, images: 0 });
   m.zaloBotTask.create.mockImplementation(async () => ({ id: `t${++seq}` }));
   m.zaloContact.findUnique.mockResolvedValue(contact);
   m.pinterestPin.findUnique.mockResolvedValue(pin);
@@ -248,6 +249,18 @@ describe("runGroupFeed", () => {
     expect(createRefLogoGroupSession).not.toHaveBeenCalled();
     // không tới cả bước lấy dòng chờ
     expect(m.pinterestGroupDelivery.findMany).toHaveBeenCalledTimes(1);
+    // nhưng ảnh đã vẽ xong đang chờ giờ gửi thì vẫn được gửi (D197): hết lượt vẽ không chặn việc gửi
+    expect(runFeedAlbums).toHaveBeenCalledTimes(1);
+  });
+
+  it("mỗi nhịp đều gửi các album đã tới giờ (D197); bước gửi lỗi không chặn việc vẽ mẫu mới", async () => {
+    vi.mocked(runFeedAlbums).mockRejectedValue(new Error("zalo sập"));
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    pending([row]);
+    const r = await runGroupFeed(settingsOf() as never);
+    spy.mockRestore();
+    expect(runFeedAlbums).toHaveBeenCalledTimes(1);
+    expect(r.started).toBe(1);
   });
 
   it("hạn mức đếm theo ảnh: còn một chỗ mà hai nhóm chờ thì chỉ nhóm đầu được làm, vẫn đủ cả 3 logo trong ảnh", async () => {

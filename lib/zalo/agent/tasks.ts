@@ -22,6 +22,7 @@ import { splitMessage, stripMarkdown } from "../text";
 import { numberCount } from "@/lib/imaging/cell-labels";
 import { toJpeg } from "@/lib/imaging/webp";
 import { deliverPhotos } from "./photo-delivery";
+import { sendDueAlbums, type AlbumRun } from "./feed-album";
 import { deliverFeed, type FeedDeliveryDeps } from "./feed-delivery";
 import { logIssue } from "./issues";
 
@@ -56,6 +57,11 @@ const FEED_DEPS: FeedDeliveryDeps = {
   retryDelaysMs: RETRY_DELAYS_MS,
   stopCodes: STOP_CODES,
 };
+
+/** Gửi các album "mẫu mới" đã tới giờ (D197, feed-album.ts) bằng đồ thật. `now` để kiểm thử. */
+export function runFeedAlbums(now?: number): Promise<AlbumRun> {
+  return sendDueAlbums(FEED_DEPS, { timeZone: getEnv().APP_TIMEZONE, now });
+}
 
 /**
  * Gửi tin chữ vào một cuộc chat và lưu vào hội thoại (nếu cuộc chat đã có trong Hộp thư). Không bao giờ ném lỗi.

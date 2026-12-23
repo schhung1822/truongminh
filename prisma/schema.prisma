@@ -1887,10 +1887,11 @@ model PinterestGroupDelivery {
   id          String    @id @default(cuid())
   pinId       String
   contactId   String
-  status      String    @default("PENDING") @db.VarChar(20) // PENDING | RUNNING | SENT | FAILED | SKIPPED
+  // PENDING (chờ vẽ) | RUNNING (đang vẽ) | READY (vẽ xong, chờ giờ gửi, D197) | SENDING (đang gửi album) | SENT | FAILED | SKIPPED
+  status      String    @default("PENDING") @db.VarChar(20)
   error       String?   @db.Text
   logos       Int       @default(0) // số logo đã giao việc vẽ lại
-  introSentAt DateTime? // lúc câu "Bên em có mẫu mới..." đã vào nhóm (mỗi dòng chỉ một lần dù có nhiều việc)
+  introSentAt DateTime? // lúc câu "Bên em có mẫu mới..." đã vào nhóm (mỗi dòng chỉ một lần; gửi theo giờ thì các dòng của một album chung một câu)
   queuedAt    DateTime  @default(now())
   startedAt   DateTime?
   finishedAt  DateTime?

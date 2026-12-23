@@ -26,6 +26,36 @@ describe("câu mở đầu gửi mẫu mới vào nhóm (D189)", () => {
   });
 });
 
+describe("giờ gửi mẫu mới vào nhóm (D197)", () => {
+  it("chưa lưu gì thì gửi lúc 9h, 15h và 20h", async () => {
+    settingRows.rows = [];
+    expect((await getZaloSettings()).groupFeedSlots).toEqual(["09:00", "15:00", "20:00"]);
+  });
+
+  it("giờ đã lưu được dùng nguyên; lưu danh sách rỗng nghĩa là vẽ xong gửi ngay", async () => {
+    settingRows.rows = [{ key: "zalo.groupFeedSlots", value: ["08:30", "17:00"] }];
+    expect((await getZaloSettings()).groupFeedSlots).toEqual(["08:30", "17:00"]);
+    settingRows.rows = [{ key: "zalo.groupFeedSlots", value: [] }];
+    expect((await getZaloSettings()).groupFeedSlots).toEqual([]);
+  });
+
+  it("giá trị hỏng trong CSDL thì quay về mặc định", async () => {
+    settingRows.rows = [{ key: "zalo.groupFeedSlots", value: ["9 giờ sáng"] }];
+    expect((await getZaloSettings()).groupFeedSlots).toEqual(["09:00", "15:00", "20:00"]);
+  });
+
+  it("khi lưu: xếp lại từ sớm tới muộn, bỏ giờ trùng; giờ sai dạng hoặc quá 8 giờ thì từ chối", () => {
+    const parse = (groupFeedSlots: unknown) => zaloSettingsSchema.safeParse({ ...ZALO_SETTING_DEFAULTS, groupFeedSlots });
+    const ok = parse(["20:00", "09:00", "20:00", "15:00"]);
+    expect(ok.success && ok.data.groupFeedSlots).toEqual(["09:00", "15:00", "20:00"]);
+    expect(parse([]).success).toBe(true);
+    expect(parse(["9:00"]).success).toBe(false);
+    expect(parse(["25:00"]).success).toBe(false);
+    expect(parse([""]).success).toBe(false);
+    expect(parse(["01:00", "02:00", "03:00", "04:00", "05:00", "06:00", "07:00", "08:00", "09:00"]).success).toBe(false);
+  });
+});
+
 describe("cài đặt cảnh báo quản lý", () => {
   it("bộ mặc định hợp lệ: cảnh báo tắt, không ai nhận, ngưỡng token 300", () => {
     expect(zaloSettingsSchema.safeParse(ZALO_SETTING_DEFAULTS).success).toBe(true);

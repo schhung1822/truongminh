@@ -6,11 +6,11 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PinThumb } from "@/components/pinterest/pin-thumb";
-import { feedBudget } from "@/lib/pinterest/group-feed-plan";
+import { feedBudget, nextSlotAt } from "@/lib/pinterest/group-feed-plan";
 import { feedImagesLast24h } from "@/lib/pinterest/group-feed-settle";
 import { requireAdmin } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
-import { getPinterestConfig } from "@/lib/env";
+import { getEnv, getPinterestConfig } from "@/lib/env";
 import { fmtAgo, fmtDateTime } from "@/lib/fb/format";
 import { cn } from "@/lib/utils";
 import { getZaloSettings } from "@/lib/zalo/settings";
@@ -25,12 +25,17 @@ function fmtEvery(sec: number): string {
   return sec < 60 ? `${sec} giây` : `${(Math.round(sec / 6) / 10).toLocaleString("vi-VN")} phút`;
 }
 
+/** Giờ gửi "mẫu mới" kế tiếp (D197); null = không đặt giờ nào. */
+function upcomingSlot(slots: string[], timeZone: string): number | null {
+  return nextSlotAt(slots, Date.now(), timeZone);
+}
+
 export default async function AdminPinterestPage({ searchParams }: { searchParams: Promise<Params> }) {
   await requireAdmin();
   const params = await searchParams;
   const configured = !!getPinterestConfig();
 
-  const [account, techniqueOptions, zalo, feedGroups, sampleGroups, sampleUsed, sampleRecent] = await Promise.all([
+  const [account, techniqueOptions, zalo, feedGroups, sampleGroups, sampleUsed, sampleWaiting, sampleRecent] = await Promise.all([
     db.pinterestAccount.findFirst({
       include: {
         connectedBy: { select: { name: true } },
@@ -47,6 +52,7 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
       select: { displayName: true },
     }),
     feedImagesLast24h(),
+    db.pinterestGroupDelivery.count({ where: { status: "READY" } }),
     db.pinterestGroupDelivery.findMany({
       orderBy: [{ queuedAt: "desc" }, { id: "desc" }],
       take: 8,
@@ -62,6 +68,10 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
   const sampleOn = zalo.enabled && !!account?.autoSync;
   const sampleLabel = !sampleOn ? "Đang tắt" : sampleBoards.length === 0 ? "Chưa chọn board" : sampleGroups.length === 0 ? "Chưa có nhóm nhận" : "Đang chạy";
   const sampleLeft = feedBudget(zalo.groupFeedDailyMax, sampleUsed);
+  // Giờ gửi vào nhóm (D197): ảnh vẽ xong nằm chờ tới khung giờ kế tiếp rồi đi chung một album
+  const tz = getEnv().APP_TIMEZONE;
+  const slotFmt = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false });
+  const nextSlot = upcomingSlot(zalo.groupFeedSlots, tz);
   const feedLastCheck = watchedBoards.reduce<Date | null>((latest, b) => (b.feedCheckedAt && (!latest || b.feedCheckedAt > latest) ? b.feedCheckedAt : latest), null);
 
   // Pin dùng làm ảnh phong cách tham khảo nhiều nhất (docs/DECISIONS.md D99), để chủ xưởng biết phong cách nào khách đang ưng.
@@ -250,12 +260,16 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
               </CardTitle>
               <CardDescription>
                 Bật công tắc &quot;Vẽ lại logo khách theo mẫu mới&quot; ở board bên dưới. Từ lúc đó, mỗi khi bạn lưu thêm ảnh mẫu vào board ấy, AI vẽ lại logo trong thư mục khách của
-                từng nhóm Zalo cá nhân đang nhận mẫu theo đúng kiểu của ảnh mẫu, rồi tài khoản Zalo gửi vào nhóm kèm câu &quot;{zalo.groupFeedText}&quot;. Mỗi lượt vẽ tốn lượt tạo ảnh
+                từng nhóm Zalo cá nhân đang nhận mẫu theo đúng kiểu của ảnh mẫu.{" "}
+                {zalo.groupFeedSlots.length > 0
+                  ? `Ảnh vẽ xong nằm chờ; tới giờ gửi (${zalo.groupFeedSlots.join(", ")}) tài khoản Zalo gửi vào mỗi nhóm một album gồm mọi mẫu lưu trước giờ đó, kèm câu "${zalo.groupFeedText}".`
+                  : `Ảnh vẽ xong là tài khoản Zalo gửi ngay vào nhóm kèm câu "${zalo.groupFeedText}" (chưa đặt giờ gửi).`}{" "}
+                Mỗi lượt vẽ tốn lượt tạo ảnh
                 (tính cho tài khoản quản trị đã kết nối Pinterest), và ảnh được gửi thẳng vào nhóm khách, không qua bước duyệt. Pin có sẵn trong board lúc bật không bị làm.
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3 text-sm">
-              <ul className="grid gap-2 sm:grid-cols-3">
+              <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 <li className="rounded-lg border p-3">
                   <p className="text-xs text-muted-foreground">Board đang theo dõi</p>
                   <p className="font-medium">{sampleBoards.length === 0 ? "Chưa có" : sampleBoards.map((b) => b.name).join(", ")}</p>
@@ -270,6 +284,19 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
                     {sampleUsed} / {zalo.groupFeedDailyMax} <span className="text-xs font-normal text-muted-foreground">(còn {sampleLeft})</span>
                   </p>
                 </li>
+                <li className="rounded-lg border p-3">
+                  <p className="text-xs text-muted-foreground">Giờ gửi vào nhóm</p>
+                  <p className="font-medium">
+                    {zalo.groupFeedSlots.length === 0 ? "Vẽ xong gửi ngay" : zalo.groupFeedSlots.join(", ")}
+                    {nextSlot !== null && (
+                      <span className="text-xs font-normal text-muted-foreground">
+                        {" "}
+                        (kế tiếp {slotFmt.format(nextSlot)}
+                        {sampleWaiting > 0 ? `, ${sampleWaiting} lượt đang chờ` : ""})
+                      </span>
+                    )}
+                  </p>
+                </li>
               </ul>
               {!sampleOn && (
                 <p className="text-muted-foreground">
@@ -280,8 +307,20 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
                 <ul className="flex flex-col divide-y rounded-lg border">
                   {sampleRecent.map((r) => (
                     <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-                      <Badge variant={r.status === "SENT" ? "default" : r.status === "FAILED" ? "destructive" : "secondary"} className="shrink-0">
-                        {r.status === "SENT" ? "Đã gửi" : r.status === "FAILED" ? "Lỗi" : r.status === "SKIPPED" ? "Bỏ qua" : r.status === "RUNNING" ? "Đang vẽ" : "Đang chờ"}
+                      <Badge variant={r.status === "SENT" ? "default" : r.status === "FAILED" ? "destructive" : r.status === "READY" ? "outline" : "secondary"} className="shrink-0">
+                        {r.status === "SENT"
+                          ? "Đã gửi"
+                          : r.status === "FAILED"
+                            ? "Lỗi"
+                            : r.status === "SKIPPED"
+                              ? "Bỏ qua"
+                              : r.status === "RUNNING"
+                                ? "Đang vẽ"
+                                : r.status === "READY"
+                                  ? "Chờ giờ gửi"
+                                  : r.status === "SENDING"
+                                    ? "Đang gửi"
+                                    : "Đang chờ"}
                       </Badge>
                       <span className="min-w-0 flex-1 truncate">
                         {r.contact.displayName} · {r.pin.title || r.pin.altText || r.pin.board.name}
@@ -295,7 +334,7 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
               )}
               <p className="text-xs text-muted-foreground">
                 Nhóm nhận: nhóm đang bật trợ lý &quot;Có khách&quot;, đã có thư mục khách và chưa tắt &quot;Nhận mẫu mới&quot; (bật tắt từng nhóm ở Kết nối &gt; Zalo &gt; Tài khoản). Mỗi nhóm, mỗi
-                pin một mẫu ra một ảnh: tối đa 3 logo mới nhất trong thư mục khách, từ hai logo thì vẽ chung (chưa có logo thì bỏ qua). Pin chụp đúng 2 mẫu ra một ảnh, mỗi logo đủ 2 mẫu; từ 3 mẫu thì mỗi logo một ảnh gồm 3 mẫu, gửi thành một album. Câu mở đầu, hạn mức ảnh mỗi ngày và nguồn màu chỉnh ở Kết nối &gt; Zalo &gt; Cài đặt chung &gt; Nhóm.
+                pin một mẫu ra một ảnh: tối đa 3 logo mới nhất trong thư mục khách, từ hai logo thì vẽ chung (chưa có logo thì bỏ qua). Pin chụp đúng 2 mẫu ra một ảnh, mỗi logo đủ 2 mẫu; từ 3 mẫu thì mỗi logo một ảnh gồm 3 mẫu, gửi thành một album. Câu mở đầu, giờ gửi vào nhóm, hạn mức ảnh mỗi ngày và nguồn màu chỉnh ở Kết nối &gt; Zalo &gt; Cài đặt chung &gt; Nhóm.
               </p>
             </CardContent>
           </Card>

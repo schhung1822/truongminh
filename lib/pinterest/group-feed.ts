@@ -10,7 +10,7 @@ import { getStorage } from "@/lib/storage";
 import { refImageKey } from "@/lib/storage/keys";
 import { getChatClient } from "@/lib/zalo";
 import { logIssue } from "@/lib/zalo/agent/issues";
-import { startTaskWatch } from "@/lib/zalo/agent/tasks";
+import { runFeedAlbums, startTaskWatch } from "@/lib/zalo/agent/tasks";
 import { getZaloSettings, type ZaloSettings } from "@/lib/zalo/settings";
 import { FEED_MAX_LOGOS_PER_GROUP, feedBudget, feedSkipReason, pickFeedLogos, staleReason } from "./group-feed-plan";
 import { feedImagesLast24h, settleFeed } from "./group-feed-settle";
@@ -33,6 +33,10 @@ import { fetchPinJpeg } from "./pin-image";
  * - từ 3 mẫu: MỖI LOGO MỘT ẢNH gồm 3 mẫu hợp logo đó; các ảnh cùng một phiên, một việc nên vào nhóm thành một album.
  * Không tách được mẫu (AI hỏng) thì KHÔNG gửi gì: gửi ảnh vẽ từ cả bảng cho khách đọc là rủi ro, lỗi ghi vào nhật ký sự cố.
  * Hạn mức 24 giờ đếm theo ảnh; còn ít lượt hơn số ảnh của bộ thì dòng chờ cho đủ (quá 24 giờ thì bỏ).
+ *
+ * GỬI THEO KHUNG GIỜ (D197): ảnh vẫn được VẼ ngay khi pin mới về như trên, nhưng khi có đặt giờ gửi (mặc định 9h, 15h, 20h) thì ảnh vẽ
+ * xong nằm chờ (dòng READY). Tới giờ, mọi ảnh đang chờ của một nhóm vào nhóm chung một album kèm một câu mở đầu
+ * (lib/zalo/agent/feed-album.ts), để nhóm khách không bị nhắn lắt nhắt. Không đặt giờ nào thì vẽ xong gửi ngay như trước.
  */
 
 const BATCH = 5; // số dòng nhận mỗi nhịp (15 giây)
@@ -254,6 +258,8 @@ async function sweep(): Promise<void> {
 
 async function run(settings: ZaloSettings): Promise<{ started: number }> {
   await sweep();
+  // ảnh đã vẽ xong đang chờ giờ gửi (D197): tới giờ thì gom thành album cho từng nhóm. Lỗi ở đây không chặn việc vẽ các dòng mới.
+  await runFeedAlbums().catch((e) => console.error("[group-feed] album theo giờ:", errText(e)));
   const used = await feedImagesLast24h();
   const ctx: RunContext = { settings, images: new Map(), actors: new Map(), budget: feedBudget(settings.groupFeedDailyMax, used), unreadable: new Set() };
   if (ctx.budget <= 0) return { started: 0 };

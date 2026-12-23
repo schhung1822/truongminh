@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { PlusIcon, XIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,7 +17,7 @@ import {
   PIN_FEED_PLACEHOLDERS,
   PINTEREST_TRIAL_DAILY_CALLS,
 } from "@/lib/pinterest/feed";
-import { DEFAULT_GROUP_FEED_TEXT, GROUP_FEED_DAILY_MAX, GROUP_FEED_DAILY_MIN, GROUP_FEED_TEXT_MAX } from "@/lib/pinterest/group-feed-plan";
+import { DEFAULT_GROUP_FEED_SLOTS, DEFAULT_GROUP_FEED_TEXT, GROUP_FEED_DAILY_MAX, GROUP_FEED_DAILY_MIN, GROUP_FEED_SLOTS_MAX, GROUP_FEED_TEXT_MAX } from "@/lib/pinterest/group-feed-plan";
 import { buildCaption, CAPTION_PLACEHOLDERS, DEFAULT_CAPTION_TEMPLATE } from "@/lib/zalo/caption";
 import type { ZaloSettings } from "@/lib/zalo/settings";
 import { MasterOffNotice, numberChange, SaveButton, SwitchRow, useZaloSettings } from "./settings-kit";
@@ -184,7 +186,7 @@ export function GroupsSettings({ initial, tokenSet }: { initial: ZaloSettings; t
             <Link href="/admin/connections/pinterest" className="underline underline-offset-4">
               Hệ thống &gt; Kết nối &gt; Pinterest
             </Link>
-            ) được AI vẽ lại các logo trong thư mục khách của từng nhóm Zalo cá nhân đang nhận mẫu, rồi tài khoản Zalo gửi vào nhóm. Ảnh đi thẳng vào nhóm khách, không qua bước duyệt.
+            ) được AI vẽ lại các logo trong thư mục khách của từng nhóm Zalo cá nhân đang nhận mẫu, rồi tài khoản Zalo gửi vào nhóm theo các giờ gửi đặt bên dưới. Ảnh đi thẳng vào nhóm khách, không qua bước duyệt.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-5">
@@ -222,7 +224,46 @@ export function GroupsSettings({ initial, tokenSet }: { initial: ZaloSettings; t
             <p className="text-xs text-muted-foreground">Chất liệu và kiểu làm luôn theo ảnh mẫu. Giữ màu logo thì sản phẩm vẫn đúng nhận diện của khách.</p>
           </div>
 
-          <SaveButton onClick={() => save(["groupFeedText", "groupFeedDailyMax", "groupFeedColorFrom"])} saving={saving}>
+          <div className="flex flex-col gap-1.5">
+            <Label>Giờ gửi vào nhóm</Label>
+            <div className="flex flex-wrap items-center gap-2">
+              {v.groupFeedSlots.map((slot, i) => (
+                <span key={i} className="flex items-center gap-1 rounded-lg border bg-muted/30 py-1 pr-1 pl-2">
+                  <Input
+                    type="time"
+                    aria-label={`Giờ gửi thứ ${i + 1}`}
+                    value={slot}
+                    onChange={(e) => set("groupFeedSlots", v.groupFeedSlots.map((s, n) => (n === i ? e.target.value : s)))}
+                    className="h-9 w-28"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-8"
+                    aria-label={`Bỏ giờ gửi ${slot}`}
+                    onClick={() => set("groupFeedSlots", v.groupFeedSlots.filter((_, n) => n !== i))}
+                  >
+                    <XIcon />
+                  </Button>
+                </span>
+              ))}
+              {v.groupFeedSlots.length < GROUP_FEED_SLOTS_MAX && (
+                <Button type="button" variant="outline" className="h-9" onClick={() => set("groupFeedSlots", [...v.groupFeedSlots, "12:00"])}>
+                  <PlusIcon /> Thêm giờ
+                </Button>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Ảnh vẫn được vẽ ngay khi có mẫu mới, nhưng nằm chờ tới giờ gửi gần nhất. Tới giờ, mỗi nhóm nhận một lần: câu mở đầu rồi một album gồm mọi ảnh của các mẫu lưu trước giờ đó (quá 10
+              ảnh thì Zalo chia thành vài album liền nhau). Mẫu lưu sau giờ gửi thì đi ở giờ kế tiếp. {v.groupFeedSlots.length === 0 ? <b>Đang không đặt giờ nào: ảnh vẽ xong là gửi ngay vào nhóm.</b> : "Bỏ hết các giờ thì ảnh vẽ xong là gửi ngay như trước."}{" "}
+              <button type="button" className="underline underline-offset-4" onClick={() => set("groupFeedSlots", DEFAULT_GROUP_FEED_SLOTS)}>
+                Dùng lại giờ mặc định ({DEFAULT_GROUP_FEED_SLOTS.join(", ")})
+              </button>
+            </p>
+          </div>
+
+          <SaveButton onClick={() => save(["groupFeedText", "groupFeedDailyMax", "groupFeedColorFrom", "groupFeedSlots"])} saving={saving}>
             Lưu cài đặt vẽ lại logo
           </SaveButton>
         </CardContent>

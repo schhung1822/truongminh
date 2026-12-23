@@ -1,3 +1,4 @@
+import { dayKey, zonedStartOfDay } from "@/lib/time";
 import { CATCH_UP_MAX_MS } from "./feed";
 
 /**
@@ -80,6 +81,77 @@ export type FeedTaskState = "RUNNING" | "DELIVERING" | "DONE" | "FAILED";
 export function feedOutcome(states: FeedTaskState[]): "OPEN" | "SENT" | "FAILED" {
   if (states.some((s) => s === "RUNNING" || s === "DELIVERING")) return "OPEN";
   return states.some((s) => s === "DONE") ? "SENT" : "FAILED";
+}
+
+/* ---------- Khung giờ gửi (D197) ---------- */
+
+/**
+ * Giờ gửi trong ngày, dạng "HH:MM" theo múi giờ của hệ thống. Ảnh vẽ xong không vào nhóm ngay mà nằm chờ; tới giờ thì mọi ảnh đang chờ
+ * của một nhóm đi chung MỘT album kèm một câu mở đầu, để nhóm khách không bị nhắn lắt nhắt cả ngày. Danh sách rỗng = vẽ xong gửi ngay
+ * như trước D197.
+ */
+export const DEFAULT_GROUP_FEED_SLOTS = ["09:00", "15:00", "20:00"];
+export const GROUP_FEED_SLOTS_MAX = 8;
+export const SLOT_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** Tới giờ mà nhóm còn ảnh đang vẽ dở (pin lưu sát giờ) thì chờ tối đa ngần này để ảnh đó kịp vào chung album. */
+export const SLOT_GRACE_MS = 20 * 60_000;
+/** Quá giờ gửi ngần này mà chưa gửi được (máy chủ nghỉ, Zalo mất kết nối) thì thôi, ảnh để dành cho khung giờ kế tiếp. */
+export const SLOT_OPEN_MS = 60 * 60_000;
+/** Ảnh vẽ xong mà chờ quá lâu vẫn chưa gửi được thì bỏ: mẫu "mới" để hai ngày không còn mới. */
+export const FEED_READY_MAX_MS = 48 * 3600_000;
+/** Dòng đang gửi dở quá lâu (máy chủ tắt giữa lúc gửi) thì đóng lại, không gửi lại vì không biết đã gửi tới đâu. */
+export const FEED_SENDING_MAX_MS = 15 * 60_000;
+
+/** Bỏ giờ trùng, xếp từ sớm tới muộn. Giờ sai dạng bị loại. */
+export function normalizeSlots(slots: readonly string[]): string[] {
+  return [...new Set(slots.map((s) => s.trim()).filter((s) => SLOT_PATTERN.test(s)))].sort();
+}
+
+const DAY_MS = 24 * 3600_000;
+const slotMinutes = (slot: string) => Number(slot.slice(0, 2)) * 60 + Number(slot.slice(3, 5));
+
+/** Mọi thời điểm của các khung giờ trong hôm qua, hôm nay và ngày mai (theo múi giờ `timeZone`), từ sớm tới muộn. */
+function slotInstants(slots: readonly string[], now: number, timeZone: string): number[] {
+  const out: number[] = [];
+  for (const shift of [-DAY_MS, 0, DAY_MS]) {
+    const start = zonedStartOfDay(dayKey(new Date(now + shift), timeZone), timeZone);
+    if (!start) continue;
+    for (const s of normalizeSlots(slots)) out.push(start.getTime() + slotMinutes(s) * 60_000);
+  }
+  return [...new Set(out)].sort((a, b) => a - b);
+}
+
+/** Khung giờ gần nhất đã tới (≤ `now`); không đặt giờ nào thì null. */
+export function lastSlotAt(slots: readonly string[], now: number, timeZone: string): number | null {
+  const past = slotInstants(slots, now, timeZone).filter((t) => t <= now);
+  return past.length > 0 ? past[past.length - 1] : null;
+}
+
+/** Khung giờ kế tiếp (> `now`); không đặt giờ nào thì null. */
+export function nextSlotAt(slots: readonly string[], now: number, timeZone: string): number | null {
+  return slotInstants(slots, now, timeZone).find((t) => t > now) ?? null;
+}
+
+export type SlotRow = { id: string; status: string; queuedAt: Date; finishedAt: Date | null };
+
+/**
+ * Các dòng của MỘT nhóm → những dòng gửi ngay bây giờ thành một album (rỗng = chưa tới lượt). `rows` gồm các dòng đã vẽ xong đang chờ
+ * (READY), các dòng còn đang vẽ (RUNNING) và các dòng vừa gửi gần đây (SENT) của nhóm đó.
+ * - Không đặt giờ nào: mọi dòng đang chờ đi ngay.
+ * - Có giờ: chỉ gửi trong vòng SLOT_OPEN_MS kể từ khung giờ gần nhất, mỗi khung giờ một album cho mỗi nhóm, và chỉ lấy pin đã xếp hàng
+ *   TRƯỚC khung giờ đó (pin lưu sau giờ gửi thuộc về khung kế tiếp). Còn dòng đang vẽ dở của khung này thì chờ thêm tối đa SLOT_GRACE_MS.
+ */
+export function albumRowsDue(rows: readonly SlotRow[], slots: readonly string[], now: number, timeZone: string): string[] {
+  const ready = rows.filter((r) => r.status === "READY").sort((a, b) => a.queuedAt.getTime() - b.queuedAt.getTime() || a.id.localeCompare(b.id));
+  if (ready.length === 0) return [];
+  if (normalizeSlots(slots).length === 0) return ready.map((r) => r.id);
+  const slot = lastSlotAt(slots, now, timeZone);
+  if (slot === null || now - slot > SLOT_OPEN_MS) return [];
+  if (rows.some((r) => r.status === "SENT" && r.finishedAt !== null && r.finishedAt.getTime() >= slot)) return [];
+  const due = ready.filter((r) => r.queuedAt.getTime() <= slot);
+  if (due.length === 0) return [];
+  if (now - slot < SLOT_GRACE_MS && rows.some((r) => r.status === "RUNNING" && r.queuedAt.getTime() <= slot)) return [];
+  return due.map((r) => r.id);
 }
 
 export type StaleCheck = { status: string; queuedAt: Date; startedAt: Date | null; tasks: number };
