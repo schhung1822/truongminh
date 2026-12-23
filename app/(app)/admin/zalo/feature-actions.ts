@@ -155,14 +155,14 @@ export async function clearOldMessagesAction(days: number): Promise<Result> {
 }
 
 /**
- * Dọn tin và ảnh đã lưu của các hội thoại Zalo cá nhân KHÔNG được lưu nữa (D196): nhóm chưa bật trợ lý, và chat riêng khi Hộp thư
- * tắt. Danh sách nhóm và ghép nối nhân viên giữ nguyên. Chạy nền.
+ * Dọn tin và ảnh đã lưu của các hội thoại Zalo cá nhân KHÔNG được lưu nữa (D196): nhóm chưa bật trợ lý và mọi chat riêng.
+ * Danh sách nhóm và ghép nối nhân viên giữ nguyên. Chạy nền.
  */
 export async function purgeUnkeptAction(): Promise<Result> {
   const admin = await requireAdmin();
   if (!startUnkeptPurge()) return { error: BUSY };
-  await logActivity({ actor: admin, action: "ZALO_MESSAGES_PURGE", target: "Hội thoại Zalo cá nhân chưa bật" });
-  return { ok: "Đang dọn tin và ảnh của các hội thoại chưa bật. Việc chạy nền, có thể mất vài phút." };
+  await logActivity({ actor: admin, action: "ZALO_MESSAGES_PURGE", target: "Nhóm chưa bật và chat riêng của Zalo cá nhân" });
+  return { ok: "Đang dọn tin và ảnh của nhóm chưa bật và chat riêng. Việc chạy nền, có thể mất vài phút." };
 }
 
 /** Tiến độ lượt dọn đang / vừa chạy. Không đụng CSDL nên thẻ hỏi vài giây một lần được. */

@@ -18,7 +18,7 @@ const num = (n: number) => n.toLocaleString("vi-VN");
 
 /**
  * Dọn tin nhắn Zalo đã lưu để bảng tin nhắn và kho ảnh không phình mãi (D196). Hai việc: dọn tin của các hội thoại Zalo cá nhân
- * không còn được lưu (nhóm chưa bật trợ lý), và xóa tin cũ hơn N ngày. Cả hai xóa kèm ảnh khách gửi đã tải về kho và chạy nền trên
+ * không còn được lưu (nhóm chưa bật trợ lý, chat riêng), và xóa tin cũ hơn N ngày. Cả hai xóa kèm ảnh khách gửi đã tải về kho và chạy nền trên
  * máy chủ; thẻ tự hỏi tiến độ vài giây một lần trong lúc chạy.
  */
 export function CleanupCard({ initial }: { initial: CleanupStatus }) {
@@ -67,13 +67,13 @@ export function CleanupCard({ initial }: { initial: CleanupStatus }) {
         )}
 
         <div className="flex flex-col gap-2">
-          <p className="text-sm font-medium">Hội thoại Zalo cá nhân chưa bật</p>
+          <p className="text-sm font-medium">Nhóm chưa bật và chat riêng của Zalo cá nhân</p>
           <p className="text-sm text-muted-foreground">
-            Tài khoản Zalo cá nhân chỉ lưu tin và ảnh của nhóm đã bật trợ lý (Có khách hoặc Nội bộ); chat riêng chỉ lưu khi Hộp thư Zalo đang bật. Nhóm chưa bật chỉ có tên
-            trong danh sách nhóm.{" "}
+            Tài khoản Zalo cá nhân chỉ lưu tin và ảnh của nhóm đã bật trợ lý (Có khách hoặc Nội bộ). Nhóm chưa bật chỉ có tên trong danh sách nhóm; chat riêng không bao
+            giờ được lưu, kể cả khi bật Hộp thư.{" "}
             {unkept.messages > 0
-              ? `Còn lưu từ trước: ${num(unkept.messages)} tin và ${num(unkept.images)} ảnh của ${num(unkept.contacts)} hội thoại chưa bật.`
-              : "Không còn tin nào của hội thoại chưa bật."}
+              ? `Còn lưu từ trước: ${num(unkept.messages)} tin và ${num(unkept.images)} ảnh của ${num(unkept.contacts)} nhóm chưa bật và chat riêng.`
+              : "Không còn tin nào của nhóm chưa bật hay chat riêng."}
           </p>
           <div>
             <Button
@@ -82,11 +82,11 @@ export function CleanupCard({ initial }: { initial: CleanupStatus }) {
               className="h-10"
               disabled={busy || unkept.messages === 0}
               onClick={() => {
-                if (!confirm(`Xóa ${num(unkept.messages)} tin và ${num(unkept.images)} ảnh của ${num(unkept.contacts)} hội thoại Zalo cá nhân chưa bật? Không khôi phục được.`)) return;
+                if (!confirm(`Xóa ${num(unkept.messages)} tin và ${num(unkept.images)} ảnh của ${num(unkept.contacts)} nhóm chưa bật và chat riêng Zalo cá nhân? Không khôi phục được.`)) return;
                 start(purgeUnkeptAction);
               }}
             >
-              {busy ? <Loader2Icon className="animate-spin" /> : <Trash2Icon />} Dọn hội thoại chưa bật
+              {busy ? <Loader2Icon className="animate-spin" /> : <Trash2Icon />} Dọn nhóm chưa bật và chat riêng
             </Button>
           </div>
         </div>

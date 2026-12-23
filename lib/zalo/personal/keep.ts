@@ -6,8 +6,9 @@ import type { PersonalKind } from "./classify";
  * riêng của chính chủ; lưu hết thì bảng tin nhắn và kho ảnh phình rất nhanh mà gần như không ai dùng tới. Quy tắc:
  * - NHÓM: chỉ lưu khi nhóm đã được bật trợ lý (Có khách / Nội bộ). Nhóm chưa bật chỉ được ghi MỘT dòng vào danh sách nhóm ở lần
  *   đầu thấy tin (để quản trị viên có chỗ bật); sau đó tin và ảnh của nhóm bị bỏ qua hẳn, không ghi gì thêm.
- * - CHAT RIÊNG: chỉ lưu khi Hộp thư Zalo đang bật (nơi duy nhất đọc các tin này). Hộp thư tắt thì không lưu và cũng không tạo hội
- *   thoại, trừ người nhắn /ghepnoi (cần một dòng hội thoại để ghép nối nhân viên).
+ * - CHAT RIÊNG: KHÔNG BAO GIỜ lưu, kể cả khi Hộp thư Zalo đang bật (chủ dự án 22/12/2026: chat riêng không có nút bật nên không
+ *   thuộc diện "hội thoại đã bật"; tin riêng của chính chủ và tin rác người lạ gửi không được nằm trong hệ thống). Cũng không tạo
+ *   hội thoại, trừ người nhắn /ghepnoi (cần một dòng hội thoại để ghép nối nhân viên).
  * Phần thuần, có test; nơi dùng là ingest.ts.
  */
 
@@ -15,8 +16,8 @@ export function isEnabledGroupMode(agentMode: string | null | undefined): agentM
   return agentMode === "CUSTOMER" || agentMode === "INTERNAL";
 }
 
-export function keepsMessages(c: { isGroup: boolean; agentMode: string | null | undefined; inboxOn: boolean }): boolean {
-  return c.isGroup ? isEnabledGroupMode(c.agentMode) : c.inboxOn;
+export function keepsMessages(c: { isGroup: boolean; agentMode: string | null | undefined }): boolean {
+  return c.isGroup && isEnabledGroupMode(c.agentMode);
 }
 
 /** Tin riêng này là lệnh xin ghép nối: người nhắn cần có dòng hội thoại dù tin không được lưu. */

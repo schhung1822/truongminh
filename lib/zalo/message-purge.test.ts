@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ db: { zaloMessage: { findMany: vi.fn(), deleteMany: vi.fn() }, zaloContact: { updateMany: vi.fn(), count: vi.fn() } } }));
 vi.mock("@/lib/storage", () => ({ getStorage: () => ({ delete: storageDelete }) }));
-vi.mock("./settings", () => ({ getZaloSettings: vi.fn(async () => ({ enabled: true, inbox: false })) }));
 
 import { db } from "@/lib/db";
 import { deleteMessagesWithMedia, purgeState, startPurge } from "./message-purge";
@@ -104,17 +103,15 @@ describe("startPurge: mỗi lúc một lượt dọn chạy nền", () => {
 
 describe("unkeptWhere: hội thoại Zalo cá nhân không được lưu", () => {
   it("luôn giới hạn trong hội thoại của tài khoản cá nhân (không bao giờ đụng hội thoại của bot)", () => {
-    for (const inbox of [true, false]) expect(unkeptWhere(inbox).accountId).toEqual({ not: null });
+    expect(unkeptWhere().accountId).toEqual({ not: null });
   });
 
   it("nhóm chưa bật gồm cả nhóm có chế độ để trống (so sánh null viết riêng)", () => {
-    const where = unkeptWhere(true);
-    expect(where.OR).toEqual([{ chatType: "GROUP", OR: [{ agentMode: null }, { agentMode: { notIn: ["CUSTOMER", "INTERNAL"] } }] }]);
+    expect((unkeptWhere().OR as unknown[])[0]).toEqual({ chatType: "GROUP", OR: [{ agentMode: null }, { agentMode: { notIn: ["CUSTOMER", "INTERNAL"] } }] });
   });
 
-  it("chat riêng chỉ nằm trong diện dọn khi Hộp thư tắt", () => {
-    expect(unkeptWhere(false).OR).toHaveLength(2);
-    expect((unkeptWhere(false).OR as unknown[])[1]).toEqual({ chatType: { not: "GROUP" } });
-    expect(unkeptWhere(true).OR).toHaveLength(1);
+  it("mọi chat riêng đều nằm trong diện dọn", () => {
+    expect(unkeptWhere().OR).toHaveLength(2);
+    expect((unkeptWhere().OR as unknown[])[1]).toEqual({ chatType: { not: "GROUP" } });
   });
 });

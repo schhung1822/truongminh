@@ -2,18 +2,15 @@ import { describe, expect, it } from "vitest";
 import { isPairRequest, KeepGate, keepsMessages, ownMediaKey, unstoredNeedsAgent } from "./keep";
 
 describe("keepsMessages: cuộc chat nào của Zalo cá nhân được lưu tin (D196)", () => {
-  it("nhóm chỉ lưu khi đã bật trợ lý, Hộp thư bật hay tắt không đổi được điều đó", () => {
-    expect(keepsMessages({ isGroup: true, agentMode: "CUSTOMER", inboxOn: false })).toBe(true);
-    expect(keepsMessages({ isGroup: true, agentMode: "INTERNAL", inboxOn: false })).toBe(true);
-    for (const agentMode of [null, undefined, "", "OFF"]) {
-      expect(keepsMessages({ isGroup: true, agentMode, inboxOn: false }), String(agentMode)).toBe(false);
-      expect(keepsMessages({ isGroup: true, agentMode, inboxOn: true }), String(agentMode)).toBe(false);
-    }
+  it("nhóm chỉ lưu khi đã bật trợ lý", () => {
+    expect(keepsMessages({ isGroup: true, agentMode: "CUSTOMER" })).toBe(true);
+    expect(keepsMessages({ isGroup: true, agentMode: "INTERNAL" })).toBe(true);
+    for (const agentMode of [null, undefined, "", "OFF"]) expect(keepsMessages({ isGroup: true, agentMode }), String(agentMode)).toBe(false);
   });
 
-  it("chat riêng chỉ lưu khi Hộp thư đang bật", () => {
-    expect(keepsMessages({ isGroup: false, agentMode: null, inboxOn: true })).toBe(true);
-    expect(keepsMessages({ isGroup: false, agentMode: null, inboxOn: false })).toBe(false);
+  it("chat riêng không bao giờ được lưu", () => {
+    expect(keepsMessages({ isGroup: false, agentMode: null })).toBe(false);
+    expect(keepsMessages({ isGroup: false, agentMode: "CUSTOMER" })).toBe(false);
   });
 });
 

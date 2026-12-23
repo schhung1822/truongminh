@@ -19,13 +19,11 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/storage", () => ({ getStorage: () => ({ put: storagePut }) }));
 vi.mock("../inbound-image", () => ({ fetchInboundImage: vi.fn() }));
-vi.mock("../settings", () => ({ getZaloSettings: vi.fn() }));
 vi.mock("./folder", () => ({ refreshGroupNameIfStale: vi.fn() }));
 
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { fetchInboundImage } from "../inbound-image";
-import { getZaloSettings } from "../settings";
 import { ingestPersonalMessage } from "./ingest";
 import { keepGate } from "./keep";
 
@@ -35,8 +33,6 @@ const m = db as unknown as {
   zaloMessage: Record<"create", ReturnType<typeof vi.fn>>;
 };
 const fetchImage = fetchInboundImage as unknown as ReturnType<typeof vi.fn>;
-const settings = getZaloSettings as unknown as ReturnType<typeof vi.fn>;
-const g = globalThis as unknown as { __zaloPersonalInbox?: unknown };
 
 const api = {
   getGroupInfo: vi.fn(async (id: string) => ({ gridInfoMap: { [id]: { name: "Nhóm Khách Gió", avt: "" } } })),
@@ -67,8 +63,6 @@ const photo = { content: { href: "https://cdn.zalo/x.jpg", title: "" }, msgType:
 beforeEach(() => {
   vi.clearAllMocks();
   keepGate().clear();
-  g.__zaloPersonalInbox = undefined;
-  settings.mockResolvedValue({ enabled: true, inbox: false });
   m.zaloContact.findUnique.mockResolvedValue(null);
   m.zaloContact.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ id: "c-new", role: "CUSTOMER", agentMode: null, ...data }));
   m.zaloContact.update.mockResolvedValue({});
@@ -173,7 +167,7 @@ describe("ingestPersonalMessage: nhóm đã bật", () => {
 describe("ingestPersonalMessage: chat riêng", () => {
   const dm = { group: false, threadId: "u1", dName: "Anh Nam" };
 
-  it("Hộp thư tắt: không lưu tin, không tạo hội thoại, không tải ảnh", async () => {
+  it("không lưu tin, không tạo hội thoại, không tải ảnh (Hộp thư bật hay tắt cũng vậy)", async () => {
     expect(await ingestPersonalMessage("acc", api, msg({ ...dm, content: "alo em ơi" }))).toBeNull();
     expect(await ingestPersonalMessage("acc", api, msg({ ...dm, ...photo }))).toBeNull();
     expect(m.zaloContact.create).not.toHaveBeenCalled();
@@ -182,7 +176,7 @@ describe("ingestPersonalMessage: chat riêng", () => {
     expect(m.zaloContact.findUnique).toHaveBeenCalledTimes(1);
   });
 
-  it("Hộp thư tắt, người lạ nhắn /ghepnoi: tạo hội thoại để ghép nối, tin vẫn không lưu, kể cả khi vừa nhắn tin thường trước đó", async () => {
+  it("người lạ nhắn /ghepnoi: tạo hội thoại để ghép nối, tin vẫn không lưu, kể cả khi vừa nhắn tin thường trước đó", async () => {
     await ingestPersonalMessage("acc", api, msg({ ...dm, content: "alo" }));
     const r = await ingestPersonalMessage("acc", api, msg({ ...dm, content: "/ghepnoi 1234" }));
     expect(r).toMatchObject({ contactId: "c-new", messageId: null, text: "/ghepnoi 1234" });
@@ -191,22 +185,19 @@ describe("ingestPersonalMessage: chat riêng", () => {
     expect(m.zaloMessage.create).not.toHaveBeenCalled();
   });
 
-  it("Hộp thư tắt, nhân viên đã ghép nối nhắn riêng: tới trợ lý (để chỉ sang bot) nhưng không lưu", async () => {
+  it("nhân viên đã ghép nối nhắn riêng: tới trợ lý (để chỉ sang bot) nhưng không lưu", async () => {
     m.zaloContact.findUnique.mockResolvedValue({ id: "s1", role: "STAFF", agentMode: null, chatType: "PRIVATE", displayName: "Hùng" });
     expect(await ingestPersonalMessage("acc", api, msg({ ...dm, content: "làm catalog giúp anh" }))).toMatchObject({ contactId: "s1", messageId: null });
     expect(m.zaloMessage.create).not.toHaveBeenCalled();
   });
 
-  it("Hộp thư bật: lưu như trước", async () => {
-    settings.mockResolvedValue({ enabled: true, inbox: true });
-    const r = await ingestPersonalMessage("acc", api, msg({ ...dm, content: "alo em ơi" }));
-    expect(r).toMatchObject({ contactId: "c-new", messageId: "row1" });
-    expect(m.zaloMessage.create.mock.calls[0][0].data).toMatchObject({ direction: "IN", text: "alo em ơi", senderId: null });
-  });
-
-  it("Hộp thư bật nhưng Zalo đang tắt tổng: không lưu", async () => {
-    settings.mockResolvedValue({ enabled: false, inbox: true });
-    expect(await ingestPersonalMessage("acc", api, msg({ ...dm, content: "alo" }))).toBeNull();
+  it("hội thoại riêng đã có từ trước (lưu khi còn quy tắc cũ): tin mới cũng không lưu, kể cả tin chính chủ gõ", async () => {
+    m.zaloContact.findUnique.mockResolvedValue({ id: "d1", role: "CUSTOMER", agentMode: null, chatType: "PRIVATE", displayName: "Anh Nam" });
+    expect(await ingestPersonalMessage("acc", api, msg({ ...dm, content: "alo em ơi" }))).toBeNull();
+    expect(await ingestPersonalMessage("acc", api, msg({ ...dm, isSelf: true, content: "dạ anh" }))).toBeNull();
+    expect(await ingestPersonalMessage("acc", api, msg({ ...dm, ...photo }))).toBeNull();
     expect(m.zaloMessage.create).not.toHaveBeenCalled();
+    expect(m.zaloContact.update).not.toHaveBeenCalled();
+    expect(fetchImage).not.toHaveBeenCalled();
   });
 });

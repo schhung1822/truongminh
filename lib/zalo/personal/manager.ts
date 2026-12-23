@@ -10,7 +10,7 @@ import { handleGroupEvent } from "./folder";
 /**
  * Quản lý các tài khoản Zalo CÁ NHÂN (đăng nhập QR bằng thư viện không chính thức zca-js).
  * - Mỗi tài khoản giữ một kết nối nghe tin riêng trong tiến trình máy chủ; chỉ tin của cuộc chat được lưu (keep.ts, D196: nhóm đã
- *   bật trợ lý, chat riêng khi Hộp thư bật) mới ghi vào CSDL, tin của các cuộc chat khác bị bỏ qua.
+ *   bật trợ lý) mới ghi vào CSDL, tin của các cuộc chat khác bị bỏ qua.
  * - Cookie đăng nhập lưu mã hóa trong CSDL; máy chủ khởi động lại thì tự đăng nhập lại bằng cookie (không cần quét QR).
  * - Chỉ một kết nối nghe tin cho mỗi tài khoản: mở Zalo Web cùng tài khoản sẽ làm kết nối này bị ngắt (có nút kết nối lại).
  * Trạng thái nằm trên globalThis để không mất khi Next nạp lại module lúc phát triển.

@@ -3,9 +3,8 @@ import type { API, Message } from "zca-js";
 import { ingestPersonalMessage } from "./ingest";
 
 /**
- * Cửa nhận tin của kết nối Zalo cá nhân: lưu tin của các cuộc chat được lưu (ingest.ts, D196: nhóm đã bật trợ lý, chat riêng khi
- * Hộp thư bật), rồi nếu tài khoản có bật trợ lý thì đưa cho trợ lý xử lý nền (agent.ts, D165). Lỗi của trợ lý không bao giờ làm
- * hỏng việc lưu tin.
+ * Cửa nhận tin của kết nối Zalo cá nhân: lưu tin của các cuộc chat được lưu (ingest.ts, D196: chỉ nhóm đã bật trợ lý), rồi nếu
+ * tài khoản có bật trợ lý thì đưa cho trợ lý xử lý nền (agent.ts, D165). Lỗi của trợ lý không bao giờ làm hỏng việc lưu tin.
  */
 export async function handlePersonalMessage(accountId: string, api: API, message: Message): Promise<void> {
   const recorded = await ingestPersonalMessage(accountId, api, message);
