@@ -3,9 +3,11 @@ import { getEnv, getR2Config } from "@/lib/env";
 import { isPublicKey } from "./keys";
 import { LocalStorage } from "./local";
 import { R2Storage } from "./r2";
-import { withoutDelete, type StorageDriver } from "./types";
+import { withoutDelete, type StorageDriver, type StorageWalker } from "./types";
 
 let instance: StorageDriver | undefined;
+/** kho thật, chưa bọc lớp "không xóa": chỉ dùng để duyệt đo dung lượng */
+let raw: (StorageDriver & StorageWalker) | undefined;
 
 /**
  * Kho ảnh theo cấu hình STORAGE_DRIVER: "r2" (Cloudflare R2) hoặc "local" (thư mục trên máy chủ).
@@ -17,12 +19,19 @@ export function getStorage(): StorageDriver {
   if (env.STORAGE_DRIVER === "r2") {
     const r2 = getR2Config(env);
     if (!r2) throw new Error('STORAGE_DRIVER="r2" nhưng chưa cấu hình đủ R2_* trong .env');
-    instance = new R2Storage(r2);
+    raw = new R2Storage(r2);
   } else {
-    instance = new LocalStorage(env.STORAGE_DIR);
+    raw = new LocalStorage(env.STORAGE_DIR);
   }
+  instance = raw;
   if (env.STORAGE_NEVER_DELETE) instance = withoutDelete(instance);
   return instance;
+}
+
+/** Bộ duyệt kho ảnh (chỉ đọc) để đo dung lượng: liệt kê mọi file kèm kích thước, không tải nội dung, không ghi, không xóa. */
+export function getStorageWalker(): StorageWalker {
+  getStorage();
+  return raw!;
 }
 
 /** true = ảnh đang nằm trên R2 (đưa được địa chỉ công khai cho trình duyệt và kie.ai). */

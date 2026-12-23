@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { StorageNotFoundError, type StorageDriver } from "./types";
+import { StorageNotFoundError, type StorageDriver, type StorageWalker } from "./types";
 
 /** Chuẩn hóa và kiểm tra key, chặn thoát ra ngoài thư mục gốc (path traversal). */
 export function sanitizeKey(key: string): string {
@@ -14,7 +14,7 @@ export function sanitizeKey(key: string): string {
   return parts.join("/");
 }
 
-export class LocalStorage implements StorageDriver {
+export class LocalStorage implements StorageDriver, StorageWalker {
   private readonly root: string;
 
   constructor(root: string) {
@@ -56,5 +56,30 @@ export class LocalStorage implements StorageDriver {
 
   async delete(key: string): Promise<void> {
     await fs.rm(this.resolve(key), { force: true });
+  }
+
+  /** Duyệt mọi file dưới thư mục gốc của kho (không đi theo liên kết). Thư mục chưa có thì coi như kho rỗng. */
+  async each(visit: (key: string, size: number) => void, shouldStop?: () => boolean): Promise<boolean> {
+    const pending: string[] = [""];
+    while (pending.length > 0) {
+      if (shouldStop?.()) return false;
+      const rel = pending.pop()!;
+      let entries;
+      try {
+        entries = await fs.readdir(path.join(this.root, rel), { withFileTypes: true });
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") continue;
+        throw e;
+      }
+      for (const entry of entries) {
+        const key = rel ? `${rel}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) pending.push(key);
+        else if (entry.isFile()) {
+          const stat = await fs.stat(path.join(this.root, key)).catch(() => null);
+          if (stat) visit(key, stat.size);
+        }
+      }
+    }
+    return true;
   }
 }

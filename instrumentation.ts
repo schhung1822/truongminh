@@ -24,4 +24,7 @@ export async function register() {
   // cảnh báo cho quản lý qua Zalo (D187): token kie.ai thấp, Zalo cá nhân mất kết nối, kie.ai lỗi nhiều, máy chủ có vấn đề. Mặc định tắt.
   const { startAlertWatcher } = await import("@/lib/zalo/alerts/watcher");
   startAlertWatcher();
+  // mỗi giờ ghi một mẫu dung lượng ổ đĩa và CSDL để thẻ Máy chủ (Hệ thống > Cấu hình) thấy được xu hướng tăng (D198)
+  const { startCapacitySampler } = await import("@/lib/system/capacity-log");
+  startCapacitySampler();
 }

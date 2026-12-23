@@ -1,13 +1,25 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdmin } from "@/lib/auth/dal";
+import { getEnv } from "@/lib/env";
 import { getSettings } from "@/lib/settings";
+import { measureServer } from "@/lib/system/capacity";
+import { readCapacityLog } from "@/lib/system/capacity-log";
+import { scanState } from "@/lib/system/storage-scan";
 import { getZaloSettings } from "@/lib/zalo/settings";
 import { FeatureToggles } from "./feature-toggles";
+import { ServerCard } from "./server-card";
 import { SettingsForm } from "./settings-form";
 
 export const metadata: Metadata = { title: "Cấu hình" };
+
+/** Thẻ Máy chủ (D198): đo mất khoảng nửa giây nên tải riêng, không bắt phần cấu hình phía trên phải chờ. */
+async function ServerSection() {
+  const [snapshot, log, scan] = await Promise.all([measureServer(), readCapacityLog(), scanState()]);
+  return <ServerCard initial={{ snapshot, log }} initialScan={scan} timeZone={getEnv().APP_TIMEZONE} />;
+}
 
 export default async function SettingsPage() {
   await requireAdmin();
@@ -36,6 +48,18 @@ export default async function SettingsPage() {
           <FeatureToggles zaloInbox={zalo.inbox} />
         </CardContent>
       </Card>
+      <Suspense
+        fallback={
+          <Card>
+            <CardHeader>
+              <CardTitle>Máy chủ</CardTitle>
+              <CardDescription>Đang đo máy chủ...</CardDescription>
+            </CardHeader>
+          </Card>
+        }
+      >
+        <ServerSection />
+      </Suspense>
       <p className="text-sm text-muted-foreground">
         Kết nối kie.ai (chế độ ảnh thật hay ảnh giả, khóa API, số dư) xem ở{" "}
         <Link href="/admin/connections/kie" className="underline underline-offset-4">

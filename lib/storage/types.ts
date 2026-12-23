@@ -29,6 +29,15 @@ export interface StorageDriver {
 }
 
 /**
+ * Duyệt mọi file trong kho, CHỈ ĐỌC, để đo dung lượng (thẻ Máy chủ ở Hệ thống > Cấu hình, D198). Tách khỏi StorageDriver vì code nghiệp vụ
+ * không bao giờ cần liệt kê kho. `visit` nhận key và kích thước (byte) của từng file; `shouldStop` trả true thì dừng giữa chừng.
+ * Trả về true nếu đã duyệt hết, false nếu bị dừng.
+ */
+export interface StorageWalker {
+  each(visit: (key: string, size: number) => void, shouldStop?: () => boolean): Promise<boolean>;
+}
+
+/**
  * Bọc một kho ảnh để lệnh xóa không làm gì (STORAGE_NEVER_DELETE="true"). Dùng cho máy dùng chung bucket với máy khác:
  * đọc và ghi như thường, còn file cũ thì để nguyên vì CSDL của máy kia có thể vẫn trỏ tới.
  */
