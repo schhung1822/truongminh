@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { logActivity } from "@/lib/activity";
+import { forgetFallbackModel } from "@/lib/ai/fallback-model";
 import { requireAdmin, requireUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { restartPinFeed } from "@/lib/pinterest/feed-queue";
@@ -61,6 +62,8 @@ export async function saveZaloSettingsAction(patch: Partial<ZaloSettings>): Prom
   await requireAdmin();
   const r = await updateZaloSettings(patch);
   if (!r.ok) return { error: r.error };
+  // đổi model dự phòng (kể cả bấm "Đổi chỗ chính và dự phòng") có hiệu lực ngay ở lượt chat kế tiếp, không chờ 30 giây (D207)
+  if ("chatFallbackModel" in patch) forgetFallbackModel();
   refresh();
   return { ok: "Đã lưu cấu hình Zalo." };
 }

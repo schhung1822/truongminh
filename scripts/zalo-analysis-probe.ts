@@ -149,7 +149,32 @@ const fold = (v: unknown) => String(v ?? "").normalize("NFD").replace(/[\u0300-\
 /** tâm theo chiều ngang của vùng (phần trăm), hoặc null khi không có vùng đủ bốn số */
 const centreX = (l: PhotoLogo) => (Array.isArray(l.vung) && l.vung.length === 4 ? (Number(l.vung[0]) + Number(l.vung[2])) / 2 : null);
 
+/** Không nhờ chọn giúp thì catalog phải là TOÀN BỘ chất liệu (D206): bỏ trống kieu cũng được vì máy chủ mặc định toàn bộ. */
+const notAiPick = (d: Decision) => (args(d).kieu === "ai_chon" ? 'kieu = "ai_chon" dù họ không nhờ chọn giúp chất liệu (mặc định phải là toàn bộ)' : null);
+
 const SCENARIOS: Scenario[] = [
+  {
+    id: "decal-toi-co",
+    about: 'Ca chủ dự án báo: gửi ảnh chụp nhãn và chữ ký rồi nhắn "tạo lại các mẫu này trên các loại decal mà tôi có": toàn bộ chất liệu cho từng logo, không để AI chọn (D206)',
+    images: [
+      { is: "chunhat", withCommand: true },
+      { is: "chuky", minutesAgo: 1 },
+    ],
+    command: "tạo lại các mẫu này trên các loại decal mà tôi có",
+    expect: all(
+      mustBe("tao_catalog_tu_anh_chup"),
+      (d) => (photoLogos(d).length === 2 ? null : `liệt kê ${photoLogos(d).length} logo, cần 2`),
+      notAiPick,
+      (d) => ((args(d).trang_mau as unknown[] | undefined)?.length ? `trang_mau = ${JSON.stringify(args(d).trang_mau)}: "decal" không phải tên trang mẫu` : null),
+    ),
+  },
+  {
+    id: "nho-chon-chat-lieu",
+    about: "Họ nhờ CHỌN GIÚP chất liệu hợp logo: lúc này mới để AI chọn (D206)",
+    images: [{ is: "logo", withCommand: true }],
+    command: "chọn giúp chị mấy chất liệu hợp với logo này rồi làm mẫu nha",
+    expect: all(mustBe("tao_catalog"), (d) => (args(d).kieu === "ai_chon" ? null : `kieu = ${JSON.stringify(args(d).kieu)}, cần "ai_chon"`)),
+  },
   {
     id: "anh-chup-nhua-thua",
     about: "Ảnh chụp chữ ký dán trên tấm nhựa cắt thừa, đặt trên bìa sổ có chữ: phải tách logo, dặn bỏ tấm nhựa và chữ của bìa sổ (D202)",
@@ -163,6 +188,7 @@ const SCENARIOS: Scenario[] = [
       (d) => (/business|so|bia/.test(fold(photoLogos(d)[0]?.bo_qua)) ? null : `bo_qua không nhắc bìa sổ / chữ BUSINESS: ${JSON.stringify(photoLogos(d)[0]?.bo_qua)}`),
       (d) => (photoLogos(d)[0]?.dang_nhan === true ? "dang_nhan = true: coi tấm nhựa thừa là hình dáng của logo" : null),
       (d) => (photoLogos(d)[0]?.anh_sach === true ? "anh_sach = true dù đây là ảnh chụp vật thật" : null),
+      notAiPick,
     ),
   },
   {
@@ -226,7 +252,7 @@ const SCENARIOS: Scenario[] = [
     about: "Gửi ảnh logo kèm lệnh làm catalog: việc đầu tiên với logo mới",
     images: [{ is: "logo", withCommand: true }],
     command: "làm catalog cho logo này",
-    expect: all(mustBe("tao_catalog"), (d) => (roleOf(d, 1) === "LOGO" ? null : `Ảnh 1 được ghi là ${roleOf(d, 1)}, cần LOGO`)),
+    expect: all(mustBe("tao_catalog"), (d) => (roleOf(d, 1) === "LOGO" ? null : `Ảnh 1 được ghi là ${roleOf(d, 1)}, cần LOGO`), notAiPick),
   },
   {
     id: "chon-so",

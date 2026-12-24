@@ -992,9 +992,11 @@ type CatalogKind = NonNullable<CatalogArgs["kieu"]>;
 /**
  * Làm catalog với những chất liệu nào: đổi "kieu" / "trang_mau" của lệnh thành cách chạy (AI chọn, các trang mẫu, hay toàn bộ), kèm
  * câu tả để nói lại với người ra lệnh và số lượt của MỘT catalog. Dùng chung cho tao_catalog và tao_catalog_tu_anh_chup (D202).
+ * Lệnh không nói kiểu thì làm TOÀN BỘ chất liệu (D206): xưởng gần như luôn muốn xem một mẫu trên mọi chất liệu ("tạo lại các mẫu này
+ * trên các loại decal mà tôi có"); AI chọn chất liệu chỉ khi người ra lệnh nhờ chọn giúp. Trước D206 mặc định là AI chọn.
  */
 async function catalogChoice(args: { kieu?: CatalogKind; trang_mau: string[] }): Promise<{ kieu: CatalogKind; mode: "ai" | "sheets" | "all"; sheetIds: string[]; what: string; tasks: number } | { error: string }> {
-  const kieu = args.kieu ?? (args.trang_mau.length ? "trang_mau" : "ai_chon");
+  const kieu = args.kieu ?? (args.trang_mau.length ? "trang_mau" : "tat_ca");
   const mode = kieu === "ai_chon" ? "ai" : kieu === "tat_ca" ? "all" : "sheets";
   let sheetIds: string[] = [];
   let sheetNames = "";
@@ -1007,8 +1009,9 @@ async function catalogChoice(args: { kieu?: CatalogKind; trang_mau: string[] }):
     sheetIds = chosen.map((s) => s.id);
     sheetNames = chosen.map((s) => s.name).join(", ");
   }
-  const what = mode === "ai" ? "AI chọn các chất liệu hợp logo nhất" : mode === "all" ? "TẤT CẢ chất liệu đang bật" : `trang mẫu ${sheetNames}`;
   const tasks = await catalogTasks(mode, sheetIds);
+  // toàn bộ chất liệu ra nhiều ảnh: nói luôn số lượt để người ra lệnh biết việc lớn cỡ nào
+  const what = mode === "ai" ? "AI chọn các chất liệu hợp logo nhất" : mode === "all" ? `TẤT CẢ chất liệu đang bật (mỗi catalog ${tasks} lượt tạo ảnh)` : `trang mẫu ${sheetNames}`;
   if (tasks === 0) return { error: "Chưa có chất liệu nào đang bật và có ảnh tham chiếu để làm catalog." };
   return { kieu, mode, sheetIds, what, tasks };
 }
@@ -1156,7 +1159,7 @@ async function runPhotoLogos(ctx: ToolCtx, exec: Extract<PlanExec, { kind: "cata
 const taoCatalog: ToolDef<CatalogArgs> = {
   name: "tao_catalog",
   usage: "logo: mã L hoặc tên thương hiệu, khach: tên, thuong_hieu: tên, kieu, trang_mau[tên]",
-  description: "Tạo catalog (đặt logo lên các mẫu chất liệu). Có logo thì dùng logo đó; bỏ trống logo = lấy ảnh vừa gửi làm logo MỚI, kèm khach và thuong_hieu (trong nhóm, khach bỏ trống = tên nhóm; nhóm có thư mục khách thì bỏ trống cả logo, khach, thuong_hieu: hệ thống tự dùng ảnh vừa gửi hoặc logo của thư mục và tự đặt tên thương hiệu). kieu: \"ai_chon\" (mặc định, AI chọn chất liệu hợp logo) | \"bo_mac_dinh\" | \"trang_mau\" | \"tat_ca\".",
+  description: "Tạo catalog (đặt logo lên các mẫu chất liệu). Có logo thì dùng logo đó; bỏ trống logo = lấy ảnh vừa gửi làm logo MỚI, kèm khach và thuong_hieu (trong nhóm, khach bỏ trống = tên nhóm; nhóm có thư mục khách thì bỏ trống cả logo, khach, thuong_hieu: hệ thống tự dùng ảnh vừa gửi hoặc logo của thư mục và tự đặt tên thương hiệu). kieu: \"tat_ca\" (mặc định: TOÀN BỘ chất liệu của xưởng, dùng cả khi họ nói \"làm catalog\", \"các loại decal / chất liệu mà tôi có\" hay không nói gì về chất liệu) | \"ai_chon\" (CHỈ khi họ nhờ chọn giúp chất liệu hợp logo: \"AI chọn\", \"chọn giúp vài chất liệu phù hợp\") | \"bo_mac_dinh\" | \"trang_mau\".",
   schema: z.object({
     logo: text(NAME_ARG_MAX).optional(),
     khach: text(150).optional(),
@@ -1187,7 +1190,7 @@ const taoCatalog: ToolDef<CatalogArgs> = {
     // logo mới: lấy ảnh vừa gửi trong cuộc chat
     if (!ctx.logoMsg?.mediaPath && ctx.lostImageAt) return { final: lostImageText(ctx.lostImageAt) };
     // thiếu ảnh hoặc thiếu tên thì đưa luôn tin mẫu để chép (D161); chọn trang mẫu theo tên thì tin mẫu không diễn đạt được
-    const head = kieu === "tat_ca" ? "toàn bộ chất liệu" : kieu === "bo_mac_dinh" ? "bộ mặc định" : "catalog";
+    const head = kieu === "tat_ca" ? "toàn bộ chất liệu" : kieu === "bo_mac_dinh" ? "bộ mặc định" : "AI chọn";
     if (!ctx.logoMsg?.mediaPath) {
       if (kieu !== "trang_mau" && !clean(args.khach) && !clean(args.thuong_hieu)) {
         const lead = `Em chưa nhận được ảnh logo nào${ctx.isGroup ? " (trong nhóm em chỉ thấy ảnh có tag em)" : ""}.`;

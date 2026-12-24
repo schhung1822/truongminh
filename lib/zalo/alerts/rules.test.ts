@@ -6,6 +6,7 @@ import {
   channelsOf,
   countRecentBoots,
   evaluateAccounts,
+  evaluateClaude,
   evaluateCredits,
   evaluateKieErrors,
   evaluateSystem,
@@ -60,6 +61,15 @@ describe("token kie.ai", () => {
     expect(low.detail).toContain("245,5");
     expect(low.detail).toContain("300");
     expect(evaluateCredits(0, CFG).title).toBe("Token kie.ai đã hết");
+  });
+  it("Claude hết hạn mức hoặc sai khóa (D207): có vấn đề thì báo ngay kèm lý do, chạy lại thì báo đã ổn", () => {
+    const out = evaluateClaude({ code: 402, error: "Tài khoản Anthropic hết tiền." }, CFG);
+    expect(out).toMatchObject({ key: "claude", group: "credits", active: true, title: "Claude (Anthropic) hết hạn mức" });
+    expect(out.detail).toContain("Tài khoản Anthropic hết tiền.");
+    expect(out.advice).toContain("Kiểm tra hạn mức");
+    expect(out.policy).toMatchObject({ graceMs: 0, recover: true });
+    expect(evaluateClaude({ code: 401, error: "x" }, CFG).title).toBe("Khóa Claude (Anthropic) không dùng được");
+    expect(evaluateClaude(null, CFG)).toMatchObject({ key: "claude", active: false });
   });
   it("ngưỡng tùy chỉnh được", () => {
     expect(evaluateCredits(500, { ...CFG, alertCreditsBelow: 1000 }).active).toBe(true);

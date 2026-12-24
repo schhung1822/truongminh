@@ -25,8 +25,11 @@ import { startAlertWatcher } from "./watcher";
 import { ALERT_DEFAULTS, evaluateCredits, type AlertConfig } from "./rules";
 
 const MIN = 60_000;
-const CFG: AlertConfig & { enabled: boolean } = {
+const CFG: AlertConfig & { enabled: boolean; chatModel: string; chatFallbackModel: string; requestAnalysis: boolean } = {
   enabled: true,
+  chatModel: "gpt-5-2",
+  chatFallbackModel: "",
+  requestAnalysis: false,
   alertEnabled: true,
   alertUserIds: ["u1"],
   alertRepeatHours: ALERT_DEFAULTS.repeatHours,
@@ -106,18 +109,28 @@ describe("vòng theo dõi cảnh báo", () => {
     expect(saved.log).toHaveLength(1);
   });
 
-  it("lượt đầu đo hết; token chỉ đo lại mỗi 10 phút, lỗi kie.ai mỗi 5 phút, Zalo cá nhân và máy chủ mỗi phút", async () => {
+  it("lượt đầu đo hết; số dư kie.ai chỉ hỏi lại mỗi 10 phút, lỗi kie.ai mỗi 5 phút, Zalo cá nhân và máy chủ mỗi phút", async () => {
+    // phép đo hạn mức chạy mỗi phút (chuyện Claude hết hạn mức đọc từ bộ nhớ, D207), nhưng chỉ HỎI SỐ DƯ kie.ai ở lượt 1, 10, 20...
+    const balanceAsks = () => m.creditsProbe.mock.calls.filter((c) => c[1].withBalance).length;
     await firstTick();
     expect(m.creditsProbe).toHaveBeenCalledTimes(1);
+    expect(m.creditsProbe.mock.calls[0][1]).toEqual({ withBalance: true, claudeInUse: false });
     expect(m.kieProbe).toHaveBeenCalledTimes(1);
     expect(m.accountsProbe).toHaveBeenCalledTimes(1);
     expect(m.systemProbe).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(4 * MIN); // lượt 2 đến 5
     expect(m.accountsProbe).toHaveBeenCalledTimes(5);
     expect(m.kieProbe).toHaveBeenCalledTimes(2); // lượt 1 và lượt 5
-    expect(m.creditsProbe).toHaveBeenCalledTimes(1);
+    expect(m.creditsProbe).toHaveBeenCalledTimes(5);
+    expect(balanceAsks()).toBe(1);
     await vi.advanceTimersByTimeAsync(5 * MIN); // tới lượt 10
-    expect(m.creditsProbe).toHaveBeenCalledTimes(2);
+    expect(balanceAsks()).toBe(2);
+  });
+
+  it("có việc đang dùng Claude (bộ não, dự phòng hoặc bước nhìn ảnh) thì mới xét hạn mức của Claude (D207)", async () => {
+    m.settings.mockResolvedValue({ ...CFG, chatFallbackModel: "claude-haiku-5-5" });
+    await firstTick();
+    expect(m.creditsProbe.mock.calls[0][1]).toMatchObject({ claudeInUse: true });
   });
 
   it("web vừa chạy lại sau khi ngừng lâu: truyền cho phép đo máy chủ lần cuối còn sống", async () => {

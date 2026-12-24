@@ -5,7 +5,7 @@
 export const AGENT_HELP_LINES = [
   "Em là trợ lý của xưởng, anh/chị tag em rồi nói việc cần làm bằng lời thường, ví dụ:",
   '• Chưa biết gõ sao: nhắn "mẫu lệnh", em gửi sẵn tin để chép rồi sửa tên.',
-  '• Gõ tắt: gửi ảnh logo kèm "toàn bộ chất liệu, anh Hùng, adidas" (khách, thương hiệu). Thay chữ đầu bằng "catalog" để AI chọn chất liệu.',
+  '• Gõ tắt: gửi ảnh logo kèm "toàn bộ chất liệu, anh Hùng, adidas" (khách, thương hiệu). Thay chữ đầu bằng "AI chọn" để AI chỉ chọn vài chất liệu hợp logo.',
   '• "Tạo ảnh cho khách Minh theo mẫu khách từng ưng": em xem lịch sử rồi làm (việc nhiều ảnh em hỏi trước).',
   '• "Số 3 và 14": cách điệu logo trên các mẫu đó (số in trên catalog vừa gửi, đánh liên tục qua mọi ảnh), mỗi mẫu một ảnh 4 kiểu khắc / cắt. Thêm "làm 12 mẫu" nếu muốn nhiều hơn, nói ngành hàng nếu không phải thời trang, hoặc "làm móc khóa" nếu muốn xem logo trên sản phẩm.',
   '• "Thích mẫu 3 và 5": lưu các mẫu khách ưng (số in trên ảnh em vừa gửi) vào thư mục Yêu thích của khách, để lần sau làm đúng gu.',

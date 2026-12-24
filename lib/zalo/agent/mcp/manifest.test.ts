@@ -134,6 +134,28 @@ describe("catalog từ ảnh chụp (D202): nhiều ảnh, nhiều logo trong m�
   });
 });
 
+describe("catalog mặc định là TOÀN BỘ chất liệu, AI chọn chỉ khi được nhờ chọn giúp (D206)", () => {
+  const kieuOf = (name: string) => (IMAGE_MANIFEST.find((t) => t.name === name)!.inputSchema.properties!.kieu as { description: string }).description;
+
+  it("máy chủ: lệnh không nêu kiểu thì làm toàn bộ chất liệu", () => {
+    expect(source).toContain('const kieu = args.kieu ?? (args.trang_mau.length ? "trang_mau" : "tat_ca");');
+    expect(source).not.toContain('"ai_chon" (mặc định');
+  });
+
+  it("bản khai của cả hai lệnh catalog nói rõ mặc định là tat_ca, ai_chon chỉ khi họ nhờ chọn giúp, và có ví dụ câu của chủ dự án", () => {
+    for (const name of ["tao_catalog", "tao_catalog_tu_anh_chup"]) {
+      const d = kieuOf(name);
+      expect(d, name).toContain('"tat_ca" (MẶC ĐỊNH');
+      expect(d, name).toContain('"ai_chon" (CHỈ khi họ nhờ CHỌN GIÚP');
+      expect(d, name).toContain("decal");
+      expect(d, name).not.toContain('"ai_chon" (mặc định');
+    }
+    const examples = (name: string) => (IMAGE_MANIFEST.find((t) => t.name === name)!._meta!.vi_du as { noi: string; goi: { kieu?: string } }[]);
+    expect(examples("tao_catalog_tu_anh_chup").find((v) => v.noi.includes("các loại decal mà tôi có"))?.goi.kieu).toBe("tat_ca");
+    expect(examples("tao_catalog").find((v) => v.noi.includes("chọn giúp"))?.goi.kieu).toBe("ai_chon");
+  });
+});
+
 describe("tao_logo_theo_mau: gửi một lượt hai ảnh, một logo và một mẫu (D203)", () => {
   const tool = IMAGE_MANIFEST.find((t) => t.name === "tao_logo_theo_mau")!;
   const params = tool.inputSchema.properties as Record<string, { description?: string }>;

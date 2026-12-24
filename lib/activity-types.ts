@@ -51,6 +51,9 @@ export const ACTIVITY = {
   // Khóa Anthropic nhập trên web (D201): khóa này tính tiền ở tài khoản Anthropic của xưởng nên đổi hay gỡ đều đáng để mắt tới
   ANTHROPIC_KEY_SET: { label: "Lưu / đổi khóa Anthropic", group: "connection", tone: "warn" },
   ANTHROPIC_KEY_REMOVE: { label: "Gỡ khóa Anthropic", group: "connection", tone: "warn" },
+  // Tài khoản của một nhà cung cấp AI chat hết tiền, chạm trần chi tiêu hoặc sai khóa (D207): do hệ thống tự ghi khi gặp
+  AI_VENDOR_DOWN: { label: "Nhà cung cấp AI ngưng nhận (hết hạn mức / sai khóa)", group: "connection", tone: "warn" },
+  AI_VENDOR_UP: { label: "Nhà cung cấp AI chạy lại", group: "connection", tone: "normal" },
 } as const satisfies Record<string, { label: string; group: ActivityGroup; tone: "normal" | "warn" }>;
 
 export type ActivityAction = keyof typeof ACTIVITY;

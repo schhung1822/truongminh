@@ -1,5 +1,6 @@
 import type { ChatInput, ChatProvider, ChatResult } from "./chat";
 import { ChatError } from "./chat-error";
+import { canSwitchVendor, chatVendor, vendorHold, VENDOR_LABEL, type ChatVendor, type VendorHold } from "./vendor";
 
 /**
  * Lớp chịu lỗi bọc quanh lượt gọi AI chat của kie.ai (D167). Thuần (không đụng mạng, CSDL), có test.
@@ -12,7 +13,10 @@ import { ChatError } from "./chat-error";
  *  3. Cầu dao theo từng model: vài lần lỗi liên tiếp thì ngừng gọi model đó một lúc, lệnh báo lỗi NGAY (không chờ 60 giây,
  *     không dồn thêm vào máy chủ đang sập), rồi cho một cuộc gọi thử để biết khi nào hồi.
  *  4. Model dự phòng (nếu quản trị viên đặt): model chính hết cách thì thử model kia.
- * Lỗi không do quá tải (khóa sai, hết token, yêu cầu bị từ chối) báo thẳng, không thử lại, không đổi model.
+ * Lỗi không do quá tải (khóa sai, hết token, yêu cầu bị từ chối) báo thẳng, không thử lại. Riêng khi model dự phòng thuộc NHÀ CUNG
+ * CẤP KHÁC với model chính (một bên Claude, một bên kie.ai) thì lỗi của tài khoản bên chính (hết tiền, chạm trần chi tiêu, khóa
+ * sai, thiếu quyền, sai tên model) cũng chuyển sang dự phòng, vì bên kia không dính lỗi đó (D207); và trong lúc bên chính còn
+ * đang ngưng (lib/ai/vendor.ts) các lượt sau đi thẳng sang dự phòng, khỏi gọi thử bên hỏng ở mỗi lệnh.
  */
 
 export type ChatPriority = "interactive" | "background";
@@ -286,6 +290,8 @@ export type ResilientDeps = {
   random?: () => number;
   now?: () => number;
   log?: (msg: string) => void;
+  /** Nhà cung cấp đang ngưng vì lỗi tài khoản (mặc định đọc sổ chung ở vendor.ts). */
+  vendorHold?: (vendor: ChatVendor, now: number) => VendorHold | null;
 };
 
 export class ResilientChat implements ChatProvider {
@@ -313,15 +319,30 @@ export class ResilientChat implements ChatProvider {
     if (input.direct) return this.inner.complete(input);
     const fb = await (this.deps.fallbackModel?.() ?? Promise.resolve(null)).catch(() => null);
     const models = fb && fb !== input.model ? [input.model, fb] : [input.model];
+    // dự phòng thuộc nhà cung cấp khác (Claude ↔ kie.ai): lỗi tài khoản của bên chính cũng được đổi sang dự phòng (D207)
+    const cross = models.length > 1 && chatVendor(models[0]) !== chatVendor(models[1]);
     let last: unknown;
     for (let i = 0; i < models.length; i++) {
+      if (i === 0 && cross) {
+        // bên chính vừa báo hết tiền hoặc sai khóa: trong lúc còn ngưng thì đi thẳng sang dự phòng, không gọi thử ở mỗi lệnh
+        const hold = (this.deps.vendorHold ?? vendorHold)(chatVendor(models[0]), this.now());
+        if (hold) {
+          last = new ChatError(hold.error, hold.code);
+          continue;
+        }
+      }
       try {
         return await this.callModel(models[i], input, i === 0 ? PRIMARY_PLAN : FALLBACK_PLAN);
       } catch (e) {
         last = e;
-        // chỉ đổi model khi lỗi là do quá tải hoặc mất kết nối: khóa sai, hết token, yêu cầu bị từ chối thì model nào cũng vậy
-        if (!(e instanceof ChatError) || !e.retryable || input.signal?.aborted) throw e;
-        if (i + 1 < models.length) this.log(`Chat AI: model ${models[i]} lỗi (${e.message}), chuyển sang model dự phòng ${models[i + 1]}.`);
+        // Đổi model khi lỗi là do quá tải hoặc mất kết nối. Khóa sai, hết token, sai tên model thì chỉ đổi khi model dự phòng ở nhà
+        // cung cấp khác; yêu cầu bị từ chối thì model nào cũng vậy, báo thẳng.
+        const switchable = e instanceof ChatError && (e.retryable || (i === 0 && cross && canSwitchVendor(e.code)));
+        if (!switchable || input.signal?.aborted) throw e;
+        if (i + 1 < models.length) {
+          const why = e.retryable ? "" : ` của ${VENDOR_LABEL[chatVendor(models[i])]}`;
+          this.log(`Chat AI: model ${models[i]} lỗi${why} (${e.message}), chuyển sang model dự phòng ${models[i + 1]}.`);
+        }
       }
     }
     throw last;

@@ -83,13 +83,13 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
       logo: str("Logo ĐÃ CÓ trong hệ thống: mã L hoặc tên thương hiệu. Bỏ trống = lấy ẢNH VỪA GỬI làm logo mới (hoặc logo của thư mục khách khi không có ảnh nào)."),
       khach: str("Tên khách của logo mới. Trong nhóm: bỏ trống (hệ thống lấy theo nhóm / thư mục khách)."),
       thuong_hieu: str("Tên thương hiệu của logo mới, CHỈ điền khi người ra lệnh hoặc tin trong nhóm nói rõ tên, hoặc bạn đọc được tên viết rõ ràng trên chính ảnh logo. Không chắc thì bỏ trống."),
-      kieu: { type: "string", enum: ["ai_chon", "bo_mac_dinh", "trang_mau", "tat_ca"], description: 'Chọn chất liệu nào: "ai_chon" (mặc định, AI chọn chất liệu hợp logo), "bo_mac_dinh" (bộ chất liệu mặc định của xưởng), "trang_mau" (các trang mẫu nêu ở trang_mau), "tat_ca" (toàn bộ chất liệu, chỉ khi họ nói rõ "toàn bộ", "tất cả chất liệu").' },
+      kieu: { type: "string", enum: ["ai_chon", "bo_mac_dinh", "trang_mau", "tat_ca"], description: 'Chọn chất liệu nào: "tat_ca" (MẶC ĐỊNH: toàn bộ chất liệu của xưởng. Xưởng gần như luôn muốn xem logo trên MỌI chất liệu, nên dùng kiểu này khi họ nói "làm catalog", "lên mẫu chất liệu", "tạo trên các loại decal / chất liệu mà tôi có", "toàn bộ", hoặc không nói gì về việc chọn chất liệu), "ai_chon" (CHỈ khi họ nhờ CHỌN GIÚP: "AI chọn chất liệu", "chọn giúp vài chất liệu hợp logo", "gợi ý chất liệu phù hợp"; khi đó AI chỉ lấy vài chất liệu hợp nhất), "bo_mac_dinh" (họ nói "bộ mặc định"), "trang_mau" (họ nêu tên trang mẫu, điền ở trang_mau).' },
       trang_mau: strList("Tên các trang mẫu họ nêu (xem danh sách trang mẫu trong bối cảnh). Có thì kieu là trang_mau."),
     }),
     annotations: CREATES,
     _meta: {
       nhom: "tao_anh",
-      ton_luot: "Mỗi ảnh catalog một lượt; số ảnh theo số chất liệu (AI chọn: ít ảnh; toàn bộ chất liệu: nhiều ảnh).",
+      ton_luot: "Mỗi ảnh catalog một lượt; số ảnh theo số chất liệu (toàn bộ chất liệu, là mặc định: nhiều ảnh; AI chọn: ít ảnh).",
       can_anh: "Logo mới: MỘT ảnh logo sạch (tệp logo, nền trơn), hệ thống lấy Ảnh 1 (ảnh được reply, không thì ảnh mới nhất của người ra lệnh trong 24 giờ) và dùng NGUYÊN ảnh đó. Logo đã có: không cần ảnh.",
       khi_dung: ['Gửi ảnh logo kèm "làm catalog", "lên mẫu chất liệu", "xem logo này trên các chất liệu", "làm mẫu cho logo này"', "Khách mới, logo mới, chưa có gì để chọn", 'Logo đã có mà muốn xem lại trên bộ chất liệu khác ("làm catalog logo Gió với trang mẫu Da")'],
       khong_dung: [
@@ -102,6 +102,8 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
       vi_du: [
         { noi: "(gửi ảnh logo) làm catalog cho logo này", goi: {} },
         { noi: "làm catalog logo này với toàn bộ chất liệu, thương hiệu Gió", goi: { thuong_hieu: "Gió", kieu: "tat_ca" } },
+        { noi: "(gửi ảnh logo) tạo mẫu này trên các loại decal bên mình có", goi: { kieu: "tat_ca" } },
+        { noi: "(gửi ảnh logo) chọn giúp anh mấy chất liệu hợp với logo này", goi: { kieu: "ai_chon" } },
         { noi: "làm lại catalog logo Gió bằng trang mẫu Da và Mica", goi: { logo: "Gió", kieu: "trang_mau", trang_mau: ["Da", "Mica"] } },
       ],
     },
@@ -144,7 +146,7 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
           },
         },
         khach: str("Tên khách của các logo. Trong nhóm: bỏ trống (hệ thống lấy theo nhóm / thư mục khách)."),
-        kieu: { type: "string", enum: ["ai_chon", "bo_mac_dinh", "trang_mau", "tat_ca"], description: 'Chọn chất liệu nào cho MỖI logo, như ở tao_catalog: "ai_chon" (mặc định), "bo_mac_dinh", "trang_mau", "tat_ca" (chỉ khi họ nói rõ "toàn bộ", "tất cả chất liệu").' },
+        kieu: { type: "string", enum: ["ai_chon", "bo_mac_dinh", "trang_mau", "tat_ca"], description: 'Chọn chất liệu nào cho MỖI logo: "tat_ca" (MẶC ĐỊNH: toàn bộ chất liệu của xưởng. Xưởng gần như luôn muốn xem logo trên MỌI chất liệu, nên dùng kiểu này khi họ nói "làm catalog", "lên mẫu chất liệu", "tạo trên các loại decal / chất liệu mà tôi có", "toàn bộ", hoặc không nói gì về việc chọn chất liệu), "ai_chon" (CHỈ khi họ nhờ CHỌN GIÚP: "AI chọn chất liệu", "chọn giúp vài chất liệu hợp logo", "gợi ý chất liệu phù hợp"; khi đó AI chỉ lấy vài chất liệu hợp nhất), "bo_mac_dinh" (họ nói "bộ mặc định"), "trang_mau" (họ nêu tên trang mẫu, điền ở trang_mau).' },
         trang_mau: strList("Tên các trang mẫu họ nêu. Có thì kieu là trang_mau."),
       },
       ["logos"],
@@ -183,7 +185,7 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
           },
         },
         {
-          noi: "(gửi 5 ảnh chụp, Ảnh 2 và Ảnh 5 là cùng một logo) làm toàn bộ chất liệu cho các logo này",
+          noi: "(gửi 5 ảnh chụp, Ảnh 2 và Ảnh 5 là cùng một logo) tạo lại các mẫu này trên các loại decal mà tôi có",
           goi: { kieu: "tat_ca", logos: [{ anh: 1, ten: "Gió Coffee", mo_ta: "...", bo_qua: "..." }, { anh: 2, ten: "Gió Bakery", mo_ta: "...", bo_qua: "..." }, { anh: 3, ten: "Gió Tea", mo_ta: "...", bo_qua: "..." }, { anh: 4, ten: "Gió House", mo_ta: "...", bo_qua: "..." }] },
         },
       ],

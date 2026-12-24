@@ -133,10 +133,10 @@ export function AlertSettings({ initial, tokenSet, overview }: { initial: ZaloSe
               checked={v.alertCredits}
               onChange={(c) => toggle("alertCredits", c)}
               disabled={off}
-              title="Token kie.ai xuống thấp"
+              title="Hạn mức AI: token kie.ai xuống thấp, Claude hết hạn mức"
               desc={
                 overview.kieProvider
-                  ? `Kiểm tra số dư mỗi 10 phút (hỏi số dư không tốn token). Số dư lúc mở trang: ${overview.balance === null ? "chưa đọc được" : `${fmtNum(overview.balance)} token`}.`
+                  ? `Báo cả khi Claude (Anthropic) hết tiền, chạm trần chi tiêu hoặc sai khóa. Số dư kie.ai kiểm mỗi 10 phút (không tốn token). Số dư lúc mở trang: ${overview.balance === null ? "chưa đọc được" : `${fmtNum(overview.balance)} token`}.`
                   : "Máy chủ này đang dùng ảnh giả (IMAGE_PROVIDER không phải kie) nên không có số dư để kiểm tra."
               }
             />

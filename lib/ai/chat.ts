@@ -6,6 +6,7 @@ import { ChatError } from "./chat-error";
 import { AnthropicChat } from "./anthropic-chat";
 import { RoutingChat } from "./routing";
 import { ResilientChat, type ChatPriority } from "./resilient";
+import { VENDOR_LABEL, vendorHold, type ChatVendor } from "./vendor";
 import { MATERIAL_PICK_MARKER } from "@/lib/materials/suggest";
 import { LOGO_SHAPE_MARKER } from "@/lib/logos/badge";
 import { ASSISTANT_MARKER, STEP_SUFFIX, TOOL_RESULT_PREFIX } from "@/lib/zalo/agent/protocol";
@@ -371,8 +372,27 @@ async function currentAnthropicKey(): Promise<string | null> {
 async function anthropicProvider(env: ReturnType<typeof getEnv>): Promise<ChatProvider | null> {
   const key = await currentAnthropicKey();
   if (!key) return null;
-  if (anthropic?.key !== key) anthropic = { key, chat: new AnthropicChat(key, { effort: env.ANTHROPIC_CHAT_EFFORT }) };
+  if (anthropic?.key !== key) {
+    anthropic = {
+      key,
+      chat: new AnthropicChat(key, {
+        effort: env.ANTHROPIC_CHAT_EFFORT,
+        // ghi sổ mức dùng Claude (D207); import động vì sổ nằm ở CSDL
+        onUsage: (model, usage) => void import("./anthropic-usage").then((m) => m.recordAnthropicUsage(model, usage)).catch(() => {}),
+      }),
+    };
+  }
   return anthropic.chat;
+}
+
+/**
+ * Một nhà cung cấp AI vừa ngưng vì lỗi tài khoản (hết tiền, chạm trần chi tiêu, khóa sai) hoặc vừa chạy lại (D207): ghi một dòng
+ * vào Nhật ký hoạt động để quản trị viên biết bot đang chạy bằng bộ não dự phòng từ lúc nào. Không ném lỗi.
+ */
+function logVendorChange(vendor: ChatVendor, detail: string | null): void {
+  void import("@/lib/activity")
+    .then((m) => m.logActivity({ actorName: "Hệ thống", action: detail === null ? "AI_VENDOR_UP" : "AI_VENDOR_DOWN", target: VENDOR_LABEL[vendor], detail }))
+    .catch(() => {});
 }
 
 /**
@@ -384,6 +404,14 @@ export async function anthropicReady(): Promise<boolean> {
   return !!(await currentAnthropicKey());
 }
 
+/**
+ * Tài khoản Anthropic vừa báo hết tiền, chạm trần chi tiêu hoặc sai khóa và chưa tới lúc thử lại (D207). Trong lúc đó bước phân
+ * tích yêu cầu tạo ảnh được bỏ qua (trợ lý làm theo luồng cũ) thay vì gọi hỏng ở mỗi lệnh; vài phút sau một lệnh sẽ thử lại.
+ */
+export function anthropicOnHold(): boolean {
+  return vendorHold("anthropic") !== null;
+}
+
 export function getChatProvider(): ChatProvider {
   if (instance) return instance;
   const env = getEnv();
@@ -391,10 +419,22 @@ export function getChatProvider(): ChatProvider {
   // thử lại, cầu dao, model dự phòng). Bản giả không gọi mạng nên khỏi bọc.
   instance =
     env.IMAGE_PROVIDER === "kie"
-      ? new ResilientChat(new RoutingChat(new KieChat(env.KIE_API_KEY!, env.KIE_API_BASE), () => anthropicProvider(env)), {
-          // đọc cài đặt bằng import động: chat.ts không được kéo CSDL vào những nơi chỉ cần các hàm thuần của nó
-          fallbackModel: async () => (await import("./fallback-model")).readFallbackModel(),
-        })
+      ? new ResilientChat(
+          new RoutingChat(new KieChat(env.KIE_API_KEY!, env.KIE_API_BASE), () => anthropicProvider(env), {
+            onVendorDown: (hold) => {
+              console.error(`Chat AI: ${VENDOR_LABEL[hold.vendor]} ngưng nhận vì lỗi tài khoản (${hold.error}). Lượt chat có model dự phòng ở nhà cung cấp khác sẽ dùng model đó.`);
+              logVendorChange(hold.vendor, hold.error);
+            },
+            onVendorUp: (vendor) => {
+              console.info(`Chat AI: ${VENDOR_LABEL[vendor]} đã trả lời được trở lại.`);
+              logVendorChange(vendor, null);
+            },
+          }),
+          {
+            // đọc cài đặt bằng import động: chat.ts không được kéo CSDL vào những nơi chỉ cần các hàm thuần của nó
+            fallbackModel: async () => (await import("./fallback-model")).readFallbackModel(),
+          },
+        )
       : new MockChat();
   return instance;
 }

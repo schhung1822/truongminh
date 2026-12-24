@@ -17,7 +17,9 @@ describe("parseQuick: lệnh rút gọn", () => {
     for (const head of ["tất cả", "Tất cả chất liệu", "toan bo", "làm toàn bộ chất liệu cho logo này", "catalog toàn bộ chất liệu", "full"]) {
       expect(parseQuick(`${head}, anh Hùng, adidas`)?.kind, head).toBe("tat_ca");
     }
-    for (const head of ["catalog", "làm catalog", "làm catalog cho logo này", "AI chọn"]) expect(parseQuick(`${head}, anh Hùng, adidas`)?.kind, head).toBe("ai_chon");
+    // "catalog" đứng một mình là toàn bộ chất liệu (D206); AI chọn phải nói rõ
+    for (const head of ["catalog", "làm catalog", "làm catalog cho logo này"]) expect(parseQuick(`${head}, anh Hùng, adidas`)?.kind, head).toBe("tat_ca");
+    for (const head of ["AI chọn", "ai chon chat lieu", "AI tự chọn chất liệu", "catalog AI chọn", "làm catalog AI chọn chất liệu cho logo này"]) expect(parseQuick(`${head}, anh Hùng, adidas`)?.kind, head).toBe("ai_chon");
     for (const head of ["bộ mặc định", "mac dinh", "catalog bộ mặc định"]) expect(parseQuick(`${head}, adidas`)?.kind, head).toBe("bo_mac_dinh");
     for (const head of ["theo mẫu", "theo mau", "làm theo mẫu này", "làm logo này theo mẫu này", "theo mẫu tham chiếu", "tham chiếu"]) {
       expect(parseQuick(`${head}, anh Hùng, adidas`)?.kind, head).toBe("theo_mau");
@@ -25,21 +27,21 @@ describe("parseQuick: lệnh rút gọn", () => {
   });
 
   it("ghi rõ nhãn thì thứ tự nào cũng được; câu mẫu cũ trong hướng dẫn vẫn đúng", () => {
-    expect(parseQuick("làm catalog cho logo này, khách Anh Nam, thương hiệu Gió")).toEqual({ kind: "ai_chon", khach: "Anh Nam", thuongHieu: "Gió" });
+    expect(parseQuick("làm catalog cho logo này, khách Anh Nam, thương hiệu Gió")).toEqual({ kind: "tat_ca", khach: "Anh Nam", thuongHieu: "Gió" });
     expect(parseQuick("toàn bộ, thương hiệu adidas, khách anh Hùng")).toEqual({ kind: "tat_ca", khach: "anh Hùng", thuongHieu: "adidas" });
     expect(parseQuick("toàn bộ, kh: anh Hùng, th: adidas")).toEqual({ kind: "tat_ca", khach: "anh Hùng", thuongHieu: "adidas" });
-    expect(parseQuick("catalog, adidas, khách anh Hùng")).toEqual({ kind: "ai_chon", khach: "anh Hùng", thuongHieu: "adidas" });
+    expect(parseQuick("catalog, adidas, khách anh Hùng")).toEqual({ kind: "tat_ca", khach: "anh Hùng", thuongHieu: "adidas" });
   });
 
   it("một tên đứng một mình: có xưng hô là khách, không thì là thương hiệu", () => {
-    expect(parseQuick("catalog, adidas")).toEqual({ kind: "ai_chon", thuongHieu: "adidas" });
-    expect(parseQuick("catalog, chị Lan")).toEqual({ kind: "ai_chon", khach: "chị Lan" });
-    expect(parseQuick("catalog, shop Mây")).toEqual({ kind: "ai_chon", khach: "shop Mây" });
+    expect(parseQuick("catalog, adidas")).toEqual({ kind: "tat_ca", thuongHieu: "adidas" });
+    expect(parseQuick("catalog, chị Lan")).toEqual({ kind: "tat_ca", khach: "chị Lan" });
+    expect(parseQuick("catalog, shop Mây")).toEqual({ kind: "tat_ca", khach: "shop Mây" });
   });
 
   it("tên dễ lẫn với nhãn vẫn giữ nguyên", () => {
-    expect(parseQuick("catalog, Khách sạn Mường Thanh, TH True Milk")).toEqual({ kind: "ai_chon", khach: "Khách sạn Mường Thanh", thuongHieu: "TH True Milk" });
-    expect(parseQuick("catalog, anh Lâm, Gia Huy")).toEqual({ kind: "ai_chon", khach: "anh Lâm", thuongHieu: "Gia Huy" });
+    expect(parseQuick("catalog, Khách sạn Mường Thanh, TH True Milk")).toEqual({ kind: "tat_ca", khach: "Khách sạn Mường Thanh", thuongHieu: "TH True Milk" });
+    expect(parseQuick("catalog, anh Lâm, Gia Huy")).toEqual({ kind: "tat_ca", khach: "anh Lâm", thuongHieu: "Gia Huy" });
   });
 
   it("xuống dòng, chấm phẩy, quên xóa ngoặc đều đọc được", () => {
@@ -79,17 +81,17 @@ describe("quickCall: đổi lệnh rút gọn thành lệnh thật", () => {
 
   it("vừa gửi ảnh: ảnh là logo mới", () => {
     expect(call("toàn bộ chất liệu, anh hùng, adidas")).toEqual({ tool: "tao_catalog", args: { kieu: "tat_ca", khach: "anh hùng", thuong_hieu: "adidas" } });
-    expect(call("catalog, adidas")).toEqual({ tool: "tao_catalog", args: { kieu: "ai_chon", thuong_hieu: "adidas" } });
+    expect(call("catalog, adidas")).toEqual({ tool: "tao_catalog", args: { kieu: "tat_ca", thuong_hieu: "adidas" } });
   });
 
   it("không có ảnh mới: một tên là thương hiệu đã có", () => {
-    expect(call("catalog, adidas", { freshImage: false, anyImage: false })).toEqual({ tool: "tao_catalog", args: { kieu: "ai_chon", logo: "adidas" } });
-    expect(call("catalog, adidas", { freshImage: false })?.args).toEqual({ kieu: "ai_chon", logo: "adidas" });
+    expect(call("catalog, adidas", { freshImage: false, anyImage: false })).toEqual({ tool: "tao_catalog", args: { kieu: "tat_ca", logo: "adidas" } });
+    expect(call("catalog, adidas", { freshImage: false })?.args).toEqual({ kieu: "tat_ca", logo: "adidas" });
   });
 
   it("nêu đủ khách lẫn thương hiệu mà chat có ảnh cũ: vẫn là logo mới (lệnh thật sẽ hỏi lại vì ảnh cũ)", () => {
-    expect(call("catalog, anh Hùng, adidas", { freshImage: false })?.args).toEqual({ kieu: "ai_chon", khach: "anh Hùng", thuong_hieu: "adidas" });
-    expect(call("catalog, anh Hùng, adidas", { freshImage: false, anyImage: false })?.args).toEqual({ kieu: "ai_chon", logo: "adidas" });
+    expect(call("catalog, anh Hùng, adidas", { freshImage: false })?.args).toEqual({ kieu: "tat_ca", khach: "anh Hùng", thuong_hieu: "adidas" });
+    expect(call("catalog, anh Hùng, adidas", { freshImage: false, anyImage: false })?.args).toEqual({ kieu: "tat_ca", logo: "adidas" });
   });
 
   it("theo mẫu: đủ hai ảnh và hai tên là logo mới; một ảnh thì logo đã có", () => {
@@ -104,6 +106,7 @@ describe("quickCall: đổi lệnh rút gọn thành lệnh thật", () => {
 
   it("chỉ có từ khóa: là lệnh khi vừa gửi ảnh và không có việc đang chờ", () => {
     expect(call("toàn bộ chất liệu")).toEqual({ tool: "tao_catalog", args: { kieu: "tat_ca" } });
+    expect(call("AI chọn, adidas")).toEqual({ tool: "tao_catalog", args: { kieu: "ai_chon", thuong_hieu: "adidas" } });
     expect(call("toàn bộ chất liệu", { freshImage: false })).toBeNull();
     expect(call("toàn bộ chất liệu", { pending: true })).toBeNull();
   });

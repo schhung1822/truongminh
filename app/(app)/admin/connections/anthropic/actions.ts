@@ -5,7 +5,9 @@ import { logActivity } from "@/lib/activity";
 import { isAnthropicModel } from "@/lib/ai/anthropic-chat";
 import { clearAnthropicKey, resolveAnthropicKey, saveAnthropicKey } from "@/lib/ai/anthropic-key";
 import { anthropicKeySchema, cleanAnthropicKey, keyHint } from "@/lib/ai/anthropic-key-core";
+import { checkAnthropicQuota, type QuotaCheck } from "@/lib/ai/anthropic-quota";
 import { verifyAnthropicKey, type AnthropicKeyCheck } from "@/lib/ai/anthropic-verify";
+import { noteVendorSuccess } from "@/lib/ai/vendor";
 import { requireAdmin } from "@/lib/auth/dal";
 import { getZaloSettings } from "@/lib/zalo/settings";
 
@@ -74,4 +76,40 @@ export async function removeAnthropicKeyAction(): Promise<AnthropicKeyResult> {
       ? `Đã gỡ khóa nhập trên web. Hệ thống quay về dùng khóa trong file .env (kết thúc bằng ${after.hint}).`
       : "Đã gỡ khóa nhập trên web. Hệ thống không còn khóa Anthropic: các model claude-... và bước phân tích yêu cầu tạo ảnh ngừng chạy cho tới khi nhập khóa mới.",
   };
+}
+
+/** Một model Claude đang dùng và kết quả kiểm hạn mức của nó. `use` = việc đang dùng model này, viết cho người đọc. */
+export type QuotaRow = QuotaCheck & { use: string };
+export type QuotaResult = { error?: string; rows?: QuotaRow[]; checkedAt?: string };
+
+/** Model rẻ nhất, dùng để kiểm tài khoản khi hệ thống chưa chọn model Claude nào. */
+const QUOTA_PROBE_MODEL = "claude-haiku-5-5";
+
+/**
+ * Kiểm hạn mức Claude (D207): gửi một câu rất ngắn tới TỪNG model Claude đang dùng (mỗi model có giới hạn mỗi phút riêng) để biết
+ * tài khoản còn dùng được không và giới hạn mỗi phút còn bao nhiêu. Tốn vài token mỗi model. Kiểm được thì hệ thống thôi coi
+ * Anthropic là đang ngưng, lượt chat kế tiếp gọi lại Claude ngay.
+ */
+export async function checkAnthropicQuotaAction(): Promise<QuotaResult> {
+  const admin = await requireAdmin();
+  const state = await resolveAnthropicKey();
+  if (!state.key) return { error: state.broken ? "Khóa đã lưu trên web không giải mã được. Hãy dán lại khóa Anthropic ở Hệ thống > Kết nối > Claude (Anthropic)." : "Hệ thống chưa có khóa Anthropic. Nhập khóa ở Hệ thống > Kết nối > Claude (Anthropic) trước." };
+  const s = await getZaloSettings();
+  const uses = new Map<string, string[]>();
+  const add = (model: string, use: string) => {
+    const m = model.trim();
+    if (m && isAnthropicModel(m)) uses.set(m, [...(uses.get(m) ?? []), use]);
+  };
+  add(s.chatModel, "bộ não chính");
+  add(s.chatFallbackModel, "bộ não dự phòng");
+  if (s.requestAnalysis) add(s.analysisModel, "phân tích yêu cầu tạo ảnh");
+  if (uses.size === 0) uses.set(QUOTA_PROBE_MODEL, ["chưa việc nào dùng Claude, kiểm bằng model rẻ nhất"]);
+
+  const key = state.key;
+  const rows = await Promise.all([...uses].map(async ([model, use]) => ({ ...(await checkAnthropicQuota(key, model)), use: use.join(", ") })));
+  if (rows.some((r) => r.ok) && noteVendorSuccess("anthropic")) {
+    await logActivity({ actor: admin, action: "AI_VENDOR_UP", target: "Claude (Anthropic)", detail: "Kiểm hạn mức: Claude trả lời được trở lại." });
+    refresh();
+  }
+  return { rows, checkedAt: new Date().toISOString() };
 }

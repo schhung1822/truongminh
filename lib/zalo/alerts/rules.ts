@@ -45,7 +45,7 @@ export const RESTART_NOTICE_WINDOW_MS = 15 * 60_000;
 export type AlertGroup = "credits" | "accounts" | "kie" | "system";
 
 export const ALERT_GROUP_LABEL: Record<AlertGroup, string> = {
-  credits: "Token kie.ai",
+  credits: "Hạn mức AI",
   accounts: "Zalo cá nhân",
   kie: "Lỗi kie.ai",
   system: "Máy chủ",
@@ -150,6 +150,24 @@ export function evaluateCredits(balance: number, cfg: AlertConfig): AlertCheck {
     detail: `Số dư kie.ai còn ${fmtNum(balance)} token, thấp hơn mức cảnh báo ${fmtNum(below)} token.`,
     advice: "Nạp thêm token ở kie.ai. Hết hẳn thì mọi ảnh tạo ra đều báo lỗi hết token, và phải bấm Tạo lại sau khi nạp.",
     okText: `Số dư kie.ai đã lên ${fmtNum(balance)} token, trên mức cảnh báo ${fmtNum(below)} token.`,
+    policy: { graceMs: 0, repeatMs: repeatMsOf(cfg), recover: true },
+  };
+}
+
+/**
+ * Tài khoản Claude (Anthropic) vừa báo hết tiền, chạm trần chi tiêu hoặc sai khóa và từ đó chưa gọi được lần nào (D207,
+ * lib/ai/vendor.ts). Nằm chung nhóm với token kie.ai: cùng là chuyện "hết hạn mức ở nhà cung cấp AI", một công tắc.
+ */
+export function evaluateClaude(trouble: { code: number; error: string } | null, cfg: AlertConfig): AlertCheck {
+  return {
+    key: "claude",
+    group: "credits",
+    active: trouble !== null,
+    title: trouble?.code === 401 ? "Khóa Claude (Anthropic) không dùng được" : "Claude (Anthropic) hết hạn mức",
+    detail: trouble ? `Anthropic từ chối lượt gọi: ${trouble.error}` : "",
+    advice:
+      "Bot đang dùng bộ não dự phòng nếu đã đặt ở kie.ai, và bỏ qua bước Claude nhìn ảnh. Nạp tiền hoặc nâng trần chi tiêu ở trang của Anthropic (khóa sai thì đổi khóa), rồi bấm Kiểm tra hạn mức ở Kết nối > Claude (Anthropic). Chưa có dự phòng thì vào Trợ lý AI đổi bộ não chính sang kie.ai.",
+    okText: "Claude (Anthropic) đã trả lời được trở lại.",
     policy: { graceMs: 0, repeatMs: repeatMsOf(cfg), recover: true },
   };
 }

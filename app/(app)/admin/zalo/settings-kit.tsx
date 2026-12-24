@@ -45,7 +45,33 @@ export function useZaloSettings(initial: ZaloSettings) {
     });
   }
 
-  return { v, set, toggle, save, toggling, saving, off: !v.enabled };
+  /** Đổi vài mục rồi lưu NGAY (không chờ bấm nút lưu của khối), ví dụ nút đổi chỗ bộ não chính và dự phòng. Lưu hỏng thì trả lại giá trị cũ. */
+  function apply(patch: Partial<ZaloSettings>, okText?: string) {
+    const before = Object.fromEntries(Object.keys(patch).map((k) => [k, v[k as keyof ZaloSettings]])) as Partial<ZaloSettings>;
+    setV((p) => ({ ...p, ...patch }));
+    startSave(async () => {
+      const r = await saveZaloSettingsAction(patch);
+      if (r.error) {
+        setV((p) => ({ ...p, ...before }));
+        toast.error(r.error);
+      } else toast.success(okText ?? r.ok ?? "Đã lưu.");
+    });
+  }
+
+  return { v, set, toggle, save, apply, toggling, saving, off: !v.enabled };
+}
+
+/**
+ * Phần giải thích dài của một thẻ cài đặt, gập sẵn để trang thoáng: bấm mới mở (D207). Dùng cho điều "cần thì đọc"; điều phải biết
+ * để bấm đúng thì viết thẳng một dòng ngắn cạnh ô nhập.
+ */
+export function More({ label = "Tìm hiểu thêm", children }: { label?: string; children: React.ReactNode }) {
+  return (
+    <details className="text-xs text-muted-foreground">
+      <summary className="w-fit cursor-pointer rounded text-foreground/70 underline-offset-4 select-none hover:text-foreground hover:underline">{label}</summary>
+      <div className="mt-2 flex flex-col gap-1.5 border-l-2 pl-3 leading-relaxed">{children}</div>
+    </details>
+  );
 }
 
 /** Một hàng công tắc: tên, mô tả ngắn, tự lưu khi gạt. */

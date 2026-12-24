@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { anthropicReady } from "@/lib/ai/chat";
+import { vendorTrouble } from "@/lib/ai/vendor";
 import { requireAdmin } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
+import { getEnv } from "@/lib/env";
 import { isZaloConfigured } from "@/lib/zalo";
 import { IMAGE_MANIFEST } from "@/lib/zalo/agent/mcp/manifest";
 import { loadAlertOverview } from "@/lib/zalo/alerts/overview";
@@ -11,7 +13,7 @@ import { unkeptStats } from "@/lib/zalo/personal/purge";
 import { getZaloSettings } from "@/lib/zalo/settings";
 import { cn } from "@/lib/utils";
 import { AlertSettings } from "../../../zalo/alert-settings";
-import { BotSettings } from "../../../zalo/bot-settings";
+import { BotSettings, type AiStatus } from "../../../zalo/bot-settings";
 import { CareSettings } from "../../../zalo/care-settings";
 import { GroupsSettings } from "../../../zalo/groups-settings";
 import { CleanupCard, FeatureBoard, MasterSwitchInline, type FeatureGroup } from "../../../zalo/overview-cards";
@@ -55,6 +57,17 @@ const FEATURES: FeatureGroup[] = [
     ],
   },
 ];
+
+/** Nhà cung cấp AI chat đang ngưng vì hết hạn mức hay sai khóa (D207), giờ bắt đầu đã đổi sang giờ của xưởng. */
+function aiTrouble(): AiStatus["trouble"] {
+  const fmt = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: getEnv().APP_TIMEZONE });
+  const out: AiStatus["trouble"] = {};
+  for (const vendor of ["anthropic", "kie"] as const) {
+    const t = vendorTrouble(vendor);
+    if (t) out[vendor] = { error: t.error, since: fmt.format(t.since) };
+  }
+  return out;
+}
 
 /** Số liệu lần hiện đầu của thẻ Dọn dữ liệu (các lần sau thẻ tự hỏi lại qua cleanupStatusAction). */
 async function loadCleanupStatus() {
@@ -113,7 +126,8 @@ export default async function ZaloSettingsPage({ searchParams }: { searchParams:
             <BotSettings
               initial={settings}
               tokenSet={configured}
-              analysis={{ keyReady: await anthropicReady(), abilities: IMAGE_MANIFEST.map((t) => ({ name: t.name, title: t.title, group: t._meta.nhom, cost: t._meta.ton_luot })) }}
+              ai={{ keyReady: await anthropicReady(), trouble: aiTrouble() }}
+              abilities={IMAGE_MANIFEST.map((t) => ({ name: t.name, title: t.title, group: t._meta.nhom, cost: t._meta.ton_luot }))}
             />
           )}
           {section === "gui-anh" && <GroupsSettings initial={settings} tokenSet={configured} />}

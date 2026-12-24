@@ -209,6 +209,26 @@ describe("AnthropicChat.complete", () => {
     expect(await chat.complete(input("claude-haiku-5-5"))).toMatchObject({ promptTokens: 100, completionTokens: 5 });
   });
 
+  it("báo số token của từng lượt cho sổ mức dùng, tách phần ghi đệm 5 phút và 1 giờ (D207)", async () => {
+    const seen: unknown[] = [];
+    const usage = { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 50, cache_read_input_tokens: 70, cache_creation: { ephemeral_5m_input_tokens: 20, ephemeral_1h_input_tokens: 30 } };
+    const create = vi.fn(async () => reply({ usage }));
+    const chat = new AnthropicChat("sk-test", { client: { messages: { create } } as unknown as Anthropic, resolveImage: fakeImage, onUsage: (model, u) => seen.push([model, u]) });
+    await chat.complete(input("claude-opus-5-6"));
+    expect(seen).toEqual([["claude-opus-5-6", { input: 10, cacheWrite5m: 20, cacheWrite1h: 30, cacheRead: 70, output: 5 }]]);
+    // Anthropic không tách thì coi phần ghi đệm là loại 5 phút; hàm ghi sổ hỏng không làm hỏng lượt chat
+    const plain = new AnthropicChat("sk-test", {
+      client: { messages: { create: vi.fn(async () => reply({ usage: { input_tokens: 1, output_tokens: 2, cache_creation_input_tokens: 9, cache_read_input_tokens: 0 } })) } } as unknown as Anthropic,
+      resolveImage: fakeImage,
+      onUsage: (_m, u) => {
+        seen.push(u);
+        throw new Error("sổ hỏng");
+      },
+    });
+    await expect(plain.complete(input("claude-haiku-5-5"))).resolves.toMatchObject({ completionTokens: 2 });
+    expect(seen[1]).toEqual({ input: 1, cacheWrite5m: 9, cacheWrite1h: 0, cacheRead: 0, output: 2 });
+  });
+
   it("trả rỗng thì thử lại được; bị từ chối an toàn thì báo thẳng", async () => {
     await expect(make(reply({ content: [] })).chat.complete(input("claude-haiku-5-5"))).rejects.toMatchObject({ code: 200, retryable: true });
     const refused = make(reply({ stop_reason: "refusal", content: [] })).chat.complete(input("claude-haiku-5-5"));

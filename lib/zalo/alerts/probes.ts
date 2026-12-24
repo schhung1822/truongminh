@@ -6,7 +6,8 @@ import { getEnv } from "@/lib/env";
 import { getKieCredits } from "@/lib/providers";
 import { getStorage } from "@/lib/storage";
 import type { Probe } from "./engine";
-import { evaluateAccounts, evaluateCredits, evaluateKieErrors, evaluateSystem, type AlertConfig, type SystemSample } from "./rules";
+import { vendorTrouble } from "@/lib/ai/vendor";
+import { evaluateAccounts, evaluateClaude, evaluateCredits, evaluateKieErrors, evaluateSystem, type AlertCheck, type AlertConfig, type SystemSample } from "./rules";
 
 /**
  * Các phép đo thật cho cảnh báo (D187). Mỗi hàm trả về một Probe: null khi không đo được (giữ nguyên trạng thái cũ),
@@ -15,13 +16,21 @@ import { evaluateAccounts, evaluateCredits, evaluateKieErrors, evaluateSystem, t
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 200);
 
-/** Token kie.ai: chỉ có nghĩa khi đang dùng kie.ai thật; hỏi số dư không tốn token. */
-export function creditsProbe(cfg: AlertConfig): Probe {
+/**
+ * Hạn mức ở nhà cung cấp AI: token kie.ai (hỏi số dư không tốn token, nhưng là một lượt gọi mạng nên chỉ hỏi khi `withBalance`), và
+ * tài khoản Claude có đang bị từ chối vì hết tiền, chạm trần chi tiêu hay sai khóa không (D207; đọc sổ trong bộ nhớ nên lượt nào
+ * cũng xem được, và chỉ khi có việc đang dùng Claude). Chỉ có nghĩa khi đang gọi AI thật.
+ */
+export function creditsProbe(cfg: AlertConfig, opts: { withBalance: boolean; claudeInUse: boolean }): Probe {
   return async () => {
     if (getEnv().IMAGE_PROVIDER !== "kie") return { checks: [], complete: true };
-    const balance = await getKieCredits({ fresh: true });
-    if (balance === null) return null;
-    return { checks: [evaluateCredits(balance, cfg)], complete: true };
+    const checks: AlertCheck[] = [];
+    const balance = opts.withBalance ? await getKieCredits({ fresh: true }) : null;
+    if (balance !== null) checks.push(evaluateCredits(balance, cfg));
+    if (opts.claudeInUse) checks.push(evaluateClaude(vendorTrouble("anthropic"), cfg));
+    if (checks.length === 0 && balance === null) return null;
+    // đủ danh sách chỉ khi đã hỏi được số dư: lượt không hỏi (hoặc hỏi hỏng) thì giữ nguyên trạng thái của phép kiểm số dư
+    return { checks, complete: balance !== null };
   };
 }
 

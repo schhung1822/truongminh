@@ -3,7 +3,7 @@ import type { ZaloContact } from "@/generated/prisma/client";
 import type { ZaloBotAccess } from "@/generated/prisma/enums";
 import type { SessionUser } from "@/lib/auth/dal";
 import { isAnthropicModel } from "@/lib/ai/anthropic-chat";
-import { anthropicReady, getChatProvider, type ChatProvider } from "@/lib/ai/chat";
+import { anthropicOnHold, anthropicReady, getChatProvider, type ChatProvider } from "@/lib/ai/chat";
 import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import { batchSummary } from "@/lib/favorites/pick";
@@ -285,7 +285,7 @@ export async function runForStaff(
       model: s.chatModel,
       // Phân tích yêu cầu tạo ảnh trước khi làm (D200): chỉ trong nhóm của tài khoản Zalo cá nhân, nơi trợ lý thấy mọi tin và mọi
       // ảnh của nhóm nên dễ hiểu nhầm nhất. Cần công tắc bật và hệ thống đã có khóa Anthropic (nhập ở Kết nối > Claude, D201); thiếu thì chạy như trước.
-      analysis: isGroup && !!chat.accountId && s.requestAnalysis && isAnthropicModel(s.analysisModel) && (await anthropicReady()) ? { model: s.analysisModel } : null,
+      analysis: isGroup && !!chat.accountId && s.requestAnalysis && isAnthropicModel(s.analysisModel) && !anthropicOnHold() && (await anthropicReady()) ? { model: s.analysisModel } : null,
       ctx,
       text,
       image: image && !!input.text,

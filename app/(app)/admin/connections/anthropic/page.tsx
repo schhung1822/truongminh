@@ -6,6 +6,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { isAnthropicModel } from "@/lib/ai/anthropic-chat";
 import { resolveAnthropicKey } from "@/lib/ai/anthropic-key";
 import { publicKeyInfo } from "@/lib/ai/anthropic-key-core";
+import { readAnthropicUsage } from "@/lib/ai/anthropic-usage";
+import type { UsageTotal } from "@/lib/ai/anthropic-usage-core";
+import { vendorTrouble } from "@/lib/ai/vendor";
 import { requireAdmin } from "@/lib/auth/dal";
 import { getEnv } from "@/lib/env";
 import { cn } from "@/lib/utils";
@@ -13,6 +16,7 @@ import { getZaloSettings } from "@/lib/zalo/settings";
 import { PlatformIcon } from "../platform-icon";
 import { InfoRow, StatusPill, type Tone } from "../status";
 import { AnthropicKeyForm } from "./anthropic-key-form";
+import { QuotaPanel } from "./quota-panel";
 
 export const metadata: Metadata = { title: "Kết nối: Claude (Anthropic)" };
 
@@ -27,6 +31,25 @@ function fmtTime(iso: string | null, timeZone: string): string | null {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return null;
   return new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone }).format(d);
+}
+
+const usd = (n: number) => `$${n.toLocaleString("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const count = (n: number) => n.toLocaleString("vi-VN");
+
+/** Một ô số liệu mức dùng: tiền ước tính là số chính, số lượt và token ở dòng dưới. */
+function UsageTile({ label, t }: { label: string; t: UsageTotal }) {
+  return (
+    <div className="flex flex-col gap-0.5 rounded-lg border p-3">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <span className="text-xl font-semibold tabular-nums">
+        {usd(t.usd)}
+        {t.unpriced && <span className="text-sm font-normal text-muted-foreground"> +</span>}
+      </span>
+      <span className="text-xs text-muted-foreground tabular-nums">
+        {count(t.calls)} lượt · {count(t.inputTokens)} token vào · {count(t.outputTokens)} token ra
+      </span>
+    </div>
+  );
 }
 
 /** Một dòng "việc này đang dùng model nào": model của Claude thì đi qua khóa ở trang này, model khác đi kie.ai. */
@@ -47,7 +70,10 @@ export default async function AnthropicConnectionPage() {
   await requireAdmin();
   const env = getEnv();
   const live = env.IMAGE_PROVIDER === "kie";
-  const [state, zalo] = await Promise.all([resolveAnthropicKey(), getZaloSettings()]);
+  const [state, zalo, usage] = await Promise.all([resolveAnthropicKey(), getZaloSettings(), readAnthropicUsage()]);
+  // tài khoản vừa báo hết tiền, chạm trần chi tiêu hoặc sai khóa và từ đó chưa gọi được lần nào (D207)
+  const trouble = vendorTrouble("anthropic");
+  const troubleSince = trouble ? fmtTime(new Date(trouble.since).toISOString(), env.APP_TIMEZONE) : null;
   const key = publicKeyInfo(state); // chỉ phần đưa được ra giao diện
   const savedAt = fmtTime(key.savedAt, env.APP_TIMEZONE);
   const hasWebKey = key.source === "web" || key.broken;
@@ -122,8 +148,53 @@ export default async function AnthropicConnectionPage() {
             <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer noopener" className={cn(buttonVariants({ variant: "ghost" }))}>
               Tạo và thu hồi khóa ở trang của Anthropic <ExternalLinkIcon />
             </a>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card id="han-muc" className="scroll-mt-6">
+        <CardHeader>
+          <CardTitle>Hạn mức và mức dùng</CardTitle>
+          <CardDescription>Anthropic không cho xem số dư bằng khóa API. Ở đây kiểm được tài khoản còn gọi được không, và xem số tiền hệ thống này đã dùng (ước tính).</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-5">
+          {trouble && (
+            <p className="rounded-lg border border-dashed border-red-400 bg-red-50 p-3 text-sm text-red-900">
+              <b>Claude đang ngưng nhận{troubleSince ? ` từ ${troubleSince}` : ""}.</b> {trouble.error} Trong lúc này bot dùng bộ não dự phòng (nếu đã đặt ở nhà cung cấp khác) và bỏ qua bước phân tích ảnh. Xử lý xong thì bấm Kiểm tra
+              hạn mức để bot dùng lại Claude ngay.
+            </p>
+          )}
+          <QuotaPanel disabled={!key.source} />
+          {usage ? (
+            <div className="flex flex-col gap-3">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <UsageTile label="Hôm nay" t={usage.today} />
+                <UsageTile label="7 ngày qua" t={usage.last7} />
+                <UsageTile label="Tháng này" t={usage.month} />
+              </div>
+              {usage.byModel.length > 0 && (
+                <dl>
+                  {usage.byModel.map((m) => (
+                    <InfoRow key={m.model} label={m.model}>
+                      <b>{m.unpriced ? "chưa có bảng giá" : usd(m.usd)}</b> tháng này · {count(m.calls)} lượt · {count(m.inputTokens)} token vào · {count(m.outputTokens)} token ra
+                    </InfoRow>
+                  ))}
+                </dl>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Tiền là ước tính theo bảng giá niêm yết, chỉ gồm các lượt gọi từ hệ thống này kể từ khi có mục này{usage.month.unpriced ? "; dấu + nghĩa là có model chưa có trong bảng giá nên chưa cộng" : ""}. Số dư và số tiền đúng
+                xem ở trang của Anthropic.
+              </p>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">Chưa đọc được sổ mức dùng.</p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
             <a href="https://platform.claude.com/settings/billing" target="_blank" rel="noreferrer noopener" className={cn(buttonVariants({ variant: "ghost" }))}>
-              Nạp tiền <ExternalLinkIcon />
+              Xem số dư và nạp tiền <ExternalLinkIcon />
+            </a>
+            <a href="https://platform.claude.com/settings/limits" target="_blank" rel="noreferrer noopener" className={cn(buttonVariants({ variant: "ghost" }))}>
+              Trần chi tiêu và giới hạn <ExternalLinkIcon />
             </a>
           </div>
         </CardContent>
@@ -133,11 +204,11 @@ export default async function AnthropicConnectionPage() {
         <CardHeader>
           <CardTitle>Đang dùng kết nối này cho</CardTitle>
           <CardDescription>
-            Chọn model và bấm Thử AI ở{" "}
+            Chọn model và bấm Thử ở{" "}
             <Link href={SETTINGS_HREF} className="underline underline-offset-4">
               Kết nối &gt; Zalo &gt; Cài đặt chung &gt; Trợ lý AI
             </Link>
-            . Nút Kiểm tra kết nối ở trên chỉ hỏi Anthropic khóa có thật không (không tính tiền); Thử AI gửi một câu thật nên biết được cả tài khoản còn tiền hay không.
+            . Nút Kiểm tra kết nối ở trên chỉ hỏi Anthropic khóa có thật không (không tính tiền); Kiểm tra hạn mức và nút Thử gửi một câu thật nên biết được cả tài khoản còn tiền hay không.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -149,10 +220,10 @@ export default async function AnthropicConnectionPage() {
                 <span className="text-muted-foreground">Đang tắt (model đã đặt: {zalo.analysisModel})</span>
               )}
             </InfoRow>
-            <InfoRow label="Trợ lý chat">
+            <InfoRow label="Bộ não chính">
               <ModelUse model={zalo.chatModel} />
             </InfoRow>
-            <InfoRow label="Model dự phòng">
+            <InfoRow label="Bộ não dự phòng">
               <ModelUse model={zalo.chatFallbackModel} empty="Chưa đặt" />
             </InfoRow>
           </dl>
@@ -168,7 +239,7 @@ export default async function AnthropicConnectionPage() {
           <ol className="list-decimal space-y-1 pl-5">
             <li>Tạo khóa mới ở trang quản lý của Anthropic, sao chép ngay (Anthropic chỉ hiện nguyên khóa một lần).</li>
             <li>Dán vào ô ở trên rồi bấm Lưu khóa. Hệ thống kiểm tra với Anthropic rồi mới lưu, và dùng khóa mới ngay.</li>
-            <li>Sang Trợ lý AI bấm Thử AI để chắc model trả lời được.</li>
+            <li>Sang Trợ lý AI bấm Thử để chắc model trả lời được.</li>
             <li>Thu hồi khóa cũ ở trang của Anthropic. Mỗi lần lưu hay gỡ khóa đều được ghi vào Nhật ký hoạt động.</li>
           </ol>
           <p className="mt-3 text-muted-foreground">

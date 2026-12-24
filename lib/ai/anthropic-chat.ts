@@ -14,8 +14,13 @@ import type { ChatInput, ChatMessage, ChatProvider, ChatResult } from "./chat";
 /** Mức nỗ lực suy nghĩ gửi kèm (chỉ họ model 5.x nhận). Thấp = nhanh và rẻ hơn, cao = kỹ hơn. Đặt ở ANTHROPIC_CHAT_EFFORT. */
 export type ChatEffort = "low" | "medium" | "high";
 
+/** Số token của một lượt gọi như Anthropic tính tiền: phần đọc thường, phần ghi vào bộ đệm (giữ 5 phút / 1 giờ), phần đọc từ bộ đệm, phần trả lời. */
+export type AnthropicUsage = { input: number; cacheWrite5m: number; cacheWrite1h: number; cacheRead: number; output: number };
+
 export type AnthropicChatOptions = {
   effort?: ChatEffort;
+  /** Gọi sau mỗi lượt trả lời được, để ghi sổ mức dùng (D207). Lỗi trong hàm này bị bỏ qua. */
+  onUsage?: (model: string, usage: AnthropicUsage) => void;
   /** Chỉ để kiểm thử: máy khách thay thế. */
   client?: Pick<Anthropic, "messages">;
   /** Chỉ để kiểm thử: hàm lấy ảnh thay thế. */
@@ -149,6 +154,9 @@ export function toChatError(e: unknown): ChatError {
     const status = e.status ?? 500;
     const detail = detailOf(e);
     const note = detail ? ` (${detail})` : "";
+    // Trần chi tiêu tháng của tài khoản: Anthropic trả 429 như giới hạn tốc độ nhưng chờ vài giây không hết, nên xếp cùng loại
+    // với hết tiền (402, không thử lại) để lớp chịu lỗi chuyển ngay sang model dự phòng của nhà cung cấp khác (D207).
+    if (e.errorCode === "enforced_spend_limit_reached") return new ChatError(`Tài khoản Anthropic đã chạm trần chi tiêu tháng${note}. Nâng trần ở trang của Anthropic hoặc chờ sang kỳ mới.`, 402);
     if (/credit balance|billing|purchase credits/i.test(detail)) return new ChatError(`Tài khoản Anthropic hết tiền${note}. Nạp thêm để bot trả lời.`, 402);
     switch (status) {
       case 401:
@@ -178,12 +186,14 @@ export class AnthropicChat implements ChatProvider {
   private readonly client: Pick<Anthropic, "messages">;
   private readonly effort: ChatEffort;
   private readonly resolveImage: ImageResolver;
+  private readonly onUsage: AnthropicChatOptions["onUsage"];
 
   constructor(apiKey: string, opts: AnthropicChatOptions = {}) {
     // maxRetries: 0 vì ResilientChat đã tự thử lại có hạn mức thời gian; để SDK thử thêm sẽ nhân số lần và vượt ngân sách đó.
     this.client = opts.client ?? new Anthropic({ apiKey, maxRetries: 0 });
     this.effort = opts.effort ?? "medium";
     this.resolveImage = opts.resolveImage ?? ((url) => fetchImageSource(url));
+    this.onUsage = opts.onUsage;
   }
 
   async complete(input: ChatInput): Promise<ChatResult> {
@@ -225,6 +235,16 @@ export class AnthropicChat implements ChatProvider {
     if (!out && toolCalls.length === 0) throw new ChatError("AI không trả về nội dung.", 200, true);
     const u = res.usage;
     const cached = u?.cache_read_input_tokens ?? 0;
+    if (u && this.onUsage) {
+      // Anthropic tách phần ghi bộ đệm theo thời hạn giữ (giá khác nhau); không tách thì coi là loại 5 phút
+      const w1h = u.cache_creation?.ephemeral_1h_input_tokens ?? 0;
+      const w5m = u.cache_creation ? (u.cache_creation.ephemeral_5m_input_tokens ?? 0) : (u.cache_creation_input_tokens ?? 0);
+      try {
+        this.onUsage(input.model, { input: u.input_tokens ?? 0, cacheWrite5m: w5m, cacheWrite1h: w1h, cacheRead: cached, output: u.output_tokens ?? 0 });
+      } catch {
+        /* ghi sổ hỏng không được làm hỏng lượt chat */
+      }
+    }
     return {
       text: out,
       promptTokens: (u?.input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0) + cached,

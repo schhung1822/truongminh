@@ -16,9 +16,10 @@ export type QuickKind = "tat_ca" | "ai_chon" | "bo_mac_dinh" | "theo_mau";
 export type QuickCommand = { kind: QuickKind; khach?: string; thuongHieu?: string; guiNhom?: string };
 
 const KIND_PATTERNS: [QuickKind, RegExp][] = [
-  ["tat_ca", /^(toan bo|tat ca|full|all|het)( cac)?( chat lieu| mau)?$/],
+  // "catalog" đứng một mình cũng là toàn bộ chất liệu (D206): xưởng gần như luôn muốn xem logo trên mọi chất liệu; AI chọn phải nói rõ
+  ["tat_ca", /^(catalog|catalogue|(toan bo|tat ca|full|all|het)( cac)?( chat lieu| mau)?)$/],
   ["bo_mac_dinh", /^(bo )?mac dinh$/],
-  ["ai_chon", /^(catalog|catalogue|ai chon( chat lieu)?)$/],
+  ["ai_chon", /^ai (tu )?chon( chat lieu)?$/],
   ["theo_mau", /^(theo (anh |mau )?(mau|tham chieu)|(anh |mau )?tham chieu)( nay)?$/],
 ];
 
@@ -31,7 +32,7 @@ function kindOf(part: string): QuickKind | null {
     .replace(/^(lam|tao) /, "")
     .replace(/ (cho )?logo( nay| tren)?$/, "")
     .replace(/^logo( nay)? (?=theo )/, "")
-    .replace(/^catalog (?=toan|tat|full|all|het|bo mac|mac dinh|ai chon)/, "");
+    .replace(/^catalog (?=toan|tat|full|all|het|bo mac|mac dinh|ai chon|ai tu chon)/, "");
   return KIND_PATTERNS.find(([, re]) => re.test(t))?.[0] ?? null;
 }
 
@@ -215,7 +216,7 @@ export function catalogTemplate(w: Where, head = "toàn bộ chất liệu"): Te
       w.hasImage
         ? `📋 Chép tin bên dưới, ${paste(w)}, thay 2 chỗ trong [ ] và gửi. Em dùng ảnh logo vừa gửi.`
         : `📋 Gửi KÈM ẢNH LOGO: ${pasteCaption(w)}, thay 2 chỗ trong [ ] và gửi.`,
-      head === "toàn bộ chất liệu" ? 'Muốn đỡ tốn lượt, đổi "toàn bộ chất liệu" thành "catalog": AI chỉ chọn vài chất liệu hợp logo.' : null,
+      head === "toàn bộ chất liệu" ? 'Muốn đỡ tốn lượt, đổi "toàn bộ chất liệu" thành "AI chọn": AI chỉ chọn vài chất liệu hợp logo.' : null,
     ),
     body: `${head}, ${NAMES}`,
   };
