@@ -210,7 +210,7 @@ export function GroupsSettings({ initial, tokenSet }: { initial: ZaloSettings; t
               className="h-10 sm:max-w-xs"
             />
             <p className="text-xs text-muted-foreground">
-              Pin một mẫu: mỗi nhóm một ảnh, gồm tối đa 3 logo mới nhất trong thư mục khách (chưa có logo thì bỏ qua). Pin chụp đúng 2 mẫu: một ảnh, mỗi logo đủ 2 mẫu. Pin từ 3 mẫu: mỗi logo một ảnh gồm 3 mẫu, gửi thành một album. Lưu hàng loạt pin cùng lúc thì lượt vượt mức chờ tới khi còn chỗ (quá 24 giờ thì bỏ). Mỗi ảnh tốn một lượt tạo ảnh của AI,
+              Pin một mẫu: mỗi logo một ảnh (tối đa 3 logo mới nhất trong thư mục khách, chưa có logo thì bỏ qua), gửi chung một album; nếu chọn giữ nguyên logo ở ô Cách đặt logo lên mẫu bên dưới thì các logo vẽ chung một ảnh. Pin chụp đúng 2 mẫu: một ảnh, mỗi logo đủ 2 mẫu. Pin từ 3 mẫu: mỗi logo một ảnh gồm 3 mẫu, gửi thành một album. Lưu hàng loạt pin cùng lúc thì lượt vượt mức chờ tới khi còn chỗ (quá 24 giờ thì bỏ). Mỗi ảnh tốn một lượt tạo ảnh của AI,
               tính cho tài khoản quản trị đã kết nối Pinterest.
             </p>
           </div>
@@ -222,6 +222,18 @@ export function GroupsSettings({ initial, tokenSet }: { initial: ZaloSettings; t
               <option value="sample">Lấy màu của ảnh mẫu</option>
             </NativeSelect>
             <p className="text-xs text-muted-foreground">Chất liệu và kiểu làm luôn theo ảnh mẫu. Giữ màu logo thì sản phẩm vẫn đúng nhận diện của khách.</p>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="groupFeedRestyle">Cách đặt logo lên mẫu</Label>
+            <NativeSelect id="groupFeedRestyle" value={v.groupFeedRestyle ? "restyle" : "keep"} onChange={(e) => set("groupFeedRestyle", e.target.value === "restyle")} className="h-10 sm:max-w-md">
+              <option value="restyle">Làm theo thiết kế của mẫu (sắp xếp lại logo)</option>
+              <option value="keep">Giữ nguyên logo, chỉ lấy tấm và chất liệu của mẫu</option>
+            </NativeSelect>
+            <p className="text-xs text-muted-foreground">
+              Làm theo thiết kế của mẫu: tên của khách nằm vào chỗ tên trên mẫu, biểu tượng nằm vào chỗ biểu tượng trên mẫu, giữ các sọc, chấm, đường kẻ của mẫu; tên viết theo tên thương hiệu đã lưu. Khi đó nhóm có nhiều logo thì mỗi logo một ảnh
+              (mỗi ảnh tính một lượt), gửi chung một album. Pin chụp nhiều mẫu vẫn giữ nguyên logo. Cũng áp dụng cho bài chăm sóc mang logo của khách.
+            </p>
           </div>
 
           <div className="flex flex-col gap-1.5">
@@ -263,7 +275,7 @@ export function GroupsSettings({ initial, tokenSet }: { initial: ZaloSettings; t
             </p>
           </div>
 
-          <SaveButton onClick={() => save(["groupFeedText", "groupFeedDailyMax", "groupFeedColorFrom", "groupFeedSlots"])} saving={saving}>
+          <SaveButton onClick={() => save(["groupFeedText", "groupFeedDailyMax", "groupFeedColorFrom", "groupFeedRestyle", "groupFeedSlots"])} saving={saving}>
             Lưu cài đặt vẽ lại logo
           </SaveButton>
         </CardContent>

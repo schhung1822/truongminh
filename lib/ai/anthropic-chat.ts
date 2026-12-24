@@ -113,6 +113,16 @@ export async function toAnthropicRequest(
   return { system, messages: out };
 }
 
+/**
+ * Đổi khai báo công cụ của hệ thống (cùng khuôn với MCP: name, description, inputSchema) sang kiểu Anthropic (input_schema). Không
+ * bật chế độ kiểm lược đồ chặt (strict): các lệnh của trợ lý có nhiều tham số tùy chọn hơn mức chế độ đó cho phép, và máy chủ đã tự
+ * kiểm tham số bằng zod trước khi chạy lệnh.
+ */
+export function toAnthropicTools(tools: ChatInput["tools"]): Anthropic.Tool[] | undefined {
+  if (!tools || tools.length === 0) return undefined;
+  return tools.map((t) => ({ name: t.name, description: t.description, input_schema: { type: "object", ...t.inputSchema } as Anthropic.Tool["input_schema"] }));
+}
+
 // ---------------------------------------------------------------------------------------------------------------- lỗi
 
 /** Câu lỗi gốc của Anthropic (trong thân phản hồi), cắt ngắn; không có thì lấy câu của SDK. */
@@ -178,14 +188,20 @@ export class AnthropicChat implements ChatProvider {
 
   async complete(input: ChatInput): Promise<ChatResult> {
     const { system, messages } = await toAnthropicRequest(input.messages, this.resolveImage);
+    const tools = toAnthropicTools(input.tools);
     let res: Anthropic.Message;
     try {
       res = await this.client.messages.create(
         {
           model: input.model,
           max_tokens: MAX_TOKENS,
-          ...(system ? { system } : {}),
+          // Anthropic dựng yêu cầu theo thứ tự tools → system → messages, nên một mốc lưu đệm đặt ở lời dặn hệ thống giữ được cả
+          // phần khai báo công cụ đứng trước nó (D200). Phần đó phải giống hệt nhau giữa các lượt thì mới đọc lại được từ bộ đệm.
+          ...(system ? { system: input.cacheSystem ? [{ type: "text" as const, text: system, cache_control: { type: "ephemeral" as const, ...(input.cacheSystem === "1h" ? { ttl: "1h" as const } : {}) } }] : system } : {}),
           messages,
+          // Không ép AI phải gọi công cụ (tool_choice any / tool): họ model 5.5 trở lên từ chối tham số đó. AI tự chọn; lời dặn
+          // bảo nó luôn gọi, và nơi dùng kiểm lại là đã có lời gọi.
+          ...(tools ? { tools } : {}),
           ...(supportsEffort(input.model) ? { output_config: { effort: this.effort } } : {}),
         },
         { signal: input.signal ?? AbortSignal.timeout(60_000) },
@@ -193,8 +209,9 @@ export class AnthropicChat implements ChatProvider {
     } catch (e) {
       throw toChatError(e);
     }
+    const stop = res.stop_reason as string | null;
     // "refusal" là chuỗi hợp lệ của stop_reason từ họ model 5.x: lớp bộ lọc an toàn từ chối, không có chữ để đọc
-    if ((res.stop_reason as string | null) === "refusal") {
+    if (stop === "refusal") {
       throw new ChatError("Anthropic từ chối yêu cầu vì lý do an toàn (safety).", 400);
     }
     // chỉ lấy khối chữ: khối "thinking" là phần nghĩ của model, không phải câu trả lời
@@ -202,12 +219,18 @@ export class AnthropicChat implements ChatProvider {
       .flatMap((b) => (b.type === "text" ? [b.text] : []))
       .join("")
       .trim();
-    if (!out) throw new ChatError("AI không trả về nội dung.", 200, true);
+    // Lời gọi công cụ chỉ đáng tin khi lượt dừng lại ĐỂ gọi công cụ: dừng vì lý do khác (hết số token, bị cắt) có thể để lại một
+    // lời gọi viết dở, không được chạy.
+    const toolCalls = stop === "tool_use" ? res.content.flatMap((b) => (b.type === "tool_use" ? [{ name: b.name, input: b.input as unknown }] : [])) : [];
+    if (!out && toolCalls.length === 0) throw new ChatError("AI không trả về nội dung.", 200, true);
     const u = res.usage;
+    const cached = u?.cache_read_input_tokens ?? 0;
     return {
       text: out,
-      promptTokens: (u?.input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0),
+      promptTokens: (u?.input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0) + cached,
       completionTokens: u?.output_tokens ?? 0,
+      ...(toolCalls.length > 0 ? { toolCalls } : {}),
+      ...(cached > 0 ? { cachedTokens: cached } : {}),
     };
   }
 }

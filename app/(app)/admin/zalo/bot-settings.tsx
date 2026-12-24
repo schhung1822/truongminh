@@ -14,7 +14,16 @@ import type { ZaloSettings } from "@/lib/zalo/settings";
 import { testChatAction } from "./feature-actions";
 import { MasterOffNotice, numberChange, SaveButton, SwitchRow, useZaloSettings } from "./settings-kit";
 
-export function BotSettings({ initial, tokenSet }: { initial: ZaloSettings; tokenSet: boolean }) {
+/** Một mục của bản khai năng lực tạo ảnh (lib/zalo/agent/mcp/manifest.ts), rút gọn để hiện cho quản trị viên đọc. */
+export type AbilityRow = { name: string; title: string; group: "tao_anh" | "sau_tao_anh" | "dieu_khien"; cost: string };
+
+const ABILITY_GROUPS: { key: AbilityRow["group"]; label: string }[] = [
+  { key: "tao_anh", label: "Tạo ảnh mới (tốn lượt)" },
+  { key: "sau_tao_anh", label: "Việc đi sau một lượt ảnh (không tốn lượt)" },
+  { key: "dieu_khien", label: "Khi chưa làm được ngay" },
+];
+
+export function BotSettings({ initial, tokenSet, analysis }: { initial: ZaloSettings; tokenSet: boolean; analysis: { keyReady: boolean; abilities: AbilityRow[] } }) {
   const { v, set, toggle, save, saving, off } = useZaloSettings(initial);
   const [testing, startTesting] = useTransition();
 
@@ -122,6 +131,81 @@ export function BotSettings({ initial, tokenSet }: { initial: ZaloSettings; toke
         </CardContent>
       </Card>
 
+      <Card id="phan-tich" className="scroll-mt-6">
+        <CardHeader>
+          <CardTitle>Phân tích yêu cầu tạo ảnh bằng Claude (nhóm của Zalo cá nhân)</CardTitle>
+          <CardDescription>
+            Trong nhóm của tài khoản Zalo cá nhân, trước khi làm một lệnh, một model của Claude đọc hội thoại của nhóm, mạch việc đang làm và NHÌN các ảnh người ra lệnh đã gửi, rồi đối chiếu với bản khai năng lực bên dưới (soạn theo
+            khuôn MCP) để chọn đúng việc và điền đúng tham số. Chưa đủ để làm đúng thì trợ lý hỏi lại một câu; việc hệ thống không có thì trợ lý nói thật; AI tự thấy chưa chắc thì trợ lý hỏi xác nhận trước khi tốn lượt. Lệnh
+            được chọn vẫn qua đủ các chốt cũ: quyền của người ra lệnh, hạn mức, thư mục khách của nhóm. Lệnh gõ theo mẫu, tin chỉ trả lời &quot;ok&quot; và tin hỏi giá không qua bước này. Bước này hỏng thì trợ lý tự làm theo cách
+            cũ và ghi một dòng ở Hoạt động.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          {!analysis.keyReady && (
+            <p className="rounded-lg border border-dashed border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">
+              Hệ thống chưa có khóa Anthropic (hoặc đang chạy chế độ AI giả) nên bước này chưa chạy, trợ lý đang làm theo cách cũ. Nhập khóa ở{" "}
+              <Link href="/admin/connections/anthropic" className="font-medium underline underline-offset-4">
+                Hệ thống &gt; Kết nối &gt; Claude (Anthropic)
+              </Link>
+              , khóa có hiệu lực ngay; sau đó bấm Thử AI ở dưới để kiểm tra.
+            </p>
+          )}
+          <SwitchRow
+            checked={v.requestAnalysis}
+            onChange={(c) => toggle("requestAnalysis", c)}
+            disabled={off}
+            title="Phân tích yêu cầu tạo ảnh trước khi làm"
+            desc="Mỗi lệnh trong nhóm tốn thêm một lượt hỏi Claude có kèm ảnh (thường 5 đến 20 giây), tính tiền ở tài khoản Anthropic. Tắt thì trợ lý làm như trước: model chat ở thẻ Model AI tự chọn lệnh, không nhìn ảnh."
+          />
+          <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="analysisModel">Model phân tích</Label>
+              <Input id="analysisModel" value={v.analysisModel} onChange={(e) => set("analysisModel", e.target.value)} maxLength={100} className="h-10" />
+              <p className="text-xs text-muted-foreground">
+                Phải là model của Claude (tên bắt đầu bằng &quot;claude-&quot;). Mặc định claude-opus-5-6 (hiểu ý và nhìn ảnh kỹ nhất trong các model thường dùng); claude-sonnet-5-6 rẻ hơn khoảng một nửa, claude-haiku-5-5 rẻ và nhanh
+                nhất nhưng dễ hiểu nhầm hơn. Model này cần tài khoản Anthropic để chế độ lưu dữ liệu 30 ngày (mặc định của Anthropic).
+              </p>
+            </div>
+            <div className="flex items-end">
+              <Button type="button" variant="outline" className="h-10" onClick={() => testAi(v.analysisModel)} disabled={testing || !v.analysisModel.trim()}>
+                {testing ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />}
+                Thử AI
+              </Button>
+            </div>
+          </div>
+          <SaveButton onClick={() => save(["analysisModel"])} saving={saving}>
+            Lưu model phân tích
+          </SaveButton>
+          <details className="rounded-lg border p-3 text-sm">
+            <summary className="cursor-pointer font-medium">Bản khai năng lực AI đối chiếu ({analysis.abilities.length} mục)</summary>
+            <div className="mt-3 flex flex-col gap-4">
+              {ABILITY_GROUPS.map((g) => (
+                <div key={g.key} className="flex flex-col gap-1.5">
+                  <p className="text-xs font-medium text-muted-foreground uppercase">{g.label}</p>
+                  <ul className="flex flex-col gap-1.5">
+                    {analysis.abilities
+                      .filter((a) => a.group === g.key)
+                      .map((a) => (
+                        <li key={a.name} className="flex flex-col">
+                          <span>
+                            {a.title} <span className="font-mono text-xs text-muted-foreground">{a.name}</span>
+                          </span>
+                          {g.key === "tao_anh" && <span className="text-xs text-muted-foreground">{a.cost}</span>}
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              ))}
+              <p className="text-xs text-muted-foreground">
+                Việc nào không có trong danh sách này thì trợ lý không tạo được và sẽ nói thật. Mỗi mục còn ghi rõ khi nào dùng, khi nào không dùng, cần ảnh nào và ví dụ lời nói; nội dung đầy đủ nằm ở lib/zalo/agent/mcp/manifest.ts
+                (thêm việc mới cho trợ lý thì khai thêm ở đó).
+              </p>
+            </div>
+          </details>
+        </CardContent>
+      </Card>
+
       <Card>
         <CardHeader>
           <CardTitle>Hộp thư Zalo trên web</CardTitle>
@@ -139,7 +223,11 @@ export function BotSettings({ initial, tokenSet }: { initial: ZaloSettings; toke
         <CardHeader>
           <CardTitle>Model AI</CardTitle>
           <CardDescription>
-            Model chat dùng cho trợ lý nhận lệnh, nút “AI soạn” và kịch bản chăm sóc nhóm. Tên bắt đầu bằng “claude-” gọi thẳng Anthropic (cần ANTHROPIC_API_KEY trong .env của máy chủ), tên khác gọi qua kie.ai.
+            Model chat dùng cho trợ lý nhận lệnh, nút “AI soạn” và kịch bản chăm sóc nhóm. Tên bắt đầu bằng “claude-” gọi thẳng Anthropic (cần khóa nhập ở{" "}
+            <Link href="/admin/connections/anthropic" className="underline underline-offset-4">
+              Kết nối &gt; Claude (Anthropic)
+            </Link>
+            ), tên khác gọi qua kie.ai.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">

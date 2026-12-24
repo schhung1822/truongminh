@@ -19,7 +19,7 @@ import { ensurePinterestPinUrl, PinterestReferenceError } from "./pinterest-refe
 import { finishKindOf } from "@/lib/prompts/finish";
 import { ensureLogoUrl, ensureMaterialUrl, ensureTaggedMaterialUrl, MissingReferenceFileError, missingReferenceMessage, NoReferenceError } from "./references";
 import { refLogoBrandLabel } from "./ref-logo";
-import { getRefLogoGroupIds, getStyleRefPinIds, MAX_ATTEMPTS, type LayoutSnapshot } from "./snapshot";
+import { getRefLogoOwnIds, getStyleRefPinIds, MAX_ATTEMPTS, type LayoutSnapshot } from "./snapshot";
 import { ensureStylizeAnalysis } from "./stylize";
 import { readTiles, TILE_ASPECT, type ImageTile } from "./tiles";
 import { MAX_REFERENCE_IMAGES } from "@/lib/image-options";
@@ -289,8 +289,8 @@ export async function submitImage(imageId: string): Promise<void> {
     // Logo theo mẫu tham chiếu (D146): ảnh mẫu người dùng tải lên là ảnh tham chiếu số 2, ngay sau logo
     const sampleRef = img.kind === "DESIGN" ? snapshot.design?.refLogo : undefined;
     // Ảnh gộp (D192): nhiều logo của một khách vẽ chung một ảnh, mỗi logo là một ảnh tham chiếu, theo đúng thứ tự đã ghi.
-    // Ảnh ghép nhiều kiểu (D193) luôn lấy logo ghi trong bản chụp: một phiên có thể mỗi ảnh một logo khác nhau.
-    const groupLogoIds = sampleRef ? (sampleRef.styles?.length ? (sampleRef.logoIds ?? null) : getRefLogoGroupIds(snapshot)) : null;
+    // Ảnh ghép nhiều kiểu (D193) và bộ "mỗi logo một ảnh" (D205) cũng lấy logo ghi trong bản chụp: một phiên có thể mỗi ảnh một logo khác nhau.
+    const groupLogoIds = sampleRef ? getRefLogoOwnIds(snapshot) : null;
     const distinctMaterials = new Set(snapshot.cells.map((c) => c.materialId)).size; // biến thể của một chất liệu dùng chung một ảnh
     // ảnh ghép nhiều kiểu (D193) gửi các mẫu đã cắt thay cho cả tấm mẫu
     const samplePaths = sampleRef ? (sampleRef.styles?.length ? sampleRef.styles : [sampleRef.samplePath]) : [];
@@ -363,7 +363,7 @@ export async function submitImage(imageId: string): Promise<void> {
     if (groupLogoIds) {
       const rows = await db.logo.findMany({ where: { id: { in: groupLogoIds } } });
       const ordered = groupLogoIds.map((id) => rows.find((l) => l.id === id));
-      if (ordered.some((l) => !l)) throw new NoReferenceError("logo", "Một logo của ảnh gộp đã bị xóa. Hãy bấm Tạo lại để vẽ với các logo còn lại.");
+      if (ordered.some((l) => !l)) throw new NoReferenceError("logo", groupLogoIds.length > 1 ? "Một logo của ảnh gộp đã bị xóa. Hãy bấm Tạo lại để vẽ với các logo còn lại." : "Logo của ảnh này đã bị xóa nên không vẽ lại được.");
       logoUrls = await Promise.all(ordered.map((l) => ensureLogoUrl(l!)));
     }
     // ảnh 1 là logo (ảnh gộp: các logo), (ảnh mẫu tham chiếu nếu là logo theo mẫu), sau đó theo đúng thứ tự ô, cuối cùng (các) ảnh phong cách tham khảo nếu có

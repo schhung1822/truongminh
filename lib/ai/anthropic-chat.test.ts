@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it, vi } from "vitest";
-import { AnthropicChat, fetchImageSource, isAnthropicModel, sniffImageType, supportsEffort, toAnthropicRequest, toChatError } from "./anthropic-chat";
+import { AnthropicChat, fetchImageSource, isAnthropicModel, sniffImageType, supportsEffort, toAnthropicRequest, toAnthropicTools, toChatError } from "./anthropic-chat";
 import { ChatError } from "./chat-error";
 import { chatIssueKind } from "./notice";
 import { RoutingChat } from "./routing";
@@ -220,6 +220,68 @@ describe("AnthropicChat.complete", () => {
     const e = Anthropic.APIError.generate(529, { type: "error", error: { type: "overloaded_error", message: "Overloaded" } }, "Overloaded", new Headers());
     await expect(make(e).chat.complete(input("claude-haiku-5-5"))).rejects.toMatchObject({ code: 529, retryable: true });
   });
+
+  describe("công cụ kiểu chuẩn (bước phân tích yêu cầu tạo ảnh, D200)", () => {
+    const tools = [{ name: "tao_catalog", description: "Làm catalog", inputSchema: { type: "object", properties: { logo: { type: "string" } }, additionalProperties: false } }];
+    const toolUse = (over: Record<string, unknown> = {}) =>
+      reply({ stop_reason: "tool_use", content: [{ type: "thinking", thinking: "", signature: "s" }, { type: "tool_use", id: "toolu_1", name: "tao_catalog", input: { logo: "Gió" } }], ...over });
+
+    it("không khai công cụ thì yêu cầu không có tools, lời dặn vẫn là một chuỗi (các nơi gọi cũ không đổi gì)", async () => {
+      const { chat, create } = make(reply());
+      await chat.complete(input("claude-opus-5-6"));
+      const body = create.mock.calls[0][0];
+      expect(body).not.toHaveProperty("tools");
+      expect(body).not.toHaveProperty("tool_choice");
+      expect(body.system).toBe("dặn");
+    });
+
+    it("đổi inputSchema thành input_schema, không bật strict, không ép tool_choice (model 5.5 trở lên từ chối)", async () => {
+      const { chat, create } = make(toolUse());
+      await chat.complete({ ...input("claude-opus-5-6"), tools });
+      const body = create.mock.calls[0][0];
+      expect(body.tools).toEqual([{ name: "tao_catalog", description: "Làm catalog", input_schema: { type: "object", properties: { logo: { type: "string" } }, additionalProperties: false } }]);
+      expect(body).not.toHaveProperty("tool_choice");
+      expect(toAnthropicTools([])).toBeUndefined();
+      expect(toAnthropicTools(undefined)).toBeUndefined();
+    });
+
+    it("cacheSystem: lời dặn thành một khối có mốc lưu đệm (giữ được cả phần công cụ đứng trước)", async () => {
+      const { chat, create } = make(toolUse());
+      await chat.complete({ ...input("claude-opus-5-6"), tools, cacheSystem: true });
+      expect(create.mock.calls[0][0].system).toEqual([{ type: "text", text: "dặn", cache_control: { type: "ephemeral" } }]);
+    });
+
+    it('cacheSystem "1h": mốc lưu đệm giữ 1 giờ', async () => {
+      const { chat, create } = make(toolUse());
+      await chat.complete({ ...input("claude-opus-5-6"), tools, cacheSystem: "1h" });
+      expect(create.mock.calls[0][0].system).toEqual([{ type: "text", text: "dặn", cache_control: { type: "ephemeral", ttl: "1h" } }]);
+    });
+
+    it("trả lời gọi công cụ kèm tham số, kể cả khi AI không viết chữ nào", async () => {
+      const { chat } = make(toolUse());
+      const r = await chat.complete({ ...input("claude-opus-5-6"), tools });
+      expect(r.text).toBe("");
+      expect(r.toolCalls).toEqual([{ name: "tao_catalog", input: { logo: "Gió" } }]);
+    });
+
+    it("lượt dừng vì lý do khác (hết token, bị cắt) thì không nhận lời gọi công cụ viết dở", async () => {
+      const cut = make(toolUse({ stop_reason: "max_tokens" })).chat.complete({ ...input("claude-opus-5-6"), tools });
+      await expect(cut).rejects.toMatchObject({ code: 200, retryable: true });
+      const { chat } = make(toolUse({ stop_reason: "max_tokens", content: [{ type: "text", text: "em đang" }, { type: "tool_use", id: "toolu_1", name: "tao_catalog", input: {} }] }));
+      const r = await chat.complete({ ...input("claude-opus-5-6"), tools });
+      expect(r.text).toBe("em đang");
+      expect(r.toolCalls).toBeUndefined();
+    });
+
+    it("bị từ chối an toàn thì báo lỗi, không chạy công cụ nào", async () => {
+      await expect(make(toolUse({ stop_reason: "refusal" })).chat.complete({ ...input("claude-opus-5-6"), tools })).rejects.toMatchObject({ code: 400, retryable: false });
+    });
+
+    it("báo số token đọc lại từ bộ đệm để kiểm tra việc lưu đệm có chạy", async () => {
+      const { chat } = make(toolUse({ usage: { input_tokens: 300, output_tokens: 50, cache_creation_input_tokens: 0, cache_read_input_tokens: 9000 } }));
+      expect(await chat.complete({ ...input("claude-opus-5-6"), tools, cacheSystem: true })).toMatchObject({ promptTokens: 9300, completionTokens: 50, cachedTokens: 9000 });
+    });
+  });
 });
 
 describe("RoutingChat", () => {
@@ -239,8 +301,26 @@ describe("RoutingChat", () => {
     const router = new RoutingChat(kie, () => null);
     const err = await router.complete({ model: "claude-haiku-5-5", messages }).catch((e) => e);
     expect(err).toBeInstanceOf(ChatError);
-    expect(err.message).toMatch(/ANTHROPIC_API_KEY/);
+    // câu lỗi chỉ đúng chỗ nhập khóa trên web (D201), không còn bảo sửa file .env
+    expect(err.message).toMatch(/Kết nối > Claude \(Anthropic\)/);
+    expect(err.message).not.toMatch(/\.env/);
     expect(chatIssueKind(err.code, err.message)).toBe("setup");
     expect((await router.complete({ model: "gpt-5-2", messages })).text).toBe("kie");
+  });
+
+  it("hỏi bộ gọi Anthropic ở MỖI lượt (D201): vừa nhập khóa trên web là lượt kế tiếp chạy được, đổi khóa là đổi bộ gọi", async () => {
+    const kie = stub("kie");
+    let current: ChatProvider | null = null;
+    const ask = vi.fn(async () => current);
+    const router = new RoutingChat(kie, ask);
+    await expect(router.complete({ model: "claude-haiku-5-5", messages })).rejects.toBeInstanceOf(ChatError);
+    current = stub("khoa-1");
+    expect((await router.complete({ model: "claude-haiku-5-5", messages })).text).toBe("khoa-1");
+    current = stub("khoa-2");
+    expect((await router.complete({ model: "claude-haiku-5-5", messages })).text).toBe("khoa-2");
+    expect(ask).toHaveBeenCalledTimes(3);
+    // model đi kie.ai không hỏi tới khóa Anthropic
+    await router.complete({ model: "gpt-5-2", messages });
+    expect(ask).toHaveBeenCalledTimes(3);
   });
 });

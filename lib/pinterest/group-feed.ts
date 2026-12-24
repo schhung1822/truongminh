@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { normalizeRefImage } from "@/lib/imaging/ref-image";
 import { PIECES_PICK_MAX, pickStylesPerLogo } from "@/lib/design/pieces";
 import { detectPieces, saveCrops, type SamplePieces } from "@/lib/jobs/pieces";
-import { createRefLogoGroupSession, createRefLogoMixSession, createRefLogoSessions } from "@/lib/jobs/ref-logo";
+import { createRefLogoGroupSession, createRefLogoMixSession, createRefLogoRestyleSetSession, createRefLogoSessions } from "@/lib/jobs/ref-logo";
 import { once } from "@/lib/jobs/throttle";
 import { getStorage } from "@/lib/storage";
 import { refImageKey } from "@/lib/storage/keys";
@@ -33,6 +33,11 @@ import { fetchPinJpeg } from "./pin-image";
  * - từ 3 mẫu: MỖI LOGO MỘT ẢNH gồm 3 mẫu hợp logo đó; các ảnh cùng một phiên, một việc nên vào nhóm thành một album.
  * Không tách được mẫu (AI hỏng) thì KHÔNG gửi gì: gửi ảnh vẽ từ cả bảng cho khách đọc là rủi ro, lỗi ghi vào nhật ký sự cố.
  * Hạn mức 24 giờ đếm theo ảnh; còn ít lượt hơn số ảnh của bộ thì dòng chờ cho đủ (quá 24 giờ thì bỏ).
+ *
+ * LÀM THEO THIẾT KẾ CỦA MẪU (D205, cài đặt `groupFeedRestyle`, mặc định bật): với pin MỘT mẫu, logo của khách được sắp xếp lại theo bố
+ * cục của mẫu (lời dặn một logo của D204) thay vì giữ nguyên. Thư mục có từ hai logo thì MỖI LOGO MỘT ẢNH trong cùng một phiên (một
+ * album) thay cho ảnh gộp: thử model thật, vẽ chung nhiều tấm biến tấu trong một ảnh thì 3/6 lượt còn dính biểu tượng của thương hiệu
+ * trong mẫu. Pin là bảng nhiều mẫu vẫn dùng lời dặn ghép nhiều kiểu của D193 (logo giữ nguyên, đặt vào bố cục từng mẫu).
  *
  * GỬI THEO KHUNG GIỜ (D197): ảnh vẫn được VẼ ngay khi pin mới về như trên, nhưng khi có đặt giờ gửi (mặc định 9h, 15h, 20h) thì ảnh vẽ
  * xong nằm chờ (dòng READY). Tới giờ, mọi ảnh đang chờ của một nhóm vào nhóm chung một album kèm một câu mở đầu
@@ -192,7 +197,9 @@ async function startRow(row: Row, ctx: RunContext): Promise<number> {
       return fail("AI chưa đọc được các mẫu trong ảnh pin nên chưa gửi gì cho nhóm. Làm bằng tay ở trang Logo theo mẫu nếu cần.");
     }
     const count = sheet.pieces.length;
-    const needed = count >= PIECES_PICK_MAX ? picked.length : 1;
+    const restyle = ctx.settings.groupFeedRestyle;
+    // số ảnh của bộ: bảng từ 3 mẫu, hoặc pin một mẫu làm theo thiết kế của mẫu (D205), thì mỗi logo một ảnh; còn lại một ảnh
+    const needed = count >= PIECES_PICK_MAX || (count < 2 && restyle) ? picked.length : 1;
     if (needed > ctx.budget) return 0;
 
     // chiếm dòng (hai nhịp chồng nhau không làm hai lần)
@@ -217,8 +224,13 @@ async function startRow(row: Row, ctx: RunContext): Promise<number> {
       sessionId = r.sessionId;
       error = r.error;
     } else if (picked.length === 1) {
-      const r = await createRefLogoSessions(actor, { logoIds, samplePath: key, materialIds: [], variants: 1, colorFrom, note: "" });
+      const r = await createRefLogoSessions(actor, { logoIds, samplePath: key, materialIds: [], variants: 1, colorFrom, note: "", restyle });
       sessionId = r.sessionIds?.[0];
+      error = r.error;
+    } else if (restyle) {
+      // từ hai logo, làm theo thiết kế của mẫu: mỗi logo một ảnh, cùng một phiên nên vào nhóm thành một album
+      const r = await createRefLogoRestyleSetSession(actor, { logoIds, samplePath: key, colorFrom });
+      sessionId = r.sessionId;
       error = r.error;
     } else {
       // từ hai logo: vẽ chung một ảnh, mỗi logo một tấm, model tự xếp bố cục

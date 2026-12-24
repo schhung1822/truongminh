@@ -25,7 +25,22 @@ import { LEARN_STYLE_MARKER } from "@/lib/design/stylize-learn";
 
 export type ChatPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: ChatPart[] };
-export type ChatResult = { text: string; promptTokens: number; completionTokens: number };
+/**
+ * Một công cụ khai báo kiểu chuẩn cho AI (cùng khuôn với MCP: tên, lời mô tả, lược đồ JSON của tham số). Chỉ Anthropic nhận;
+ * kie.ai bỏ qua tham số này nên các luồng đi kie.ai vẫn dùng quy ước JSON tự đặt (lib/zalo/agent/protocol.ts).
+ */
+export type ChatTool = { name: string; description: string; inputSchema: Record<string, unknown> };
+/** Một lời gọi công cụ AI trả về: tên công cụ và tham số (chưa kiểm, nơi dùng tự kiểm). */
+export type ChatToolCall = { name: string; input: unknown };
+export type ChatResult = {
+  text: string;
+  promptTokens: number;
+  completionTokens: number;
+  /** các lời gọi công cụ, chỉ có khi lượt gọi khai báo `tools` và AI dừng lại để gọi công cụ */
+  toolCalls?: ChatToolCall[];
+  /** số token đầu vào đọc từ bộ nhớ đệm của Anthropic (đã nằm trong promptTokens); chỉ có khi lớn hơn 0 */
+  cachedTokens?: number;
+};
 
 export { ChatError };
 
@@ -47,6 +62,14 @@ export type ChatInput = {
   onQueued?: () => void;
   /** Chỉ thử đúng model này, gọi thẳng kie.ai: không xếp hàng, không thử lại, không đổi sang model dự phòng. Dùng cho nút "Thử AI" của quản trị viên, để kết quả phản ánh đúng model đang thử. */
   direct?: boolean;
+  /** Công cụ khai báo kiểu chuẩn (D200). Chỉ model của Anthropic dùng; AI tự chọn gọi hay không, kết quả nằm ở ChatResult.toolCalls. */
+  tools?: ChatTool[];
+  /**
+   * Lời dặn hệ thống và phần khai báo công cụ giống nhau giữa các lượt: nhờ Anthropic lưu đệm phần đó (rẻ và nhanh hơn từ lượt thứ
+   * hai). true = giữ 5 phút; "1h" = giữ 1 giờ (lần ghi đầu đắt hơn, hợp với việc cách nhau vài phút tới vài chục phút như lệnh của
+   * sale trong nhóm).
+   */
+  cacheSystem?: boolean | "1h";
 };
 
 export interface ChatProvider {
@@ -334,12 +357,31 @@ export class MockChat implements ChatProvider {
 }
 
 let instance: ChatProvider | undefined;
-let anthropic: AnthropicChat | undefined;
+let anthropic: { key: string; chat: AnthropicChat } | undefined;
 
-/** Bộ gọi Anthropic (D179), tạo lần đầu cần tới; null khi máy chủ chưa có ANTHROPIC_API_KEY. */
-function anthropicProvider(env: ReturnType<typeof getEnv>): ChatProvider | null {
-  if (!env.ANTHROPIC_API_KEY) return null;
-  return (anthropic ??= new AnthropicChat(env.ANTHROPIC_API_KEY, { effort: env.ANTHROPIC_CHAT_EFFORT }));
+/** Khóa Anthropic đang dùng (D201): nhập ở Kết nối > Claude (Anthropic), không có thì ANTHROPIC_API_KEY trong .env. Import động: chat.ts không được kéo CSDL vào những nơi chỉ cần các hàm thuần của nó. */
+async function currentAnthropicKey(): Promise<string | null> {
+  return (await (await import("./anthropic-key")).resolveAnthropicKey()).key;
+}
+
+/**
+ * Bộ gọi Anthropic (D179); null khi hệ thống chưa có khóa. Hỏi khóa ở MỖI lượt gọi (đã nhớ 15 giây) và dựng lại bộ gọi khi khóa
+ * đổi, nên đổi khóa trên web có hiệu lực ngay, không phải khởi động lại (D201).
+ */
+async function anthropicProvider(env: ReturnType<typeof getEnv>): Promise<ChatProvider | null> {
+  const key = await currentAnthropicKey();
+  if (!key) return null;
+  if (anthropic?.key !== key) anthropic = { key, chat: new AnthropicChat(key, { effort: env.ANTHROPIC_CHAT_EFFORT }) };
+  return anthropic.chat;
+}
+
+/**
+ * Hệ thống có gọi thẳng được Anthropic không: đã có khóa (nhập trên web hoặc trong .env) và không ở chế độ AI giả. Bước phân tích
+ * yêu cầu tạo ảnh của trợ lý Zalo (D200) chỉ chạy khi điều này đúng; không thì trợ lý làm theo luồng cũ.
+ */
+export async function anthropicReady(): Promise<boolean> {
+  if (getEnv().IMAGE_PROVIDER !== "kie") return false;
+  return !!(await currentAnthropicKey());
 }
 
 export function getChatProvider(): ChatProvider {

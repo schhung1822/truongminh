@@ -15,6 +15,8 @@ import { getStorage } from "@/lib/storage";
 import { publicSessionUrl } from "../caption";
 import { ZaloError } from "../client";
 import { parsePersonalChatId } from "../personal/classify";
+import { withReplyTo } from "../personal/client-core";
+import { takeTaskPhotoQuote } from "../personal/photo-quote";
 import { getChatClient } from "../index";
 import { deliverImage } from "../send";
 import { getZaloSettings, groupSendEnabled } from "../settings";
@@ -25,6 +27,7 @@ import { deliverPhotos } from "./photo-delivery";
 import { sendDueAlbums, type AlbumRun } from "./feed-album";
 import { deliverFeed, type FeedDeliveryDeps } from "./feed-delivery";
 import { logIssue } from "./issues";
+import { CATALOG_BATCH_MS } from "./photo-logos";
 
 const NL = "\n";
 
@@ -44,7 +47,27 @@ const STOP_CODES = new Set([401, 410, 422, 429]);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 500);
 
-const g = globalThis as unknown as { __zaloTaskWatching?: Set<string> };
+const g = globalThis as unknown as { __zaloTaskWatching?: Set<string>; __zaloDeliverTurns?: Map<string, Promise<void>> };
+
+/** Chờ lượt giao trước của cùng cuộc chat tối đa ngần này; quá thì giao luôn, để một lượt gửi treo không chặn mọi việc sau nó. */
+const DELIVER_TURN_MAX_MS = 5 * 60_000;
+
+/**
+ * Mỗi cuộc chat giao TỪNG việc một (D202): tin "Xong rồi ạ. Catalog của <logo>..." rồi album của đúng logo đó, xong mới tới việc kế.
+ * Một lệnh "catalog từ ảnh chụp" lên nhiều catalog gần như cùng lúc; để chúng giao song song thì tin báo và album của các logo xen
+ * vào nhau, người trong nhóm không biết album nào của logo nào.
+ */
+function inChatTurn(chatId: string, run: () => Promise<void>): Promise<void> {
+  const turns = (g.__zaloDeliverTurns ??= new Map());
+  const before = turns.get(chatId) ?? Promise.resolve();
+  const mine = Promise.race([before, sleep(DELIVER_TURN_MAX_MS)]).then(run);
+  const settled = mine.catch(() => {});
+  turns.set(chatId, settled);
+  void settled.then(() => {
+    if (turns.get(chatId) === settled) turns.delete(chatId);
+  });
+  return mine;
+}
 
 /** Đồ thật cho bộ giao ảnh của việc "mẫu mới" (D172, feed-delivery.ts). */
 const FEED_DEPS: FeedDeliveryDeps = {
@@ -182,7 +205,7 @@ async function watch(taskId: string): Promise<void> {
   // chiếm quyền giao kết quả (tránh hai bộ theo dõi cùng gửi)
   const claimed = await db.zaloBotTask.updateMany({ where: { id: taskId, status: "RUNNING" }, data: { status: "DELIVERING" } });
   if (claimed.count === 0) return;
-  await deliver(taskId, open);
+  await inChatTurn(task.chatId, () => deliver(taskId, open));
 }
 
 type ImgRow = {
@@ -236,6 +259,10 @@ async function deliver(taskId: string, stillOpen: number): Promise<void> {
   // nơi nói chuyện với NGƯỜI RA LỆNH: chat riêng đã ra lệnh nếu kết quả được nhờ gửi sang nhóm (D151), còn lại là chính cuộc chat nhận ảnh
   const backChat = task.notifyChatId ?? task.chatId;
   const toGroup = task.notifyChatId ? await groupTitle(task.chatId) : null;
+  // việc làm từ một tấm ảnh chụp trong chính nhóm này (D202): tin báo đầu tiên trả lời (trích dẫn) đúng ảnh đó. Không còn nhớ ảnh
+  // (máy chủ vừa khởi động lại) hoặc Zalo từ chối trích dẫn thì tin vẫn được gửi như tin thường.
+  const source = task.notifyChatId ? null : takeTaskPhotoQuote(task.id);
+  const announce = (text: string) => (source ? withReplyTo(source, () => sayToChat(backChat, text, undefined, tagOf(task))) : sayToChat(backChat, text, undefined, tagOf(task)));
 
   if (rows.length === 0) {
     // phiên AI chọn chất liệu hỏng ngay từ bước phân tích thì không có ảnh nào: lấy lý do AI đã ghi vào phiên
@@ -246,13 +273,8 @@ async function deliver(taskId: string, stillOpen: number): Promise<void> {
     const reason = raw ? hintForError(raw, "zalo").message : ai.kind === "failed" ? ai.error : aiNotice(stillOpen > 0 ? "busy" : "system", "zalo");
     // backChat là chat riêng khi lệnh ra từ chat riêng; còn lại là chính cuộc chat nhận ảnh, có thể là nhóm
     const link = urlFor(!task.notifyChatId && task.chatType === "GROUP");
-    await sayToChat(
-      backChat,
-      `Dạ rất tiếc, ${what} của ${brand.name} chưa tạo được ạ${toGroup ? ` nên em chưa gửi gì vào nhóm "${toGroup}"` : ""}. ${reason}
-${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `: ${link}` : "."}`,
-      undefined,
-      tagOf(task),
-    );
+    await announce(`Dạ rất tiếc, ${what} của ${brand.name} chưa tạo được ạ${toGroup ? ` nên em chưa gửi gì vào nhóm "${toGroup}"` : ""}. ${reason}
+${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `: ${link}` : "."}`);
     await finish("FAILED", null, why.slice(0, 500));
     await failed(`${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} không ra ảnh nào: ${why}`);
     return;
@@ -293,7 +315,23 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
       const from = Math.min(...snaps.map((x) => x!.firstNumber!));
       // mỗi chất liệu một số mẫu: chất liệu vẽ nhiều biến thể (14a-14d) chiếm nhiều ô nhưng chỉ một số (D170)
       const to = Math.max(...snaps.map((x) => x!.firstNumber! + (x!.cells ? numberCount(x!.cells as { variant?: string }[]) : 1) - 1));
-      catalogNote = `${NL}Các mẫu đánh số từ ${from} đến ${to}. Ưng mẫu nào anh/chị chỉ cần nhắn số, ví dụ "số ${Math.min(to, from + 2)}" để em cách điệu, hoặc "tính giá số ${Math.min(to, from + 2)}, logo rộng 5 cm".`;
+      const pick = Math.min(to, from + 2);
+      // cùng đợt còn catalog của logo khác (D202): mỗi catalog đánh số riêng, nên dặn nhắn kèm tên logo để khỏi phải hỏi lại
+      const others = await db.zaloBotTask
+        .count({
+          where: {
+            kind: "CATALOG",
+            chatId: task.chatId,
+            id: { not: task.id },
+            logoId: { not: task.logoId ?? task.session.logoId },
+            createdAt: { gte: new Date(task.createdAt.getTime() - CATALOG_BATCH_MS), lte: new Date(task.createdAt.getTime() + CATALOG_BATCH_MS) },
+          },
+        })
+        .catch(() => 0);
+      catalogNote =
+        others > 0
+          ? `${NL}Các mẫu của logo này đánh số từ ${from} đến ${to} (mỗi logo một catalog, đánh số riêng). Ưng mẫu nào anh/chị nhắn tên logo kèm số, ví dụ "${brand.name} số ${pick}" để em cách điệu.`
+          : `${NL}Các mẫu đánh số từ ${from} đến ${to}. Ưng mẫu nào anh/chị chỉ cần nhắn số, ví dụ "số ${pick}" để em cách điệu, hoặc "tính giá số ${pick}, logo rộng 5 cm".`;
     }
   }
 
@@ -301,12 +339,9 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
   const notes: string[] = [];
   if (failedRows.length > 0) notes.push(`${failedRows.length} ảnh bị lỗi`);
   if (stillOpen > 0) notes.push(`${stillOpen} ảnh chưa xong`);
-  await sayToChat(
-    task.chatId,
-    `Xong rồi ạ. ${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} (${brand.customer.name}): ${rows.length} ảnh${notes.length ? `, ${notes.join(", ")} (xem và tạo lại trên web)` : ""}.${ideaLines}${styleNote}${catalogNote}${doneLink ? `\nXem trên web: ${doneLink}` : ""}`,
-    undefined,
-    tagOf(task),
-  );
+  const doneText = `Xong rồi ạ. ${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} (${brand.customer.name}): ${rows.length} ảnh${notes.length ? `, ${notes.join(", ")} (xem và tạo lại trên web)` : ""}.${ideaLines}${styleNote}${catalogNote}${doneLink ? `\nXem trên web: ${doneLink}` : ""}`;
+  const sayDone = () => sayToChat(task.chatId, doneText, undefined, tagOf(task));
+  await (source ? withReplyTo(source, sayDone) : sayDone());
 
   const settings = await getZaloSettings();
   // chỉ nhóm của bot: nhóm Zalo cá nhân (contactId) nhận ảnh thành album qua chính tài khoản đó, không đi đường gửi nhóm của bot

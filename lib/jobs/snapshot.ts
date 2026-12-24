@@ -62,6 +62,9 @@ export type LayoutSnapshot = {
     refLogo?: {
       samplePath: string;
       colorFrom: "sample" | "logo";
+      /** BIẾN TẤU THEO MẪU (D204): logo được sắp xếp lại theo bố cục của mẫu thay vì giữ nguyên; "Tạo lại" giữ đúng kiểu này */
+      restyle?: boolean;
+      /** ảnh gộp (D192) và ảnh ghép nhiều kiểu (D193): các logo vẽ trong ảnh. Bộ "mỗi logo một ảnh" (D205): đúng MỘT logo, có thể không phải logo của phiên. Đọc bằng getRefLogoOwnIds(). */
       logoIds?: string[];
       /**
        * ẢNH GHÉP NHIỀU KIỂU (D193): key các mẫu đã cắt từ ảnh mẫu `samplePath`. Có trường này thì ảnh tham chiếu gửi AI là
@@ -148,6 +151,17 @@ export function getRefLogoGroupIds(snap: Pick<LayoutSnapshot, "design"> | null |
   if (!Array.isArray(ids)) return null;
   const clean = ids.filter((x): x is string => typeof x === "string" && x.length > 0);
   return clean.length > 1 ? clean : null;
+}
+
+/**
+ * Các logo CỦA RIÊNG ảnh "logo theo mẫu" này, đúng thứ tự gửi AI: ảnh gộp (D192), ảnh ghép nhiều kiểu (D193) và bộ "mỗi logo một ảnh"
+ * (D205) ghi logo ngay trong bản chụp, vì một phiên có thể mỗi ảnh một logo khác nhau. null = ảnh dùng logo của phiên.
+ */
+export function getRefLogoOwnIds(snap: Pick<LayoutSnapshot, "design"> | null | undefined): string[] | null {
+  const ids = snap?.design?.refLogo?.logoIds;
+  if (!Array.isArray(ids)) return null;
+  const clean = ids.filter((x): x is string => typeof x === "string" && x.length > 0);
+  return clean.length > 0 ? clean : null;
 }
 
 /** Số ảnh tối đa trong một phiên (một trang mẫu dài có thể ra nhiều ảnh). */

@@ -102,6 +102,8 @@ export type PromptFacts = {
   lastCatalogImages: number;
   /** catalog đó đánh số mẫu LIÊN TỤC qua mọi ảnh (D155): các khoảng số đang có ("1-8, 9-16") và tổng số mẫu; null = catalog cũ, mỗi ảnh đánh số riêng */
   lastCatalogSamples?: { ranges: string; count: number } | null;
+  /** tên logo của các catalog vừa làm CÙNG ĐỢT với catalog gần nhất (D202); từ hai tên trở lên thì "số 3" phải kèm tên logo */
+  recentCatalogBrands?: string[];
   /** lượt ảnh gần nhất bot ĐÃ GỬI vào cuộc chat có gì để chọn theo số, ví dụ "mẫu cách điệu số 1 đến 8" (D190); null = chưa gửi lượt nào */
   lastBatch?: string | null;
   /** tên các trang mẫu (bộ chất liệu lập sẵn) đang bật */

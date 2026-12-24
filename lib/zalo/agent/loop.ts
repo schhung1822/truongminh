@@ -26,9 +26,12 @@ import { lastQuoteSummary, PRICE_ONLY_BLOCK, priceOnlyQuestion, quoteAlive, save
 import { logIssue } from "./issues";
 import { isStaleImage } from "./image-note";
 import { parseQuick, quickCall, templateAsk, templateFor, TEMPLATE_TOOL, unfilledSlots, unfilledText } from "./quick";
-import { promptNotesFor, recentImageCount, runTool, TOOL_NAMES, toolSpecsFor, type ToolCtx } from "./tools";
+import { promptNotesFor, recentImageCount, runTool, SIGHT_TOOLS, TOOL_NAMES, toolSpecsFor, type ToolCtx } from "./tools";
 import { isRefStart, parseFlowNames } from "./ref-flow";
 import { addFlowImage, refFlowText, startRefFlow } from "./ref-flow-run";
+import { analysisNote, kindsFromAnalysis, rolesFromAnalysis } from "./mcp/analysis";
+import { manifestFor } from "./mcp/manifest";
+import { analyzeImageRequest } from "./mcp/run";
 
 /**
  * Một lượt của trợ lý Zalo (docs/DECISIONS.md D129): nhận một tin của người ra lệnh, cho AI chọn công cụ từng bước cho tới
@@ -92,17 +95,24 @@ export async function runAssistantTurn(input: {
   facts: Omit<PromptFacts, "pending" | "knownRefs" | "lastQuote" | "notes">;
   /** báo "đang soạn tin" trước mỗi lần hỏi AI (không bắt buộc) */
   typing?: () => Promise<void>;
+  /**
+   * Bước phân tích yêu cầu tạo ảnh (D200): trước vòng lệnh, model này của Claude đọc hội thoại (kèm ảnh), đối chiếu với bản khai
+   * năng lực (mcp/manifest.ts) rồi quyết định bước đầu tiên. Bỏ trống = không phân tích, vòng lệnh chạy như trước.
+   */
+  analysis?: { model: string } | null;
 }): Promise<TurnUsage> {
   const { ctx, chat, model } = input;
   const usage: TurnUsage = { promptTokens: 0, completionTokens: 0, steps: 0 };
+  /** model của các bước trong vòng lệnh: model chat thường; bước phân tích (D200) đã ra lệnh thì chính model đó làm tiếp phần còn lại của lượt */
+  let stepModel = model;
   const thread = ctx.thread;
   const history = thread.state.messages;
   /** các bước của riêng lượt này: lời người ra lệnh, bước AI chọn, kết quả công cụ */
   // mạch việc chung của nhóm (D199): lời này ghi kèm tên người nói, để người sau nói tiếp mà AI vẫn biết ai nói gì
   const turn: ThreadMsg[] = [ctx.asker ? { r: "u", c: input.text, w: ctx.asker.name } : { r: "u", c: input.text }];
   /** ghi một sự cố của lượt này vào nhật ký để quản trị viên xem lại ở Kết nối > Zalo > Hoạt động (D130); không bao giờ ném lỗi */
-  const note = (kind: IssueKind, extra: { detail?: string | null; tool?: string } = {}) =>
-    logIssue({ kind, chatId: ctx.chat.chatId, isGroup: ctx.isGroup, chatName: ctx.groupName, staffName: ctx.user.name, command: input.text, model, ...extra });
+  const note = (kind: IssueKind, extra: { detail?: string | null; tool?: string; model?: string } = {}) =>
+    logIssue({ kind, chatId: ctx.chat.chatId, isGroup: ctx.isGroup, chatName: ctx.groupName, staffName: ctx.user.name, command: input.text, model: stepModel, ...extra });
 
   /**
    * Kết thúc lượt: nói với người ra lệnh (nếu có lời) và cất lượt vào trí nhớ. `byTool` = tên công cụ đã tự viết lời này
@@ -201,17 +211,96 @@ export async function runAssistantTurn(input: {
     }
   }
 
+  // Bước PHÂN TÍCH yêu cầu tạo ảnh (D200), chỉ ở nơi đã bật (nhóm của tài khoản Zalo cá nhân): model của Claude đọc hội thoại và
+  // NHÌN các ảnh mà lệnh có thể lấy, đối chiếu với bản khai năng lực, rồi chọn một trong bốn: gọi một lệnh, hỏi lại, nói thật là
+  // chưa làm được, hoặc giao lại cho vòng lệnh thường (không phải yêu cầu tạo ảnh). Lệnh nó chọn vẫn chạy qua runTool, đủ mọi chốt
+  // chặn. Bước này hỏng (Anthropic lỗi, quyết định viết hỏng) thì vòng lệnh bên dưới làm như chưa hề có nó.
+  // Không phân tích: lệnh gõ theo mẫu đã chạy ở trên (đã rõ từng tham số), và tin chỉ hỏi giá (vòng lệnh đã có chốt riêng, D137).
+  /** bước phân tích cho rằng tin này KHÔNG phải yêu cầu tạo ảnh: vòng lệnh thường vẫn định tạo ảnh thì phải hỏi xác nhận trước */
+  let notImageRequest = false;
+  /** bước phân tích đã NHÌN ảnh và đã gọi một lệnh ở lượt này: chỉ khi đó vòng lệnh bên dưới mới được thấy lệnh cần nhìn ảnh (D202) */
+  let sawImages = false;
+  if (input.analysis && !lastCall && !priceOnlyQuestion(input.text)) {
+    const offered = manifestFor(new Set(toolSpecsFor(ctx).map((t) => t.name)));
+    // người ra lệnh (hoặc bot này) không tạo được ảnh thì không có gì để phân tích: runTool tự từ chối đúng lý do như cũ
+    if (offered.some((t) => CREATE_TOOLS.has(t.name))) {
+      const analyst = input.analysis.model;
+      const res = await analyzeImageRequest({
+        chat,
+        model: analyst,
+        ctx,
+        workshopName: input.facts.workshopName,
+        offered,
+        facts: { ...input.facts, pending: thread.pending?.summary ?? null, knownRefs: refLegend(thread.state) },
+        history: trimThread(history),
+        command: input.text,
+      });
+      usage.promptTokens += res.usage.promptTokens;
+      usage.completionTokens += res.usage.completionTokens;
+      if (res.usage.promptTokens > 0) usage.steps++;
+      if (!res.ok) {
+        console.error(`Zalo agent (model ${analyst}): bước phân tích không chạy được:`, res.detail.slice(0, 500));
+        await note("ANALYSIS_FAILED", { detail: res.detail, model: analyst });
+      } else {
+        const d = res.decision;
+        const seen = analysisNote(d.analysis);
+        console.info(`Zalo agent (model ${analyst}): phân tích → ${d.kind === "call" ? d.tool : d.kind} | ${seen.slice(0, 600)} | token ${res.usage.promptTokens} (đệm ${res.usage.cachedTokens}) + ${res.usage.completionTokens}`);
+        if (d.kind === "ask" || d.kind === "cannot") return finish(d.text);
+        if (d.kind === "pass") notImageRequest = true;
+        if (d.kind === "call") {
+          const unsure = d.analysis.chac_chan === "thap";
+          // chưa chắc mà lại định ĐỒNG Ý THAY một việc đang chờ: không chạy, nhắc lại việc đó để chính họ trả lời
+          if (unsure && d.tool === "xac_nhan" && thread.pending) {
+            await note("ANALYSIS_UNSURE", { tool: d.tool, detail: seen, model: analyst });
+            return finish(`Dạ, em chưa chắc anh/chị đã đồng ý việc này chưa: ${thread.pending.summary}\nAnh/chị nhắn "ok" để em làm, hoặc nói cần đổi gì ạ.`);
+          }
+          lastCall = commandJson(d.tool, d.args);
+          turn.push({ r: "a", c: lastCall });
+          // chưa chắc về một lệnh tạo ảnh: việc lập xong được lưu lại và hỏi xác nhận, không chạy luôn (planOrRun)
+          ctx.forceConfirm = unsure && CREATE_TOOLS.has(d.tool);
+          // vai của từng ảnh theo điều AI đã nhìn thấy: lệnh gắn logo dùng luôn, khỏi nhờ AI nhìn lại (D195)
+          ctx.seenRoles = rolesFromAnalysis(d.analysis, res.imageIds);
+          // các ảnh đã đưa cho AI nhìn, theo thứ tự "Ảnh 1, Ảnh 2...": lệnh catalog từ ảnh chụp chỉ ảnh bằng số đó (D202). Giữ tới hết
+          // lượt, để chính model này sửa tham số rồi gọi lại được ở vòng lệnh bên dưới.
+          ctx.seenImages = res.imageIds;
+          // loại từng ảnh (logo, mẫu tham chiếu...): lệnh làm logo theo mẫu biết ảnh nào là logo, ảnh nào là mẫu (D203). Cũng giữ tới hết lượt.
+          ctx.seenKinds = kindsFromAnalysis(d.analysis, res.imageIds);
+          if (ctx.forceConfirm) await note("ANALYSIS_UNSURE", { tool: d.tool, detail: seen, model: analyst });
+          let outcome: Awaited<ReturnType<typeof runTool>>;
+          try {
+            outcome = await runTool(ctx, d.tool, d.args);
+          } finally {
+            ctx.forceConfirm = false;
+            ctx.seenRoles = undefined;
+          }
+          if ("final" in outcome) {
+            if (CREATE_TOOLS.has(d.tool) && d.tool !== "tao_logo_theo_mau") thread.state.flow = null;
+            return finish(outcome.final, { byTool: d.tool });
+          }
+          if ("error" in outcome && outcome.fault) await note(outcome.fault === "crash" ? "TOOL_CRASH" : "BAD_ARGS", { tool: d.tool, detail: outcome.detail, model: analyst });
+          // lệnh trả dữ liệu hoặc báo chưa làm được (thiếu tên, nhiều logo trùng...): vòng lệnh bên dưới đọc kết quả rồi nói lại hoặc
+          // sửa tham số, do chính model đã phân tích làm tiếp
+          turn.push({ r: "t", c: toolResultMessage(d.tool, "error" in outcome ? { loi: outcome.error } : outcome.data) });
+          stepModel = analyst;
+          sawImages = true;
+        }
+      }
+    }
+  }
+
   let queuedNoticeSent = false;
   let formatRemindersLeft = 1;
   let nudgesLeft = 1;
   for (let step = 0; step < MAX_STEPS; step++) {
     const lastQuote = quoteAlive(thread.state.quote) ? lastQuoteSummary(thread.state.quote) : null;
-    const system = buildSystemPrompt(toolSpecsFor(ctx), { ...input.facts, pending: thread.pending?.summary ?? null, knownRefs: refLegend(thread.state), lastQuote, notes: promptNotesFor(ctx) });
+    // lệnh catalog từ ảnh chụp phải NHÌN ảnh mới điền được: model chỉ đọc chữ không được thấy lệnh đó
+    const specs = sawImages ? toolSpecsFor(ctx) : toolSpecsFor(ctx).filter((t) => !SIGHT_TOOLS.has(t.name));
+    const system = buildSystemPrompt(specs, { ...input.facts, pending: thread.pending?.summary ?? null, knownRefs: refLegend(thread.state), lastQuote, notes: promptNotesFor(ctx) });
     let raw: string;
     try {
       await input.typing?.();
       const r = await chat.complete({
-        model,
+        model: stepModel,
         messages: [{ role: "system", content: [textPart(system)] }, ...toChat([...trimThread(history), ...turn])],
         onQueued: () => {
           if (queuedNoticeSent) return;
@@ -225,13 +314,13 @@ export async function runAssistantTurn(input: {
       raw = r.text;
     } catch (e) {
       await note("AI_UNREACHABLE", { detail: e instanceof Error ? e.message : String(e) });
-      console.error(`Zalo agent (model ${model}): không gọi được AI:`, e instanceof Error ? e.message : e);
+      console.error(`Zalo agent (model ${stepModel}): không gọi được AI:`, e instanceof Error ? e.message : e);
       return finish(`Dạ em xin lỗi, em chưa xử lý được yêu cầu này. ${chatErrorNotice(e, "zalo")}`, { forget: true });
     }
 
     const action = parseAction(raw, TOOL_NAMES);
     if (!action) {
-      console.error(`Zalo agent (model ${model}): câu trả lời không đúng quy ước:`, raw.slice(0, 1000));
+      console.error(`Zalo agent (model ${stepModel}): câu trả lời không đúng quy ước:`, raw.slice(0, 1000));
       const remind = formatRemindersLeft-- > 0;
       await note(remind ? "BAD_FORMAT" : "NOT_UNDERSTOOD", { detail: raw });
       if (remind) {
@@ -245,7 +334,7 @@ export async function runAssistantTurn(input: {
       // luôn; vẫn né thì máy chủ tự trả lời và bỏ lượt này khỏi trí nhớ.
       const usedTool = turn.some((m) => m.r === "t" && m.c.startsWith(TOOL_RESULT_PREFIX));
       if (!usedTool && skipsTools(action.text)) {
-        console.error(`Zalo agent (model ${model}): AI né công cụ:`, action.text.slice(0, 300));
+        console.error(`Zalo agent (model ${stepModel}): AI né công cụ:`, action.text.slice(0, 300));
         const nudge = nudgesLeft-- > 0;
         await note(nudge ? "DODGE" : "DODGE_FALLBACK", { detail: action.text });
         if (nudge) {
@@ -287,7 +376,18 @@ export async function runAssistantTurn(input: {
       continue;
     }
 
-    const outcome = await runTool(ctx, action.tool, args);
+    // Bước phân tích (D200) đã cho rằng tin này KHÔNG phải yêu cầu tạo ảnh mà model chat thường vẫn chọn một lệnh tạo ảnh: hai
+    // bên hiểu khác nhau, nên việc lập xong được lưu lại và hỏi người ra lệnh xác nhận, không chạy luôn. (xac_nhan là chạy một
+    // việc họ đã được hỏi rồi, không thuộc diện này.)
+    const unvetted = notImageRequest && CREATE_TOOLS.has(action.tool) && action.tool !== "xac_nhan";
+    if (unvetted) await note("ANALYSIS_UNSURE", { tool: action.tool, detail: `Bước phân tích coi tin này không phải yêu cầu tạo ảnh, model chat thường chọn: ${call}` });
+    ctx.forceConfirm = unvetted;
+    let outcome: Awaited<ReturnType<typeof runTool>>;
+    try {
+      outcome = await runTool(ctx, action.tool, args);
+    } finally {
+      ctx.forceConfirm = false;
+    }
     if ("final" in outcome) {
       // đã giao một việc tạo ảnh khác: bỏ việc logo theo mẫu đang chờ, để tên nhắn sau đó không bị hiểu là của nó (D164)
       if (CREATE_TOOLS.has(action.tool) && action.tool !== "tao_logo_theo_mau") thread.state.flow = null;

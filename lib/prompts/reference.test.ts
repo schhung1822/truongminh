@@ -107,6 +107,54 @@ describe("renderRefLogoPrompt", () => {
   });
 });
 
+describe("renderRefLogoPrompt kiểu BIẾN TẤU THEO MẪU (D204)", () => {
+  const p = renderRefLogoPrompt({ material: null, colorFrom: "sample", note: "làm cỡ nhỏ", restyle: true, brandName: "SEY ACTIVE" });
+
+  it("ảnh 2 cho cả cái tấm lẫn BỐ CỤC đồ họa; logo của khách được tách ra đặt vào đúng chỗ tên và chỗ biểu tượng của mẫu", () => {
+    expect(p).toContain("IMAGE 1 = THE CUSTOMER'S BRAND");
+    expect(p).toContain("IMAGE 2 = DESIGN TO FOLLOW");
+    expect(p).toContain("its GRAPHIC DESIGN: the inner layout");
+    expect(p).toContain("REDESIGNED FOR THE CUSTOMER'S BRAND");
+    expect(p).toContain("the customer's NAME replaces image 2's brand name");
+    expect(p).toContain("the customer's SYMBOL replaces image 2's symbol or main mark");
+    // không còn câu "giữ nguyên, không sắp xếp lại" của kiểu thường
+    expect(p).not.toContain("without redrawing, restyling or adding anything");
+  });
+
+  it("đưa sẵn chính tả của tên thương hiệu (thử thật: không đưa thì model viết sai tên, bịa chữ)", () => {
+    expect(p).toContain('The name reads "SEY ACTIVE"');
+    expect(renderRefLogoPrompt({ material: null, colorFrom: "sample", note: "", restyle: true })).not.toContain("The name reads");
+    // tên dài bị cắt, xuống dòng bị gộp: không phá lời dặn
+    const long = renderRefLogoPrompt({ material: null, colorFrom: "sample", note: "", restyle: true, brandName: `A\nB ${"x".repeat(200)}` });
+    expect(long).toContain(`The name reads "A B ${"x".repeat(56)}"`);
+  });
+
+  it("thương hiệu vẫn phải nhận ra: đúng tên từng chữ, giữ nét chữ và hình biểu tượng; bỏ hẳn tên và biểu tượng của mẫu; không bịa chữ", () => {
+    expect(p).toContain("THE BRAND MUST STAY INSTANTLY RECOGNISABLE");
+    expect(p).toContain("correctly spelled, letter for letter");
+    expect(p).toContain("Image 2's own symbol must NOT remain anywhere");
+    expect(p).toContain("Never invent words, numbers or codes");
+    expect(p).toContain("is not the piece");
+    expect(p).toContain("FINAL CHECK before answering");
+  });
+
+  it("vẫn theo nguồn màu đã chọn, có ghi chú của sale, và dưới 5.000 ký tự kể cả khi ghi chú và tên đều dài tối đa", () => {
+    expect(p).toContain("Colours: follow the sample");
+    expect(renderRefLogoPrompt({ material: null, colorFrom: "logo", note: "", restyle: true })).toContain("keep the logo's own colours");
+    expect(p).toContain("Extra notes from the sales team: làm cỡ nhỏ");
+    expect(renderRefLogoPrompt({ material: null, colorFrom: "sample", note: "a".repeat(1000), restyle: true, brandName: "B".repeat(200) }).length).toBeLessThan(5000);
+    expect(p).not.toMatch(/\n\n\n/);
+  });
+
+  it("có chọn chất liệu của xưởng thì KHÔNG biến tấu: lời dặn y như kiểu thường (nhánh đó đã sát giới hạn độ dài)", () => {
+    expect(renderRefLogoPrompt({ material: engraved, colorFrom: "sample", note: "x", restyle: true, brandName: "SEY ACTIVE" })).toBe(renderRefLogoPrompt({ material: engraved, colorFrom: "sample", note: "x" }));
+  });
+
+  it("không bật thì lời dặn thường không đổi một chữ (web và mẫu mới gửi nhóm vẫn dùng kiểu thường)", () => {
+    expect(renderRefLogoPrompt({ material: null, colorFrom: "sample", note: "x", restyle: false, brandName: "SEY ACTIVE" })).toBe(renderRefLogoPrompt({ material: null, colorFrom: "sample", note: "x" }));
+  });
+});
+
 describe("renderOnProductPrompt", () => {
   it("ảnh 1 là tấm logo đã tạo, ảnh 2 là sản phẩm, giữ nguyên sản phẩm và khung cảnh", () => {
     const p = renderOnProductPrompt({ productName: "", note: "" });

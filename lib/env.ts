@@ -31,8 +31,9 @@ const schema = z.object({
     .default("false")
     .transform((v) => v === "true"),
   KIE_CALLBACK_SECRET: z.string().optional(),
-  // Khóa API Anthropic (console.anthropic.com), để bộ não chat gọi thẳng Claude thay vì qua kie.ai (D179). Bỏ trống = chưa dùng
-  // được model tên "claude-...". Tuyệt đối không để lộ ra trình duyệt.
+  // Khóa API Anthropic, để bộ não chat gọi thẳng Claude thay vì qua kie.ai (D179). Từ D201 khóa nhập ở Hệ thống > Kết nối > Claude
+  // (Anthropic) và lưu mã hóa trong CSDL; biến này chỉ là DỰ PHÒNG khi trên web chưa nhập (lib/ai/anthropic-key.ts). Tuyệt đối
+  // không để lộ ra trình duyệt.
   ANTHROPIC_API_KEY: z.string().optional(),
   // Mức nỗ lực suy nghĩ của Claude cho mỗi lượt chat: low nhanh và rẻ hơn, high kỹ hơn nhưng chậm và tốn hơn.
   ANTHROPIC_CHAT_EFFORT: z.enum(["low", "medium", "high"]).default("medium"),

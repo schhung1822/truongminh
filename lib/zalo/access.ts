@@ -29,7 +29,7 @@ export function isBotAccess(v: unknown): v is ZaloBotAccess {
  * Các lệnh của trợ lý tạo ra ảnh MỚI (tốn lượt tạo ảnh, tốn tiền AI): chỉ quyền Đầy đủ mới chạy được. "xac_nhan" chạy việc
  * đang chờ xác nhận, mà việc chờ xác nhận nào cũng là tạo ảnh. Có test đối chiếu danh sách này với lib/zalo/agent/tools.ts.
  */
-export const CREATE_TOOLS: ReadonlySet<string> = new Set(["tao_theo_lich_su", "tao_thiet_ke", "tao_catalog", "tao_thiet_ke_tu_catalog", "tao_logo_theo_mau", "gan_logo_len_san_pham", "sua_thuong_hieu", "xac_nhan"]);
+export const CREATE_TOOLS: ReadonlySet<string> = new Set(["tao_theo_lich_su", "tao_thiet_ke", "tao_catalog", "tao_catalog_tu_anh_chup", "tao_thiet_ke_tu_catalog", "tao_logo_theo_mau", "gan_logo_len_san_pham", "sua_thuong_hieu", "xac_nhan"]);
 
 /**
  * Các lệnh thay đổi kịch bản chăm sóc nhóm (D138): viết bài bằng AI, sửa, thêm, bỏ, đăng vào nhóm khách. Cũng chỉ quyền Đầy đủ

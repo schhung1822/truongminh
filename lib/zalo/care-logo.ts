@@ -42,6 +42,8 @@ export type LogoPostInput = {
   /** người ra lệnh; trống (lượt tự động) thì ghi tên người đã kết nối Pinterest, giống "mẫu mới" (D172) */
   actorId?: string | null;
   colorFrom: string;
+  /** làm theo thiết kế của mẫu: sắp xếp lại logo theo bố cục của mẫu (D205, cài đặt `groupFeedRestyle`) */
+  restyle?: boolean;
   /** số ảnh logo tối đa trong 24 giờ cho mọi nhóm */
   dailyMax: number;
   /** AI viết lời cho bài; null = không viết được (dùng câu soạn sẵn) */
@@ -91,7 +93,7 @@ export async function attachLogoPost(input: LogoPostInput): Promise<string | nul
     const samplePath = refImageKey(logo.brandId);
     await getStorage().put(samplePath, sample, { contentType: "image/jpeg" });
     const actor = { id: user.id, email: user.email, name: user.name, role: user.role, mustChangePassword: user.mustChangePassword };
-    const made = await createRefLogoSessions(actor, { logoIds: [logo.logoId], samplePath, materialIds: [], variants: 1, colorFrom: input.colorFrom, note: "" });
+    const made = await createRefLogoSessions(actor, { logoIds: [logo.logoId], samplePath, materialIds: [], variants: 1, colorFrom: input.colorFrom, note: "", restyle: input.restyle });
     if (!made.sessionIds?.[0]) return `Chưa dựng được ảnh logo: ${made.error ?? "không tạo được phiên ảnh."}`;
     sessionId = made.sessionIds[0];
   } catch (e) {

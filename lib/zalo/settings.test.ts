@@ -26,6 +26,17 @@ describe("câu mở đầu gửi mẫu mới vào nhóm (D189)", () => {
   });
 });
 
+describe("cách đặt logo lên mẫu mới (D205)", () => {
+  it("chưa lưu gì thì làm theo thiết kế của mẫu; đã tắt thì giữ đúng lựa chọn; giá trị lạ thì về mặc định", async () => {
+    settingRows.rows = [];
+    expect((await getZaloSettings()).groupFeedRestyle).toBe(true);
+    settingRows.rows = [{ key: "zalo.groupFeedRestyle", value: false }];
+    expect((await getZaloSettings()).groupFeedRestyle).toBe(false);
+    settingRows.rows = [{ key: "zalo.groupFeedRestyle", value: "co" }];
+    expect((await getZaloSettings()).groupFeedRestyle).toBe(true);
+  });
+});
+
 describe("giờ gửi mẫu mới vào nhóm (D197)", () => {
   it("chưa lưu gì thì gửi lúc 9h, 15h và 20h", async () => {
     settingRows.rows = [];
@@ -53,6 +64,29 @@ describe("giờ gửi mẫu mới vào nhóm (D197)", () => {
     expect(parse(["25:00"]).success).toBe(false);
     expect(parse([""]).success).toBe(false);
     expect(parse(["01:00", "02:00", "03:00", "04:00", "05:00", "06:00", "07:00", "08:00", "09:00"]).success).toBe(false);
+  });
+});
+
+describe("bước phân tích yêu cầu tạo ảnh bằng Claude (D200)", () => {
+  const parse = (patch: Record<string, unknown>) => zaloSettingsSchema.safeParse({ ...ZALO_SETTING_DEFAULTS, ...patch });
+
+  it("mặc định bật với model claude-opus-5-6 (chưa có khóa Anthropic thì không chạy, không cần tắt)", async () => {
+    settingRows.rows = [];
+    expect(await getZaloSettings()).toMatchObject({ requestAnalysis: true, analysisModel: "claude-opus-5-6" });
+  });
+
+  it("tắt và đổi model lưu được", async () => {
+    settingRows.rows = [
+      { key: "zalo.requestAnalysis", value: false },
+      { key: "zalo.analysisModel", value: "claude-sonnet-5-6" },
+    ];
+    expect(await getZaloSettings()).toMatchObject({ requestAnalysis: false, analysisModel: "claude-sonnet-5-6" });
+  });
+
+  it("model phân tích phải là model của Claude: model khác không nhận công cụ kiểu chuẩn nên từ chối ngay lúc lưu", () => {
+    expect(parse({ analysisModel: " claude-haiku-5-5 " })).toMatchObject({ success: true, data: { analysisModel: "claude-haiku-5-5" } });
+    expect(parse({ analysisModel: "gpt-5-2" }).success).toBe(false);
+    expect(parse({ analysisModel: "" }).success).toBe(false);
   });
 });
 

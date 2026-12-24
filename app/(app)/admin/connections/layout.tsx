@@ -19,8 +19,8 @@ export default async function ConnectionsLayout({ children }: { children: React.
         <p className="max-w-3xl text-muted-foreground">
           {isAdmin
             ? FB_LEAD_ENABLED
-              ? "Nơi quản lý mọi kết nối của hệ thống với dịch vụ bên ngoài: extension Chrome quét Facebook, Pinterest, kie.ai và Zalo."
-              : "Nơi quản lý mọi kết nối của hệ thống với dịch vụ bên ngoài: Pinterest, kie.ai và Zalo."
+              ? "Nơi quản lý mọi kết nối của hệ thống với dịch vụ bên ngoài: extension Chrome quét Facebook, Pinterest, kie.ai, Claude (Anthropic) và Zalo."
+              : "Nơi quản lý mọi kết nối của hệ thống với dịch vụ bên ngoài: Pinterest, kie.ai, Claude (Anthropic) và Zalo."
             : fb
               ? "Bot Zalo của bạn, nick Facebook và mã kết nối extension của bạn."
               : "Bot Zalo của bạn: tự thêm bot, ghép nối và quản lý các nhóm bot đang ở."}

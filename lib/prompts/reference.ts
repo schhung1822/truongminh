@@ -99,11 +99,35 @@ function materialRule(m: RefLogoMaterial): string {
 }
 
 /**
+ * D204. Kiểu "BIẾN TẤU THEO MẪU": chủ dự án muốn "làm theo thiết kế của ảnh mẫu" nghĩa là logo của khách được SẮP XẾP LẠI theo bố cục
+ * và phong cách đồ họa của mẫu (tên nằm chỗ tên của mẫu, biểu tượng nằm chỗ biểu tượng của mẫu, giữ các họa tiết sọc, chấm, đường kẻ),
+ * miễn vẫn nhận ra thương hiệu gốc: tên đúng từng chữ, giữ nét chữ và hình biểu tượng. Khác lời dặn thường ở trên (giữ nguyên logo,
+ * chỉ mượn cái tấm). Chỉ dùng khi KHÔNG chọn chất liệu của xưởng: nhánh có chất liệu đã sát giới hạn 5.000 ký tự.
+ */
+const restyleRoles = (brandName: string) => `TWO IMAGES, TWO ROLES. Read this first.
+
+IMAGE 1 = THE CUSTOMER'S BRAND (their logo). It supplies the brand identity only: NAME, SYMBOL or monogram, slogan if any, and the character of its lettering.${brandName ? ` The name reads "${brandName}": the logo may draw some letters in a stylised way (an A without its bar, an E as three bars...): keep that styling, but the word must read exactly as spelled here.` : ""} If it is a photo of a physical piece, ignore the piece: its shape, frame, background colour, material and texture are not part of the brand. Production notes around the logo (a name with a number, a size) are not part of it either.
+
+IMAGE 2 = DESIGN TO FOLLOW (a finished piece of ANOTHER brand). It supplies (a) the physical piece: its kind, shape and outline, base colour, material, surface texture and gloss, thickness, relief, border, edge finish and the technique of its artwork; (b) its GRAPHIC DESIGN: the inner layout (where the brand name sits and how big it is, where the symbol or main mark sits and how big it is) and the decorative devices (stripes, bars, rules, dot or halftone patterns, panels, frames). The other brand's own NAME, SYMBOL, slogan, numbers and codes are removed completely. Whatever lies under or around the piece (a backing pad, paper, a table, a wall, a hand) is not the piece.`;
+
+const RESTYLE_TASK = `TASK: photograph one finished piece that is the piece of image 2 REDESIGNED FOR THE CUSTOMER'S BRAND. Split the customer's logo into its parts (name, symbol, slogan) and put each part into the matching slot of image 2's layout: the customer's NAME replaces image 2's brand name, in the same place, at a similar size and weight; the customer's SYMBOL replaces image 2's symbol or main mark, in the same place, at a similar size, with the same pattern behind or around it. Two ways are allowed and no other: EITHER separate the logo (name in the name slot, symbol ALONE in the symbol slot, without the letters that surround it in the logo), OR keep the logo whole in the symbol slot and put a plain rule in the name slot. Never both. The name may be set straight or stacked even if it is arched in the logo. Keep image 2's decorative devices where they are. If the logo has only a name or only a symbol, it takes the main slot and the other slot stays clean.
+
+THE BRAND MUST STAY INSTANTLY RECOGNISABLE: the name is complete and correctly spelled, letter for letter, and appears ONCE on the whole piece; keep the letter shapes of the logo's own lettering; keep the symbol's exact shape, never redrawn into a different symbol. Image 2's own symbol must NOT remain anywhere.
+
+SECONDARY TEXT: where image 2 has smaller secondary lines, use the customer's own slogan if the logo has one; otherwise replace them with plain rules of the same size and place. Never invent words, numbers or codes: the customer's name and slogan are the only words.`;
+
+const RESTYLE_CHECK = `FINAL CHECK before answering: (1) piece, material and finish are those of image 2, shown alone; (2) layout and decorative devices follow image 2; (3) the name is complete, spelled exactly, appears only once, and the symbol is the one of image 1; (4) no name, symbol, number or text of image 2's brand, no invented words.`;
+
+/**
  * Lời dặn "làm logo theo mẫu tham chiếu". `material` = null khi người dùng không chọn chất liệu của xưởng (chất liệu và,
  * tùy `colorFrom`, màu lấy theo mẫu). Có chất liệu thì `colorFrom` không dùng: màu theo chất liệu.
+ * `restyle` = biến tấu logo theo bố cục của mẫu (D204); chỉ có tác dụng khi không chọn chất liệu của xưởng.
  */
-export function renderRefLogoPrompt(input: { material: RefLogoMaterial | null; colorFrom: "sample" | "logo"; note: string }): string {
+export function renderRefLogoPrompt(input: { material: RefLogoMaterial | null; colorFrom: "sample" | "logo"; note: string; restyle?: boolean; brandName?: string }): string {
   const note = clean(input.note) || "none";
+  if (input.restyle && !input.material) {
+    return [restyleRoles(clean(input.brandName ?? "").slice(0, 60)), `${RESTYLE_TASK}\n\n${COLOUR_RULE[input.colorFrom]}`, COMPOSITION, `Extra notes from the sales team: ${note}`, RESTYLE_CHECK].join("\n\n");
+  }
   return [
     // Vai của từng ảnh nói ngay đầu (D188), câu kiểm tra cuối đặt sau cùng để model nhớ lúc vẽ.
     input.material ? `${rolesHead(true)}\n\n${ROLES_IMAGE_3}` : rolesHead(false),

@@ -1,0 +1,637 @@
+/**
+ * BẢN KHAI NĂNG LỰC TẠO ẢNH của trợ lý Zalo, viết theo khuôn của MCP (Model Context Protocol: mỗi mục giống một phần tử trong kết
+ * quả "tools/list" của một máy chủ MCP: name, title, description, inputSchema, annotations, _meta). docs/DECISIONS.md D200.
+ *
+ * Để làm gì: trong nhóm của tài khoản Zalo cá nhân, trước khi chạy một lệnh tạo ảnh, một model của Claude ĐỌC HỘI THOẠI (kèm ảnh)
+ * rồi ĐỐI CHIẾU với bản khai này để chọn đúng việc hệ thống làm được, điền đúng tham số, hoặc hỏi lại / nói thẳng là không làm
+ * được (analysis.ts, run.ts). Bản khai là nguồn duy nhất cho bước đó: việc nào không có ở đây thì trợ lý không tạo được.
+ *
+ * Mỗi mục có lệnh thật tương ứng ở tools.ts (cùng tên, cùng tham số; manifest.test.ts đối chiếu với mã nguồn để hai bên không lệch
+ * nhau). Ba mục cuối (hoi_lai, bao_khong_lam_duoc, chuyen_tro_ly) không phải lệnh của hệ thống mà là ba lối ra của bước phân tích.
+ * Mọi chốt chặn (vai trò của bot, quyền người ra lệnh, hạn mức, thư mục khách, hỏi xác nhận) vẫn nằm ở runTool: bản khai chỉ để
+ * AI hiểu ĐÚNG việc, không cấp thêm quyền nào.
+ *
+ * File thuần (không đụng CSDL, không gọi mạng), dùng được ở cả trang quản trị để hiện bản khai cho quản trị viên đọc.
+ */
+
+/** Lược đồ JSON của một tham số (đủ dùng cho bản khai; không dùng ràng buộc số hay độ dài, máy chủ tự kiểm bằng zod ở tools.ts). */
+export type JsonProp = {
+  type: "string" | "integer" | "boolean" | "array" | "object";
+  description?: string;
+  enum?: string[];
+  items?: JsonProp;
+  properties?: Record<string, JsonProp>;
+  required?: string[];
+  additionalProperties?: false;
+};
+
+export type JsonObjectSchema = { type: "object"; properties: Record<string, JsonProp>; required?: string[]; additionalProperties: false };
+
+/** Nhóm việc của một mục: tạo ảnh mới (tốn lượt), việc đi sau một lượt ảnh (không tạo ảnh mới), hay lối ra của bước phân tích. */
+export type McpGroup = "tao_anh" | "sau_tao_anh" | "dieu_khien";
+
+export type McpTool = {
+  name: string;
+  /** tên gọi cho người đọc */
+  title: string;
+  /** hệ thống LÀM GÌ khi nhận lệnh này */
+  description: string;
+  inputSchema: JsonObjectSchema;
+  /** gợi ý theo chuẩn MCP: lệnh có đổi dữ liệu không, có gửi gì ra ngoài (vào nhóm Zalo) không */
+  annotations: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
+  _meta: {
+    nhom: McpGroup;
+    /** tốn bao nhiêu lượt tạo ảnh (mỗi ảnh một lượt, tính vào hạn mức ngày của người phụ trách) */
+    ton_luot: string;
+    /** lệnh cần ảnh nào trong cuộc chat, và hệ thống tự lấy ảnh theo quy tắc nào */
+    can_anh: string;
+    /** các cách người ra lệnh hay nói khi muốn việc này */
+    khi_dung: string[];
+    /** dễ nhầm với việc này nhưng phải dùng mục khác */
+    khong_dung: string[];
+    /** lời nói mẫu và lời gọi tương ứng */
+    vi_du: { noi: string; goi: Record<string, unknown> }[];
+  };
+};
+
+const str = (description: string): JsonProp => ({ type: "string", description });
+const int = (description: string): JsonProp => ({ type: "integer", description });
+const bool = (description: string): JsonProp => ({ type: "boolean", description });
+const strList = (description: string): JsonProp => ({ type: "array", description, items: { type: "string" } });
+const intList = (description: string): JsonProp => ({ type: "array", description, items: { type: "integer" } });
+const obj = (properties: Record<string, JsonProp>, required: string[] = []): JsonObjectSchema => ({ type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false });
+
+const CREATES = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } as const;
+const WRITES = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
+const CONTROL = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
+
+/** Ba cách thiết kế dùng chung cho tao_thiet_ke và tao_thiet_ke_tu_catalog (D153, D154). */
+const DESIGN_MODES =
+  "Có BA cách, chọn theo lời họ: (1) CÁCH ĐIỆU, mặc định: họ không nêu tên một sản phẩm nào (\"thiết kế\", \"cách điệu\", \"làm vài mẫu\", \"cho vài ý tưởng\") thì bỏ trống cả san_pham lẫn y_tuong; hệ thống giữ nguyên logo và chất liệu, vẽ nhiều kiểu khắc / cắt khác nhau, mỗi ảnh tối đa 4 kiểu có đánh số. (2) ĐẶT LÊN MỘT SẢN PHẨM: họ nêu một sản phẩm cụ thể (\"móc khóa\", \"mũ lưỡi trai\") thì san_pham = sản phẩm đó. (3) GỢI Ý SẢN PHẨM: họ hỏi chất liệu này làm được sản phẩm gì thì y_tuong = true và bỏ trống san_pham.";
+const SAN_PHAM = str('MỘT sản phẩm cụ thể họ nêu ("móc khóa", "tem nhãn"). Không nêu thì bỏ trống (= cách điệu). Không chép cả câu của họ vào đây.');
+const Y_TUONG = bool("true CHỈ khi họ xin gợi ý SẢN PHẨM phù hợp với chất liệu; khi đó bỏ trống san_pham.");
+const SO_KIEU = int('Cách điệu: số kiểu cho MỖI chất liệu, 2 đến 12, mặc định 4 ("10 mẫu", "12 kiểu" thì điền số đó).');
+const GHI_CHU_THIET_KE = str('Ý về kiểu dáng hoặc ngành hàng họ nói thêm ("sang trọng", "tối giản", "hãng cà phê", "có khung tròn").');
+
+export const IMAGE_MANIFEST: readonly McpTool[] = [
+  {
+    name: "tao_catalog",
+    title: "Làm catalog: xem logo trên các mẫu chất liệu",
+    description:
+      "Đặt logo lên nhiều mẫu chất liệu của xưởng. Kết quả là các ảnh catalog, mỗi ảnh nhiều ô, mỗi ô một chất liệu có in số, để khách chọn chất liệu ưng. Đây là bước ĐẦU TIÊN với một logo mới: ảnh logo được lưu thành logo của khách. Trong nhóm có thư mục khách, hệ thống tự biết khách và tự đọc tên thương hiệu từ ảnh và tin nhắn, đọc không ra thì tự hỏi.",
+    inputSchema: obj({
+      logo: str("Logo ĐÃ CÓ trong hệ thống: mã L hoặc tên thương hiệu. Bỏ trống = lấy ẢNH VỪA GỬI làm logo mới (hoặc logo của thư mục khách khi không có ảnh nào)."),
+      khach: str("Tên khách của logo mới. Trong nhóm: bỏ trống (hệ thống lấy theo nhóm / thư mục khách)."),
+      thuong_hieu: str("Tên thương hiệu của logo mới, CHỈ điền khi người ra lệnh hoặc tin trong nhóm nói rõ tên, hoặc bạn đọc được tên viết rõ ràng trên chính ảnh logo. Không chắc thì bỏ trống."),
+      kieu: { type: "string", enum: ["ai_chon", "bo_mac_dinh", "trang_mau", "tat_ca"], description: 'Chọn chất liệu nào: "ai_chon" (mặc định, AI chọn chất liệu hợp logo), "bo_mac_dinh" (bộ chất liệu mặc định của xưởng), "trang_mau" (các trang mẫu nêu ở trang_mau), "tat_ca" (toàn bộ chất liệu, chỉ khi họ nói rõ "toàn bộ", "tất cả chất liệu").' },
+      trang_mau: strList("Tên các trang mẫu họ nêu (xem danh sách trang mẫu trong bối cảnh). Có thì kieu là trang_mau."),
+    }),
+    annotations: CREATES,
+    _meta: {
+      nhom: "tao_anh",
+      ton_luot: "Mỗi ảnh catalog một lượt; số ảnh theo số chất liệu (AI chọn: ít ảnh; toàn bộ chất liệu: nhiều ảnh).",
+      can_anh: "Logo mới: MỘT ảnh logo sạch (tệp logo, nền trơn), hệ thống lấy Ảnh 1 (ảnh được reply, không thì ảnh mới nhất của người ra lệnh trong 24 giờ) và dùng NGUYÊN ảnh đó. Logo đã có: không cần ảnh.",
+      khi_dung: ['Gửi ảnh logo kèm "làm catalog", "lên mẫu chất liệu", "xem logo này trên các chất liệu", "làm mẫu cho logo này"', "Khách mới, logo mới, chưa có gì để chọn", 'Logo đã có mà muốn xem lại trên bộ chất liệu khác ("làm catalog logo Gió với trang mẫu Da")'],
+      khong_dung: [
+        "Ảnh là ảnh CHỤP một logo / nhãn thật có nền, tấm lót hay vật thừa; hoặc họ gửi NHIỀU ảnh logo; hoặc một ảnh có NHIỀU logo: tao_catalog_tu_anh_chup (lệnh này chỉ lấy đúng một ảnh và dùng nguyên cả ảnh đó làm logo)",
+        "Đã có catalog và họ chọn số mẫu để thiết kế: tao_thiet_ke_tu_catalog",
+        "Có ảnh mẫu tham chiếu (tấm logo thành phẩm của nơi khác) và họ muốn làm theo kiểu đó: tao_logo_theo_mau",
+        "Họ muốn thấy logo trên một sản phẩm (áo, túi, mũ): gan_logo_len_san_pham",
+        "Ảnh 1 không phải là logo (ảnh sản phẩm, ảnh chụp màn hình): đừng làm catalog cho ảnh đó, hoi_lai nhờ họ reply vào đúng ảnh logo",
+      ],
+      vi_du: [
+        { noi: "(gửi ảnh logo) làm catalog cho logo này", goi: {} },
+        { noi: "làm catalog logo này với toàn bộ chất liệu, thương hiệu Gió", goi: { thuong_hieu: "Gió", kieu: "tat_ca" } },
+        { noi: "làm lại catalog logo Gió bằng trang mẫu Da và Mica", goi: { logo: "Gió", kieu: "trang_mau", trang_mau: ["Da", "Mica"] } },
+      ],
+    },
+  },
+  {
+    name: "tao_catalog_tu_anh_chup",
+    title: "Làm catalog cho các logo trong ảnh chụp (nhiều ảnh, nhiều logo, ảnh có vật thừa)",
+    description:
+      "Làm catalog chất liệu cho TỪNG logo bạn NHÌN THẤY trong các ảnh đính kèm: mỗi logo một catalog riêng, gửi về nhóm thành một album riêng kèm tên logo đó. Với từng logo, hệ thống cắt vùng ảnh có logo, nhờ AI VẼ LẠI thành một bản logo phẳng và sạch (bỏ nền, bỏ tấm nhựa hay miếng lót cắt thừa phía sau, bỏ vật thừa, bóng đổ, vệt loá), lưu thành logo của khách dưới tên bạn đặt, rồi đặt lên các mẫu chất liệu. Lệnh này dùng được MỌI ảnh đính kèm, không chỉ Ảnh 1. Hệ thống không tự nhìn lại ảnh: logo nào bạn không liệt kê thì không được làm, thứ gì bạn không dặn bỏ thì có thể bị vẽ vào logo.",
+    inputSchema: obj(
+      {
+        logos: {
+          type: "array",
+          description:
+            "Mỗi logo KHÁC NHAU một dòng, tối đa 8 dòng. Cùng một logo xuất hiện ở nhiều ảnh (chụp lại, góc khác, bản to bản nhỏ, màu khác) chỉ ghi MỘT dòng, chọn ảnh rõ nhất, thẳng nhất, ít bị che nhất. Hai logo khác nhau trong cùng một ảnh thì HAI dòng cùng số ảnh, mỗi dòng một vùng. Không liệt kê thứ không phải logo cần làm (chữ của cuốn sổ, bao bì, mặt bàn lọt vào ảnh).",
+          items: {
+            type: "object",
+            properties: {
+              anh: int("Số của ảnh đính kèm có logo này (Ảnh 1 thì điền 1)."),
+              ten: str(
+                'Tên gọi của logo; sẽ thành tên thương hiệu và tên album gửi vào nhóm. Lấy chữ đọc được trên logo ("Sey Active"); người ra lệnh nêu tên thì dùng tên họ nêu. Các logo trong cùng một lệnh phải có tên KHÁC NHAU: nhiều logo cùng chữ thì thêm vài chữ phân biệt theo hình dáng ("Sey Active khiên", "Sey Active chữ ký", "Sey Active nhãn chữ nhật"). Logo không có chữ thì tả ngắn hình ("Logo chữ S lồng A").',
+              ),
+              mo_ta: str("Tả CHÍNH logo này để máy vẽ lại cho đúng: chữ trên logo chép nguyên văn từng dòng (đúng hoa thường, dấu chấm, dấu gạch), hình hay biểu tượng, bố cục (trên dưới, trái phải), kiểu chữ (viết tay liền nét, in đậm, có chân), khung hay đường viền nếu là một phần của logo, màu của logo."),
+              bo_qua: str(
+                "Những thứ nằm trong vùng ảnh đó nhưng KHÔNG thuộc logo, máy phải bỏ đi. Nêu cụ thể thứ bạn thấy: tấm nhựa trong hay miếng lót cắt thừa quanh logo, giấy đế, nền (mặt bàn, vải, da, bìa sổ), chữ hay hoa văn của vật nằm dưới, logo khác nằm cạnh, tay người, băng dính, bóng đổ, vệt loá.",
+              ),
+              vung: {
+                type: "array",
+                items: { type: "integer" },
+                description:
+                  "Khung bao quanh logo này trong ảnh, theo PHẦN TRĂM kích thước ảnh: [trái, trên, phải, dưới], mỗi số từ 0 đến 100, góc trên bên trái của ảnh là 0, 0. Lấy rộng ra một chút: thà thừa nền còn hơn cắt mất nét. Logo chiếm gần hết ảnh thì bỏ trống. PHẢI điền khi ảnh có từ hai logo trở lên.",
+              },
+              dang_nhan: bool(
+                "true khi logo là một NHÃN / HUY HIỆU có hình dáng riêng (khiên, tròn, chữ nhật bo góc, có viền bao) và hình dáng, đường viền ấy là một phần của thiết kế. Bỏ trống khi logo chỉ là chữ hay hình rời, còn tấm phía sau chỉ là vật mang (nhựa trong, miếng lót cắt thừa, đề can chưa bóc).",
+              ),
+              anh_sach: bool("true CHỈ khi ảnh đó đã là một TỆP LOGO sạch (bản vẽ, ảnh xuất từ máy, nền trơn một màu; không phải ảnh chụp vật thật) và cả ảnh chỉ có đúng logo này: hệ thống dùng nguyên ảnh, không vẽ lại, không tốn thêm lượt. Ảnh chụp vật thật thì bỏ trống."),
+            },
+            required: ["anh", "ten", "mo_ta"],
+            additionalProperties: false,
+          },
+        },
+        khach: str("Tên khách của các logo. Trong nhóm: bỏ trống (hệ thống lấy theo nhóm / thư mục khách)."),
+        kieu: { type: "string", enum: ["ai_chon", "bo_mac_dinh", "trang_mau", "tat_ca"], description: 'Chọn chất liệu nào cho MỖI logo, như ở tao_catalog: "ai_chon" (mặc định), "bo_mac_dinh", "trang_mau", "tat_ca" (chỉ khi họ nói rõ "toàn bộ", "tất cả chất liệu").' },
+        trang_mau: strList("Tên các trang mẫu họ nêu. Có thì kieu là trang_mau."),
+      },
+      ["logos"],
+    ),
+    annotations: CREATES,
+    _meta: {
+      nhom: "tao_anh",
+      ton_luot: "Mỗi logo: một lượt vẽ lại sạch (logo trong ảnh chụp; tệp logo sạch thì không tốn) cộng số ảnh catalog của logo đó. Hệ thống nêu lại tên từng logo vào nhóm rồi làm luôn, không hỏi lại: chưa chắc về danh sách logo (logo nào là của khách, hai ảnh có cùng một logo không) thì ghi chac_chan là thap để hệ thống hỏi xác nhận trước.",
+      can_anh: "Mọi ảnh đính kèm của lượt này (tối đa 8 ảnh); bạn ghi số ảnh cho từng logo. Không có ảnh đính kèm thì không gọi được lệnh này.",
+      khi_dung: [
+        'Họ gửi NHIỀU ảnh logo một lúc rồi bảo "làm catalog", "lên chất liệu", "tạo mẫu cho các logo này", "làm hết các logo trên"',
+        "Một ảnh có từ HAI logo trở lên và họ muốn làm chất liệu cho các logo trong ảnh",
+        'Ảnh CHỤP một logo / nhãn / tem thật (đề can, nhãn ép nhiệt, huy hiệu, nhãn dệt) có nền, có tấm nhựa hay miếng lót cắt thừa, có vật thừa, chụp nghiêng hoặc bị loá, và họ muốn làm catalog / làm các chất liệu / "tạo lại", "làm lại" logo đó',
+        'Họ chỉ vào ảnh chụp nhãn thành phẩm của CHÍNH khách này và nói "tạo lại trên mẫu này", "làm các chất liệu cho mẫu này": logo cần làm là các logo TRONG ảnh đó',
+      ],
+      khong_dung: [
+        "Chỉ MỘT ảnh, là tệp logo sạch (nền trơn, không phải ảnh chụp vật thật), một logo: tao_catalog (dùng nguyên tệp, không tốn lượt vẽ lại)",
+        "Logo đã có trong hệ thống (họ nêu tên thương hiệu, hoặc hồ sơ thư mục khách có logo đó) và họ không gửi ảnh mới: tao_catalog kèm tham số logo",
+        "Có ảnh LOGO của khách và một ảnh MẪU của nơi khác, họ muốn làm logo ấy THEO KIỂU của mẫu: tao_logo_theo_mau",
+        "Ảnh là sản phẩm (áo, túi, mũ) để gắn logo lên: gan_logo_len_san_pham",
+        "Logo trong ảnh quá mờ, bị che gần hết, không đọc nổi chữ: hoi_lai, nhờ chụp lại riêng logo đó, thẳng góc, trên nền trơn",
+        "Các ảnh đính kèm gửi ở những lúc khác nhau cho những việc khác nhau và không rõ họ muốn làm logo nào: hoi_lai, nêu các logo bạn thấy để họ chọn",
+      ],
+      vi_du: [
+        {
+          noi: "(ảnh chụp chữ ký Sey.Active dán trên tấm nhựa trong cắt thừa, đặt trên bìa sổ) làm catalog logo này",
+          goi: { logos: [{ anh: 1, ten: "Sey.Active", mo_ta: 'Một dòng chữ viết tay liền nét "Sey.Active", nét mảnh, màu trắng', bo_qua: "tấm nhựa trong hình thang bao quanh chữ, bìa sổ da và chữ BUSINESS dập nổi trên bìa, bóng đổ" }] },
+        },
+        {
+          noi: "(một ảnh chụp hai nhãn nằm cạnh nhau) tạo lại trên mẫu này",
+          goi: {
+            logos: [
+              { anh: 1, ten: "Sey Active khiên", mo_ta: 'Nhãn hình khiên viền mảnh; trên cùng chữ "SEY ACTIVE" uốn cong theo viền, giữa là chữ S lồng chữ A, dưới có một đường gạch đứt', bo_qua: "nền vải đen, vân carbon của nhãn, nhãn chữ nhật nằm bên phải", vung: [4, 18, 48, 88], dang_nhan: true },
+              { anh: 1, ten: "Sey Active nhãn chữ nhật", mo_ta: 'Nhãn chữ nhật đứng bo góc; chữ S lồng A ở trên, chữ "SEY ACTIVE" ở dưới', bo_qua: "nền vải đen, vân carbon của nhãn, nhãn hình khiên nằm bên trái", vung: [52, 14, 96, 90], dang_nhan: true },
+            ],
+          },
+        },
+        {
+          noi: "(gửi 5 ảnh chụp, Ảnh 2 và Ảnh 5 là cùng một logo) làm toàn bộ chất liệu cho các logo này",
+          goi: { kieu: "tat_ca", logos: [{ anh: 1, ten: "Gió Coffee", mo_ta: "...", bo_qua: "..." }, { anh: 2, ten: "Gió Bakery", mo_ta: "...", bo_qua: "..." }, { anh: 3, ten: "Gió Tea", mo_ta: "...", bo_qua: "..." }, { anh: 4, ten: "Gió House", mo_ta: "...", bo_qua: "..." }] },
+        },
+      ],
+    },
+  },
+  {
+    name: "tao_thiet_ke_tu_catalog",
+    title: "Thiết kế từ các mẫu chọn trên catalog",
+    description: `Khách đã xem catalog và chọn chất liệu theo SỐ IN TRÊN ẢNH catalog gần nhất của cuộc chat: hệ thống thiết kế logo trên đúng các chất liệu đó. ${DESIGN_MODES}`,
+    inputSchema: obj(
+      {
+        chon: {
+          type: "array",
+          description: 'Các mẫu được chọn. Catalog đánh số LIÊN TỤC qua mọi ảnh: "số 14", "mẫu 14", "ảnh 14", "số 3 và 14" đều là số mẫu → [{"anh":null,"o":[3,14]}]. Chỉ khi catalog đánh số riêng từng ảnh và họ nói cả ảnh lẫn số ("ảnh 2 số 3, 5") thì [{"anh":2,"o":[3,5]}].',
+          items: { type: "object", properties: { anh: int("Số thứ tự ảnh catalog; catalog đánh số liên tục thì bỏ trống."), o: intList("Các số mẫu in trên ảnh.") }, required: ["o"], additionalProperties: false },
+        },
+        logo: str('Tên logo của catalog họ đang chọn mẫu. CHỈ điền khi bối cảnh ghi vừa có catalog của NHIỀU logo: lấy đúng một tên trong danh sách đó theo lời họ ("số 3 của logo khiên") hoặc theo album họ reply vào. Chỉ có một catalog thì bỏ trống.'),
+        ma: strList("Mã chất liệu họ nêu thêm ngoài các số đã chọn (ít dùng)."),
+        san_pham: SAN_PHAM,
+        y_tuong: Y_TUONG,
+        so_kieu: SO_KIEU,
+        so_phuong_an: int("Đặt lên sản phẩm: số ảnh cho mỗi chất liệu, mặc định 2."),
+        ghi_chu: GHI_CHU_THIET_KE,
+      },
+      ["chon"],
+    ),
+    annotations: CREATES,
+    _meta: {
+      nhom: "tao_anh",
+      ton_luot: "Cách điệu: mỗi chất liệu một ảnh cho mỗi 4 kiểu. Đặt lên sản phẩm: số chất liệu x so_phuong_an.",
+      can_anh: "Không cần ảnh mới. Cần cuộc chat ĐÃ CÓ catalog do trợ lý làm (xem dòng catalog gần nhất trong bối cảnh).",
+      khi_dung: ['Sau catalog, họ nhắn số: "số 3 và 14", "lấy mẫu 5", "ảnh 2 số 4", "thiết kế số 7 làm móc khóa", "khách chọn 2, 9"', "Lượt ảnh gần nhất trợ lý gửi là CATALOG và họ nói ưng / chọn số nào"],
+      khong_dung: [
+        "Vừa có catalog của NHIỀU logo (xem bối cảnh) mà họ chỉ nói số, không rõ của logo nào: hoi_lai, nêu tên các logo để họ chọn (mỗi catalog đánh số mẫu riêng)",
+        "Cuộc chat chưa có catalog: tao_catalog trước, hoặc tao_thiet_ke nếu họ nêu mã chất liệu",
+        'Lượt ảnh gần nhất là ảnh CÁCH ĐIỆU hay ảnh THIẾT KẾ mà họ nói thích / ưng / chốt mẫu số mấy: đó là lưu yêu thích (luu_yeu_thich), không phải chọn chất liệu',
+        'Họ muốn GẮN mẫu số mấy lên sản phẩm ("gắn mẫu 3 lên áo này"): gan_logo_len_san_pham',
+      ],
+      vi_du: [
+        { noi: "số 3 và 14", goi: { chon: [{ anh: null, o: [3, 14] }] } },
+        { noi: "mẫu 7 làm móc khóa, 3 phương án", goi: { chon: [{ anh: null, o: [7] }], san_pham: "móc khóa", so_phuong_an: 3 } },
+        { noi: "số 5 cho 8 kiểu, phong cách tối giản", goi: { chon: [{ anh: null, o: [5] }], so_kieu: 8, ghi_chu: "tối giản" } },
+        { noi: "(vừa có catalog của hai logo) logo khiên lấy số 2 và 6", goi: { chon: [{ anh: null, o: [2, 6] }], logo: "Sey Active khiên" } },
+      ],
+    },
+  },
+  {
+    name: "tao_thiet_ke",
+    title: "Thiết kế với chất liệu nêu bằng mã",
+    description: `Thiết kế cho một logo ĐÃ CÓ trong hệ thống với các chất liệu người ra lệnh nêu rõ bằng MÃ, không cần qua catalog. ${DESIGN_MODES}`,
+    inputSchema: obj(
+      {
+        logo: str("Mã L hoặc tên thương hiệu. Nhóm có thư mục khách chỉ một logo: bỏ trống được."),
+        chat_lieu: strList('Mã chất liệu của xưởng đúng như họ viết ("LW102", "ZY-12").'),
+        mau: strList("Mã M của mẫu Pinterest làm phong cách (chỉ khi đặt lên sản phẩm và mã có trong MÃ ĐÃ BIẾT)."),
+        san_pham: SAN_PHAM,
+        y_tuong: Y_TUONG,
+        so_kieu: SO_KIEU,
+        so_phuong_an: int("Đặt lên sản phẩm: số ảnh cho mỗi chất liệu, mặc định 1."),
+        ghi_chu: GHI_CHU_THIET_KE,
+      },
+      ["chat_lieu"],
+    ),
+    annotations: CREATES,
+    _meta: {
+      nhom: "tao_anh",
+      ton_luot: "Cách điệu: mỗi chất liệu một ảnh cho mỗi 4 kiểu. Đặt lên sản phẩm: số chất liệu x so_phuong_an.",
+      can_anh: "Không dùng ảnh trong cuộc chat: logo phải đã có trong hệ thống.",
+      khi_dung: ['Họ nêu MÃ chất liệu: "thiết kế logo Gió với chất liệu LW102 và ZY-12", "cách điệu logo này trên LW102"'],
+      khong_dung: ["Họ chọn theo SỐ trên catalog: tao_thiet_ke_tu_catalog", "Họ không nêu chất liệu nào mà bảo làm theo mẫu khách từng ưng: tao_theo_lich_su", "Logo chưa có trong hệ thống (mới gửi ảnh): tao_catalog trước"],
+      vi_du: [
+        { noi: "thiết kế logo Gió với chất liệu LW102", goi: { logo: "Gió", chat_lieu: ["LW102"] } },
+        { noi: "làm móc khóa logo Gió bằng ZY-12, 2 phương án", goi: { logo: "Gió", chat_lieu: ["ZY-12"], san_pham: "móc khóa", so_phuong_an: 2 } },
+      ],
+    },
+  },
+  {
+    name: "tao_theo_lich_su",
+    title: "Làm theo các mẫu khách từng ưng",
+    description:
+      "Tạo ảnh thiết kế cho một khách ĐÃ CÓ lịch sử: hệ thống tự xem khách từng chọn chất liệu nào, từng chốt báo giá nào, thư mục Yêu thích có gì, rồi thiết kế đúng các chất liệu đó. Khách chưa có lịch sử thì hệ thống báo lại, không tự bịa.",
+    inputSchema: obj({
+      khach: str("Mã K hoặc tên khách / thương hiệu. Nhóm có thư mục khách: bỏ trống."),
+      logo: str("Mã L hoặc tên thương hiệu khi khách có nhiều logo."),
+      san_pham: str("Loại sản phẩm (móc khóa, tem nhãn, bảng tên). Bỏ trống = loại của lần trước."),
+      so_phuong_an: int("Số ảnh cho mỗi chất liệu, mặc định 1."),
+      ghi_chu: str("Dặn thêm về kiểu dáng."),
+    }),
+    annotations: CREATES,
+    _meta: {
+      nhom: "tao_anh",
+      ton_luot: "Tối đa 4 chất liệu x so_phuong_an.",
+      can_anh: "Không dùng ảnh trong cuộc chat.",
+      khi_dung: ['"Tạo ảnh cho khách Minh theo mẫu khách từng ưng", "làm lại mẫu cũ cho khách này", "làm thêm vài mẫu như lần trước"', "Họ muốn ảnh mới cho khách cũ mà KHÔNG nêu chất liệu, không chọn số, không gửi ảnh mẫu"],
+      khong_dung: ["Họ muốn GỬI LẠI ảnh cũ đã làm (không tạo mới): gui_lai_anh", "Khách mới hoặc logo mới vừa gửi ảnh: tao_catalog", "Họ nêu mã chất liệu: tao_thiet_ke"],
+      vi_du: [
+        { noi: "tạo ảnh cho khách Minh theo mẫu khách từng ưng", goi: { khach: "Minh" } },
+        { noi: "làm thêm bảng tên như lần trước, 2 phương án", goi: { san_pham: "bảng tên", so_phuong_an: 2 } },
+      ],
+    },
+  },
+  {
+    name: "tao_logo_theo_mau",
+    title: "Làm logo theo ảnh mẫu tham chiếu",
+    description:
+      "Vẽ logo của khách thành một TẤM LOGO THÀNH PHẨM đúng kiểu của một ẢNH MẪU tham chiếu (ảnh chụp tấm logo, nhãn, bảng hiệu của nơi khác mà khách thích kiểu làm). Mặc định là LÀM THEO THIẾT KẾ của mẫu: lấy loại tấm, chất liệu của mẫu VÀ sắp xếp lại logo theo bố cục của mẫu (tên nằm chỗ tên của mẫu, biểu tượng nằm chỗ biểu tượng của mẫu, giữ sọc, chấm, đường kẻ của mẫu), vẫn đúng tên và nhận ra thương hiệu. Hệ thống tự lấy ảnh trong cuộc chat: logo ĐÃ CÓ thì Ảnh 1 là mẫu; logo MỚI thì cần hai ảnh, mặc định ảnh gửi SAU CÙNG (Ảnh 1) là logo và ảnh gửi trước (Ảnh 2) là mẫu. Thiếu ảnh hoặc thiếu tên thì hệ thống giữ phần đã có và tự hỏi phần còn thiếu. Ca hay gặp: họ gửi MỘT LƯỢT HAI ẢNH (một ảnh logo, một ảnh mẫu) rồi nhắn một câu ngắn; đó là logo MỚI làm theo mẫu, cả hai ảnh đều phải được dùng.",
+    inputSchema: obj({
+      logo: str(
+        "Logo ĐÃ CÓ: mã L hoặc tên thương hiệu, CHỈ điền khi chính người ra lệnh nêu tên hay mã đó trong lời họ; khi đó Ảnh 1 là ảnh mẫu. Logo cần làm là một trong các ảnh vừa gửi: BỎ TRỐNG, kể cả khi thư mục khách đã có logo khác hoặc trợ lý vừa làm một logo khác trong nhóm.",
+      ),
+      khach: str("Tên khách của logo mới. Trong nhóm: bỏ trống."),
+      thuong_hieu: str("Tên thương hiệu của logo mới, chỉ điền khi họ nói rõ hoặc tên viết rõ trên ảnh logo."),
+      chat_lieu: strList("Mã chất liệu của xưởng nếu họ nêu. Bỏ trống = chất liệu theo mẫu."),
+      mau_sac: { type: "string", enum: ["theo_mau", "theo_logo"], description: 'Màu lấy theo ảnh mẫu ("theo_mau", mặc định) hay giữ màu của logo ("theo_logo", khi họ nói giữ màu logo).' },
+      so_phuong_an: int("Số phương án, mặc định 1."),
+      ghi_chu: str("Dặn thêm."),
+      mau_gui_sau: bool(
+        'Logo mới với HAI ảnh: bạn NHÌN hai ảnh rồi điền cho đúng. Ảnh 1 (mới nhất) là LOGO, Ảnh 2 là MẪU → false. Ảnh 1 là MẪU, Ảnh 2 là LOGO → true. Cách nhận: LOGO thường là bản vẽ phẳng (tệp thiết kế, nền trơn, nét sạch); MẪU là ảnh CHỤP một tấm thành phẩm (nhãn, tem, huy hiệu, bảng hiệu) mang hình của nơi khác. Cả hai đều là ảnh chụp thì theo lời họ: "làm A giống / tương tự / theo kiểu B" thì B là mẫu; "hình 1", "hình 2" là thứ tự HỌ gửi, ghi ở nhãn từng ảnh. Điền rõ true hoặc false thì hệ thống làm luôn; bỏ trống khi không phân biệt được (hệ thống sẽ gửi lại ảnh để họ kiểm).',
+      ),
+      mo_ta_mau: str(
+        "Tả TẤM MẪU bạn nhìn thấy trong ảnh mẫu, để AI tạo ảnh không nhìn nhầm khi ảnh chụp nhỏ, mờ hoặc lẫn vật khác. Ba ý, theo thứ tự: (1) cái tấm: loại tấm và chất liệu (nhựa dẻo, kim loại, da, vải dệt, thêu...), bề mặt (vân carbon, nhám, bóng), màu nền, hình được làm bằng cách nào và màu gì (in, ép nổi, khắc), hình dáng, góc, viền; (2) BỐ CỤC: tên thương hiệu nằm đâu, biểu tượng nằm đâu và to nhỏ ra sao, có họa tiết gì ở đâu (sọc, chấm bi, đường kẻ, dòng chữ nhỏ); (3) những thứ trong ảnh KHÔNG thuộc tấm mẫu (miếng lót, tờ giấy, mặt bàn, tay người). Không chép tên hay chữ của hãng trên mẫu. Tối đa 500 ký tự. Không nhìn rõ thì bỏ trống, đừng đoán.",
+      ),
+      giu_nguyen_logo: bool(
+        'true CHỈ khi họ dặn giữ nguyên logo, không đổi bố cục logo ("giữ nguyên logo", "chỉ đổi chất liệu thôi", "logo để y như cũ"): khi đó chỉ lấy loại tấm và chất liệu của mẫu, logo in nguyên vẹn. Bỏ trống = làm theo thiết kế của mẫu (sắp xếp lại logo theo bố cục của mẫu).',
+      ),
+    }),
+    annotations: CREATES,
+    _meta: {
+      nhom: "tao_anh",
+      ton_luot: "Không nêu chất liệu: so_phuong_an ảnh. Có chất liệu: số chất liệu x so_phuong_an.",
+      can_anh: "Logo đã có: MỘT ảnh mẫu (Ảnh 1). Logo mới: HAI ảnh (Ảnh 1 và Ảnh 2), một logo và một mẫu.",
+      khi_dung: ['"Làm logo này giống mẫu này", "làm logo Gió theo mẫu khách gửi", "làm theo mẫu tham chiếu", "khách thích kiểu như ảnh này, làm cho logo của họ"'],
+      khong_dung: [
+        "Chỉ có ảnh chụp nhãn / logo thành phẩm của CHÍNH khách này (không có logo nào khác để đem làm theo kiểu đó) và họ muốn làm chất liệu, tạo lại, làm lại logo trong ảnh: tao_catalog_tu_anh_chup",
+        '"Theo mẫu khách từng ưng", "như lần trước" (không có ảnh mẫu nào): tao_theo_lich_su',
+        "Ảnh kia là ảnh SẢN PHẨM (áo, túi) để gắn logo lên: gan_logo_len_san_pham",
+        '"Mẫu 3", "mẫu số 5" là số in trên ảnh trợ lý đã gửi, không phải ảnh mẫu tham chiếu',
+      ],
+      vi_du: [
+        { noi: "(gửi ảnh mẫu) làm logo Gió theo mẫu này", goi: { logo: "Gió" } },
+        { noi: "(gửi ảnh mẫu trước, ảnh logo sau) làm logo này theo mẫu trên, giữ màu logo", goi: { mau_sac: "theo_logo", mau_gui_sau: false } },
+        {
+          noi: "(gửi một lượt hai ảnh: Ảnh 2 là ảnh chụp một cái nhãn dán trên tường, Ảnh 1 là bản vẽ logo nền xám) giúp tôi làm tương tự logo hình 1 với hình 2",
+          goi: {
+            mau_gui_sau: false,
+            mo_ta_mau:
+              "Nhãn nhựa dẻo ép nổi, bề mặt vân carbon trắng bạc hơi bóng, hình in màu đen, chữ nhật đứng bo tròn bốn góc, viền nổi mảnh. Bố cục: tên thương hiệu chữ đậm ở góc trên trái, ba sọc dọc ở góc trên phải, hai dòng chữ nhỏ dưới tên, biểu tượng lớn ở nửa dưới bên phải nằm trên mảng chấm bi mờ dần. Miếng lót vuông sờn mép phía sau, tờ giấy trắng và bức tường không thuộc tấm mẫu.",
+          },
+        },
+        { noi: "(gửi ảnh mẫu) làm logo Gió theo mẫu này nhưng giữ nguyên logo, chỉ lấy chất liệu thôi", goi: { logo: "Gió", giu_nguyen_logo: true } },
+      ],
+    },
+  },
+  {
+    name: "gan_logo_len_san_pham",
+    title: "Gắn logo lên sản phẩm",
+    description:
+      "Cho khách thấy logo nằm trên một SẢN PHẨM thật (áo, túi, mũ, hộp...). HÌNH ĐEM GẮN là một trong bốn: (a) mẫu cách điệu / ảnh thiết kế theo SỐ in trên lượt ảnh trợ lý gửi gần nhất (mau_so); (b) ảnh logo đã làm bằng tao_logo_theo_mau (anh, phien); (c) LOGO GỐC của một thương hiệu (logo); (d) chính ẢNH HỌ VỪA GỬI khi ảnh đó là logo / nhãn / hình in (hinh_gui). SẢN PHẨM là ảnh sản phẩm họ gửi kèm lệnh, ảnh họ reply, hoặc ảnh họ gửi trong 10 phút trước lệnh; không có ảnh sản phẩm thì hệ thống TỰ VẼ sản phẩm theo lời tả (san_pham) ngay trong ảnh gắn, không tốn thêm lượt. Ảnh cũ hơn trong cuộc chat hệ thống không tự lấy làm sản phẩm.",
+    inputSchema: obj({
+      anh: intList('(b) Số "Ảnh N" của lượt logo theo mẫu ("ảnh 2" → [2]); bỏ trống = mọi ảnh của lượt đó.'),
+      mau_so: intList('(a) Số MẪU in trên ảnh cách điệu / thiết kế trợ lý vừa gửi ("mẫu 3", "mẫu số 2 và 5" → [3] / [2,5]).'),
+      mau: strList("Mã M của mẫu Pinterest dùng làm sản phẩm (chỉ khi mã có trong MÃ ĐÃ BIẾT)."),
+      phien: str("(b) Mã P của một lượt logo theo mẫu cũ; bỏ trống = lượt gần nhất."),
+      logo: str('(c) Mã L hoặc tên thương hiệu, khi họ nói "logo gốc" hoặc nêu tên thương hiệu.'),
+      hinh_gui: bool("(d) true khi ảnh họ vừa gửi (hoặc reply) CHÍNH LÀ hình cần gắn: bạn nhìn thấy ảnh đó là logo, nhãn, huy hiệu, hình in. Có cả ảnh logo lẫn ảnh sản phẩm vừa gửi: cũng true (hệ thống dùng vai ảnh bạn ghi ở phan_tich.anh)."),
+      san_pham: str('Tên hoặc mô tả sản phẩm đúng lời họ ("áo khoác gió", "áo thun trắng cổ tròn").'),
+      vi_tri: str('Chỗ gắn đúng lời họ ("ngực trái", "tay áo", "góc trên bên phải, nhỏ").'),
+      tu_tao: bool('true CHỈ khi họ nói rõ muốn trợ lý TỰ TẠO / TỰ VẼ sản phẩm ("tự tạo ảnh áo thun trắng rồi gắn") hoặc không có ảnh sản phẩm nào và họ tả sản phẩm bằng lời. Có ảnh sản phẩm vừa gửi thì KHÔNG bật.'),
+      ghi_chu: str("Dặn thêm."),
+    }),
+    annotations: CREATES,
+    _meta: {
+      nhom: "tao_anh",
+      ton_luot: "Số hình đem gắn x số sản phẩm (thường 1 ảnh). Tự vẽ sản phẩm không tốn thêm lượt.",
+      can_anh: "Xét Ảnh 1 và Ảnh 2, chỉ các ảnh được reply, gửi kèm lệnh, hoặc gửi trong 10 phút gần đây. Mỗi ảnh là HÌNH CẦN GẮN hoặc SẢN PHẨM: ghi đúng vai từng ảnh vào phan_tich.anh.",
+      khi_dung: [
+        '"Gắn logo lên áo này", "ghép logo vào sản phẩm này", "gắn mẫu 3 lên áo này", "gắn logo gốc Gió lên túi này"',
+        '"Xem hình logo này gắn trên tay áo khoác gió", "xem logo trên gắn lên tay áo phao như ảnh" (gửi một hoặc hai ảnh)',
+        '"Tự tạo ảnh áo thun trắng rồi gắn logo Gió lên ngực trái"',
+      ],
+      khong_dung: [
+        "Họ muốn xem logo trên các CHẤT LIỆU (da, mica, kim loại), không phải trên sản phẩm: tao_catalog",
+        "Ảnh kia là mẫu tham chiếu để làm logo THEO KIỂU đó: tao_logo_theo_mau",
+        "Không biết gắn hình nào (chưa có lượt ảnh nào, không nêu logo, không gửi ảnh logo) và nhóm không có thư mục khách: hoi_lai",
+      ],
+      vi_du: [
+        { noi: "(gửi ảnh áo) gắn mẫu 3 lên áo này, ngực trái", goi: { mau_so: [3], vi_tri: "ngực trái" } },
+        { noi: "(gửi ảnh logo) xem hình logo này gắn trên tay áo khoác gió", goi: { hinh_gui: true, san_pham: "áo khoác gió", vi_tri: "tay áo" } },
+        { noi: "(gửi ảnh logo và ảnh áo phao) xem logo trên gắn lên tay áo phao như ảnh", goi: { hinh_gui: true, san_pham: "áo phao", vi_tri: "tay áo" } },
+        { noi: "tự tạo ảnh túi vải bố rồi gắn logo gốc Gió lên", goi: { logo: "Gió", tu_tao: true, san_pham: "túi vải bố" } },
+      ],
+    },
+  },
+  {
+    name: "sua_thuong_hieu",
+    title: "Sửa tên thương hiệu trợ lý đọc sai",
+    description:
+      "Sửa tên THƯƠNG HIỆU của logo mà trợ lý vừa lưu từ ảnh trong cuộc chat này, khi người ra lệnh nói trợ lý đọc SAI tên. Không tạo lại ảnh, không tốn lượt: ảnh đang làm mang tên mới, ảnh đã xong được vẽ lại nhãn.",
+    inputSchema: obj({ ten_moi: str("Tên đúng họ nói.") }, ["ten_moi"]),
+    annotations: WRITES,
+    _meta: {
+      nhom: "sau_tao_anh",
+      ton_luot: "Không tốn lượt.",
+      can_anh: "Không dùng ảnh.",
+      khi_dung: ['Họ trả lời vào tin "Em đọc tên thương hiệu từ ảnh... là ..." của trợ lý: "tên đúng là X", "thương hiệu là X", "sửa lại thành X"'],
+      khong_dung: [
+        "Họ muốn làm cho một logo hay khách KHÁC: ra lệnh tạo ảnh tương ứng",
+        'Trợ lý vừa HỎI "logo này của thương hiệu nào" (chưa lưu logo, chưa làm gì) và họ trả lời tên: đó là phần còn thiếu của lệnh đang dở, gọi lại chính lệnh tạo ảnh đó kèm thuong_hieu',
+      ],
+      vi_du: [{ noi: "tên đúng là Gió Coffee", goi: { ten_moi: "Gió Coffee" } }],
+    },
+  },
+  {
+    name: "luu_yeu_thich",
+    title: "Lưu mẫu khách ưng vào thư mục Yêu thích",
+    description:
+      "Lưu (hoặc bỏ) mẫu khách ƯNG vào thư mục Yêu thích của khách, theo SỐ IN TRÊN ẢNH của lượt ảnh trợ lý gửi gần nhất: ảnh cách điệu thì lưu mẫu cách điệu, catalog thì lưu chất liệu, ảnh thiết kế thì lưu cả ảnh. Không tạo ảnh mới. Lần sau tao_theo_lich_su ưu tiên các mẫu này.",
+    inputSchema: obj({
+      mau: intList('Các số in trên ảnh họ nói. Bỏ trống khi họ nói "mẫu này" mà không nêu số.'),
+      chat_lieu: strList("Lưu thẳng chất liệu theo mã, không qua số."),
+      thuong_hieu: str("Chỉ khi họ nói kèm tên thương hiệu."),
+      phien: str("Mã P khi nói về ảnh của một phiên cũ thay cho lượt gần nhất."),
+      khach: str("Tên khách; trong nhóm bỏ trống."),
+      bo: bool("true = BỎ khỏi Yêu thích."),
+    }),
+    annotations: WRITES,
+    _meta: {
+      nhom: "sau_tao_anh",
+      ton_luot: "Không tốn lượt.",
+      can_anh: "Không dùng ảnh trong cuộc chat; dùng số trên lượt ảnh trợ lý đã gửi.",
+      khi_dung: ['Lượt ảnh gần nhất là ảnh CÁCH ĐIỆU hoặc THIẾT KẾ và họ nói "thích mẫu 3", "khách ưng số 2 và 5", "chốt mẫu này"', 'Họ nói rõ "lưu yêu thích", "thêm vào yêu thích", "bỏ mẫu 4 khỏi yêu thích"'],
+      khong_dung: ['Lượt ảnh gần nhất là CATALOG và họ chỉ nhắn số / nói ưng số nào mà không nói "yêu thích", "lưu lại": đó là chọn chất liệu để thiết kế (tao_thiet_ke_tu_catalog)', "Họ muốn XEM thư mục Yêu thích: chuyen_tro_ly"],
+      vi_du: [
+        { noi: "khách ưng mẫu 2 và 5", goi: { mau: [2, 5] } },
+        { noi: "bỏ mẫu 4 khỏi yêu thích", goi: { mau: [4], bo: true } },
+      ],
+    },
+  },
+  {
+    name: "gui_lai_anh",
+    title: "Gửi lại ảnh đã làm của một phiên cũ",
+    description: "Gửi lại vào cuộc chat các ảnh ĐÃ XONG của một phiên cũ. Không tạo mới, không tốn lượt.",
+    inputSchema: obj({ phien: str("Mã P của phiên, CHỈ lấy từ MÃ ĐÃ BIẾT trong bối cảnh, chép nguyên văn.") }, ["phien"]),
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    _meta: {
+      nhom: "sau_tao_anh",
+      ton_luot: "Không tốn lượt.",
+      can_anh: "Không dùng ảnh.",
+      khi_dung: ['"Gửi lại mẫu lần trước", "gửi lại ảnh catalog hôm qua" khi mã P của phiên đó ĐÃ có trong MÃ ĐÃ BIẾT'],
+      khong_dung: ["Chưa có mã P nào phù hợp trong MÃ ĐÃ BIẾT: chuyen_tro_ly (trợ lý tra lịch sử để lấy mã rồi gửi)", "Họ muốn ảnh MỚI theo kiểu cũ: tao_theo_lich_su"],
+      vi_du: [{ noi: "gửi lại ảnh phiên đó giúp em", goi: { phien: "P3" } }],
+    },
+  },
+  {
+    name: "xac_nhan",
+    title: "Đồng ý việc đang chờ xác nhận",
+    description: "Người ra lệnh ĐỒNG Ý việc đang chờ xác nhận (dòng ĐANG CHỜ XÁC NHẬN trong bối cảnh): hệ thống chạy đúng việc đó, với đúng tham số đã chốt lúc hỏi.",
+    inputSchema: obj({}),
+    annotations: CREATES,
+    _meta: {
+      nhom: "tao_anh",
+      ton_luot: "Bằng số lượt của việc đang chờ.",
+      can_anh: "Không dùng ảnh.",
+      khi_dung: ['Đang có việc chờ xác nhận và họ đồng ý bằng lời dài hơn một chữ "ok": "ừ em làm đi", "được, làm luôn nhé"'],
+      khong_dung: ["Không có việc nào đang chờ xác nhận", "Họ đồng ý NHƯNG muốn đổi gì đó: gọi lại lệnh tạo ảnh với tham số mới, không xac_nhan", "Lời của họ không rõ là đồng ý: hoi_lai"],
+      vi_du: [{ noi: "ừ em làm luôn đi", goi: {} }],
+    },
+  },
+  {
+    name: "huy",
+    title: "Bỏ việc đang chờ xác nhận",
+    description: "Người ra lệnh KHÔNG làm việc đang chờ xác nhận nữa. Không tốn lượt.",
+    inputSchema: obj({}),
+    annotations: WRITES,
+    _meta: {
+      nhom: "sau_tao_anh",
+      ton_luot: "Không tốn lượt.",
+      can_anh: "Không dùng ảnh.",
+      khi_dung: ['Đang có việc chờ xác nhận và họ bảo thôi: "thôi khỏi", "để sau", "đừng làm nữa"'],
+      khong_dung: ["Không có việc nào đang chờ xác nhận", "Họ muốn dừng một việc ĐANG CHẠY: hệ thống chưa dừng được việc đang chạy, bao_khong_lam_duoc"],
+      vi_du: [{ noi: "thôi để sau em ạ", goi: {} }],
+    },
+  },
+  {
+    name: "hoi_lai",
+    title: "Hỏi lại người ra lệnh một câu",
+    description:
+      "Đây là yêu cầu tạo ảnh nhưng CHƯA ĐỦ để làm đúng: thiếu thông tin mà cả hội thoại, ảnh lẫn hệ thống đều không tự suy ra được, hoặc lời của họ có hai cách hiểu cho ra kết quả khác nhau, hoặc ảnh hệ thống sẽ lấy không phải ảnh họ đang nói tới. Trợ lý gửi đúng câu hỏi này vào nhóm rồi chờ; chưa tốn lượt nào.",
+    inputSchema: obj({ cau_hoi: str('MỘT câu hỏi ngắn bằng tiếng Việt, xưng "em", gọi "anh/chị", nói rõ em đang hiểu thế nào và cần họ cho biết điều gì (hoặc cần họ gửi / reply ảnh nào). Không markdown, không emoji, không nhắc khách khác, không lộ mã nội bộ.') }, ["cau_hoi"]),
+    annotations: CONTROL,
+    _meta: {
+      nhom: "dieu_khien",
+      ton_luot: "Không tốn lượt.",
+      can_anh: "Không dùng ảnh.",
+      khi_dung: [
+        "Không rõ họ muốn việc nào trong hai việc cho kết quả khác nhau (catalog chất liệu hay gắn lên sản phẩm; làm theo mẫu hay thiết kế mới)",
+        "Lệnh cần ảnh mà Ảnh 1 không phải ảnh họ đang nói tới, hoặc không có ảnh nào đính kèm",
+        'Họ nói "mẫu 3" nhưng không có lượt ảnh nào để đối chiếu số',
+      ],
+      khong_dung: [
+        "Điều còn thiếu là thứ hệ thống tự lo: tên khách trong nhóm có thư mục khách, tên thương hiệu của logo mới (hệ thống tự đọc từ ảnh và tin nhắn, đọc không ra tự hỏi), logo nào khi thư mục chỉ có một logo, số phương án, loại chất liệu khi làm catalog",
+        "Đã đủ để làm đúng: đừng hỏi cho chắc, cứ gọi lệnh (hệ thống báo lại việc đã nhận, họ sửa được)",
+      ],
+      vi_du: [{ noi: "(ảnh mới nhất là ảnh áo) làm catalog cho logo này", goi: { cau_hoi: "Dạ, ảnh mới nhất em nhận được là ảnh chiếc áo, chưa phải ảnh logo. Anh/chị bấm trả lời vào đúng ảnh logo rồi tag em, hoặc gửi lại ảnh logo giúp em ạ." } }],
+    },
+  },
+  {
+    name: "bao_khong_lam_duoc",
+    title: "Nói thật là hệ thống chưa làm được việc này",
+    description:
+      "Họ nhờ một việc về ảnh mà KHÔNG mục nào trong bản khai làm được (ví dụ: tạo video hay ảnh động, sửa một ảnh chụp bất kỳ như xóa nền / làm nét / đổi màu, vẽ một logo hoàn toàn mới từ ý tưởng khi chưa có logo, dừng một việc đang chạy). Trợ lý nói thật, kèm việc gần nhất hệ thống làm được để họ chọn. Không cố ép yêu cầu vào một lệnh không đúng.",
+    inputSchema: obj(
+      { tra_loi: str('Câu trả lời ngắn bằng tiếng Việt, xưng "em", gọi "anh/chị": nói rõ việc đó em chưa làm được, rồi nêu MỘT hoặc HAI việc gần nhất em làm được. Không markdown, không emoji, không hứa điều hệ thống không có.') },
+      ["tra_loi"],
+    ),
+    annotations: CONTROL,
+    _meta: {
+      nhom: "dieu_khien",
+      ton_luot: "Không tốn lượt.",
+      can_anh: "Không dùng ảnh.",
+      khi_dung: ["Việc về ảnh nằm ngoài mọi mục của bản khai"],
+      khong_dung: ["Việc không liên quan tới ảnh (hỏi giá, tra khách, kiến thức): chuyen_tro_ly", "Việc có trong bản khai nhưng người ra lệnh có thể không đủ quyền hay hết hạn mức: cứ gọi lệnh, hệ thống tự kiểm và tự trả lời đúng lý do"],
+      vi_du: [{ noi: "làm video quay 360 độ cho logo này", goi: { tra_loi: "Dạ, em chưa làm được video ạ. Em làm được ảnh: catalog logo trên các chất liệu, hoặc gắn logo lên ảnh sản phẩm anh/chị gửi." } }],
+    },
+  },
+  {
+    name: "chuyen_tro_ly",
+    title: "Không phải yêu cầu tạo ảnh: giao cho trợ lý thường",
+    description:
+      "Lệnh này KHÔNG phải yêu cầu tạo ảnh, hoặc cần TRA CỨU trước rồi mới làm được: giao lại cho trợ lý thường của hệ thống, vốn làm được các việc khác (xem danh sách việc khác trong lời dặn). Bạn không trả lời thay.",
+    inputSchema: obj({ ly_do: str("Một câu: lệnh này thuộc việc gì.") }, ["ly_do"]),
+    annotations: CONTROL,
+    _meta: {
+      nhom: "dieu_khien",
+      ton_luot: "Không tốn lượt.",
+      can_anh: "Không dùng ảnh.",
+      khi_dung: [
+        "Hỏi giá, báo giá, lưu báo giá; tra khách, xem lịch sử, xem thư mục Yêu thích; hỏi tiến độ, hỏi hạn mức; hỏi về một chất liệu; hỏi kiến thức kỹ thuật; kịch bản chăm sóc nhóm; gửi mẫu Pinterest; chào hỏi, cảm ơn",
+        "Cần tra lịch sử để lấy mã phiên trước khi gửi lại ảnh cũ",
+      ],
+      khong_dung: [
+        "Bất kỳ yêu cầu nào muốn có ảnh mới: chọn một lệnh tạo ảnh, hoi_lai, hoặc bao_khong_lam_duoc",
+        "Họ trả lời câu trợ lý vừa hỏi cho một lệnh tạo ảnh đang dở (tên thương hiệu, loại sản phẩm, chọn logo nào): ghép câu trả lời với lệnh trước trong mạch việc rồi gọi lại lệnh đó đủ tham số",
+      ],
+      vi_du: [
+        { noi: "ảnh xong chưa em", goi: { ly_do: "Hỏi tiến độ." } },
+        { noi: "báo giá mẫu 3 rộng 5cm 1000 cái", goi: { ly_do: "Hỏi giá." } },
+      ],
+    },
+  },
+] as const;
+
+/** Tên ba lối ra của bước phân tích: không có lệnh thật tương ứng ở tools.ts. */
+export const CONTROL_TOOLS = { ask: "hoi_lai", cannot: "bao_khong_lam_duoc", pass: "chuyen_tro_ly" } as const;
+const CONTROL_NAMES: ReadonlySet<string> = new Set(Object.values(CONTROL_TOOLS));
+export const isControlTool = (name: string) => CONTROL_NAMES.has(name);
+
+/** Việc KHÁC của hệ thống (không tạo ảnh): để bước phân tích biết lệnh nào nên giao lại cho trợ lý thường. */
+export const OTHER_ABILITIES: readonly string[] = [
+  "Tra khách, xem lịch sử làm việc và thư mục Yêu thích của khách",
+  "Hỏi tiến độ các ảnh đang tạo, hỏi còn bao nhiêu lượt tạo ảnh",
+  "Tính giá, báo giá theo kích thước và số lượng, lưu báo giá",
+  "Xem thông tin một chất liệu theo mã (độ dày, màu, khổ, ảnh chất liệu)",
+  "Trả lời câu hỏi kỹ thuật và chính sách của xưởng",
+  "Tra lịch sử rồi gửi lại ảnh của phiên cũ, gửi ảnh các mẫu Pinterest khách đã thích",
+];
+
+/**
+ * Các mục của bản khai đưa cho bước phân tích trong một lượt: ba lối ra luôn có; lệnh thật chỉ khi người ra lệnh, bot và nơi
+ * nhắn được dùng lệnh đó (`allowed` = tên các lệnh của toolSpecsFor). Thứ tự giữ nguyên như bản khai, để phần đầu của yêu cầu gửi
+ * Anthropic giống nhau giữa các lượt (lưu đệm được).
+ */
+export function manifestFor(allowed: ReadonlySet<string>): McpTool[] {
+  return IMAGE_MANIFEST.filter((t) => isControlTool(t.name) || allowed.has(t.name));
+}
+
+/** Một dòng của mục "Dùng khi" / "Không dùng khi" / "Ví dụ" khi dựng lời mô tả cho AI. */
+const bullets = (items: readonly string[]) => items.map((i) => `  - ${i}`).join("\n");
+
+/**
+ * Lời mô tả đầy đủ của một mục cho AI đọc: Anthropic chỉ nhận name, description, input_schema, nên phần _meta của bản khai được
+ * viết thành chữ trong description.
+ */
+export function describeTool(t: McpTool): string {
+  const m = t._meta;
+  return [
+    `${t.title}. ${t.description}`,
+    `Tốn lượt: ${m.ton_luot}`,
+    `Ảnh: ${m.can_anh}`,
+    `Dùng khi:\n${bullets(m.khi_dung)}`,
+    `KHÔNG dùng khi:\n${bullets(m.khong_dung)}`,
+    `Ví dụ (lời nói → tham số, chưa kể phan_tich):\n${bullets(m.vi_du.map((v) => `"${v.noi}" → ${JSON.stringify(v.goi)}`))}`,
+  ].join("\n");
+}
+
+/** Vai của một ảnh đính kèm, do bước phân tích NHÌN ảnh rồi ghi lại. */
+export const IMAGE_KINDS = ["LOGO", "SAN_PHAM", "MAU_THAM_CHIEU", "ANH_TRO_LY_GUI", "KHAC"] as const;
+export type ImageKind = (typeof IMAGE_KINDS)[number];
+export const CONFIDENCE = ["cao", "vua", "thap"] as const;
+export type Confidence = (typeof CONFIDENCE)[number];
+
+/**
+ * Phần PHÂN TÍCH bắt buộc đứng đầu tham số của MỌI mục: AI phải viết ra mình hiểu gì và dựa vào đâu TRƯỚC khi điền tham số. Máy
+ * chủ đọc phần này để ghi nhật ký, để dùng vai của ảnh, và để hỏi xác nhận khi AI tự nhận là chưa chắc; rồi bỏ nó đi trước khi
+ * chạy lệnh thật.
+ */
+export const ANALYSIS_KEY = "phan_tich";
+
+/**
+ * Lược đồ của phần phân tích. Phần này lặp lại ở MỌI mục gửi cho AI nên chỉ giữ khuôn (kiểu, giá trị cho phép); lời giải thích
+ * từng ô nằm MỘT lần ở ANALYSIS_GUIDE, đưa vào lời dặn (viết đủ ở cả 14 mục thì riêng phần này đã chiếm gần nửa yêu cầu).
+ */
+export const ANALYSIS_SCHEMA: JsonProp = {
+  type: "object",
+  description: "Viết TRƯỚC các tham số khác, theo mục PHẦN PHÂN TÍCH của lời dặn.",
+  properties: {
+    yeu_cau: { type: "string" },
+    can_cu: { type: "string" },
+    anh: {
+      type: "array",
+      items: { type: "object", properties: { so: { type: "integer" }, la: { type: "string", enum: [...IMAGE_KINDS] }, mo_ta: { type: "string" } }, required: ["so", "la"], additionalProperties: false },
+    },
+    chac_chan: { type: "string", enum: [...CONFIDENCE] },
+  },
+  required: ["yeu_cau", "can_cu", "anh", "chac_chan"],
+  additionalProperties: false,
+};
+
+/** Lời giải thích từng ô của phần phân tích, từng dòng một, cho lời dặn của bước phân tích (analysis.ts). */
+export const ANALYSIS_GUIDE: readonly string[] = [
+  "- yeu_cau: một câu, người ra lệnh muốn có gì trong tay sau lệnh này.",
+  "- can_cu: lời nào trong lệnh, tin nào trong nhóm, điều gì nhìn thấy trong ảnh dẫn tới cách hiểu đó; và vì sao chọn mục này chứ không phải mục dễ nhầm với nó.",
+  '- anh: mỗi ảnh đính kèm một dòng {"so": số thứ tự của ảnh, "la": loại ảnh, "mo_ta": vài chữ tả ảnh (chữ đọc được trên ảnh, món đồ gì)}. Không có ảnh đính kèm thì mảng rỗng. Loại ảnh:',
+  "    LOGO = tệp logo, bản vẽ logo, hoặc ảnh chụp một hay nhiều nhãn / huy hiệu / hình in của CHÍNH khách này (thứ sẽ được đem làm, đem gắn). Ảnh chụp thì ghi ở mo_ta: có mấy logo, mỗi logo là gì, và vật thừa nào nằm quanh nó.",
+  "    SAN_PHAM = cả một món đồ (áo, túi, mũ, hộp...) hoặc người mặc / cầm món đó.",
+  "    MAU_THAM_CHIEU = tấm logo, nhãn, bảng hiệu thành phẩm của NƠI KHÁC, để làm theo kiểu đó.",
+  "    ANH_TRO_LY_GUI = ảnh catalog, ảnh cách điệu, ảnh thiết kế do trợ lý tạo.",
+  "    KHAC = ảnh chụp màn hình, tài liệu, ảnh không liên quan, hoặc không nhìn ra.",
+  '- chac_chan: "cao" = lời và ảnh khớp rõ với mục đã chọn. "vua" = hợp lý nhất nhưng có suy đoán. "thap" = còn một cách hiểu khác đáng kể; với lệnh tạo ảnh, hệ thống sẽ hỏi người ra lệnh xác nhận trước khi làm.',
+];
+
+/** Khai báo công cụ gửi cho AI (cùng khuôn với MCP): tên, lời mô tả đầy đủ, lược đồ tham số có phần phân tích đứng đầu. */
+export type AnalystTool = { name: string; description: string; inputSchema: JsonObjectSchema };
+
+export function toAnalystTools(tools: readonly McpTool[]): AnalystTool[] {
+  return tools.map((t) => ({
+    name: t.name,
+    description: describeTool(t),
+    inputSchema: { type: "object", properties: { [ANALYSIS_KEY]: ANALYSIS_SCHEMA, ...t.inputSchema.properties }, required: [ANALYSIS_KEY, ...(t.inputSchema.required ?? [])], additionalProperties: false },
+  }));
+}

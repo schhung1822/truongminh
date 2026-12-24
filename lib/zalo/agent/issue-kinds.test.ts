@@ -14,6 +14,10 @@ describe("ISSUE_KINDS", () => {
     expect([ISSUE_KINDS.BAD_FORMAT.visible, ISSUE_KINDS.DODGE.visible, ISSUE_KINDS.BAD_ARGS.visible, ISSUE_KINDS.WRONG_TOOL.visible]).toEqual([false, false, false, false]);
     expect([ISSUE_KINDS.CRASH.visible, ISSUE_KINDS.NOT_UNDERSTOOD.visible, ISSUE_KINDS.DODGE_FALLBACK.visible, ISSUE_KINDS.SEND_FAILED.visible]).toEqual([true, true, true, true]);
   });
+
+  it("bước phân tích yêu cầu tạo ảnh (D200) hỏng hoặc chưa chắc: người ra lệnh không thấy lỗi (trợ lý làm theo cách cũ, hoặc hỏi xác nhận)", () => {
+    expect([ISSUE_KINDS.ANALYSIS_FAILED.visible, ISSUE_KINDS.ANALYSIS_UNSURE.visible]).toEqual([false, false]);
+  });
 });
 
 describe("issueKindInfo", () => {

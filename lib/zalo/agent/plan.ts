@@ -64,6 +64,19 @@ export type PlanExec =
   /** logo chưa có trong hệ thống: lấy ảnh vừa gửi trong cuộc chat, tạo khách/thương hiệu/logo lúc chạy */
   | { kind: "catalog_new_logo"; imageMessageId: string; customerName: string; brandName: string; /** thư mục khách của nhóm (D171): có thì dùng đúng khách này, không tìm theo tên */ customerId?: string; mode: "ai" | "sheets" | "all"; sheetIds: string[] }
   /**
+   * catalog cho các logo nằm trong ẢNH CHỤP (D202): mỗi mục là một logo bước phân tích đã nhìn thấy. Lúc chạy, từng logo được cắt
+   * khỏi ảnh `imageMessageId` (vùng `region`, phần trăm của ảnh), vẽ lại sạch theo lời tả `describe` / `ignore`, lưu thành logo của
+   * thương hiệu `brandName`, rồi làm một catalog riêng. Mỗi logo một việc, một album.
+   */
+  | {
+      kind: "catalog_photo_logos";
+      items: { imageMessageId: string; brandName: string; describe: string; ignore: string; region: [number, number, number, number] | null; badge: boolean; clean: boolean }[];
+      customerName: string;
+      customerId?: string;
+      mode: "ai" | "sheets" | "all";
+      sheetIds: string[];
+    }
+  /**
    * `productIdeas` (D153): người ra lệnh xin ý tưởng thay vì nêu sản phẩm. Khóa là id chất liệu, giá trị là các sản phẩm AI
    * đề xuất cho chất liệu đó, mỗi sản phẩm một ảnh (thay cho các phương án của cùng một sản phẩm). Chốt sẵn ở đây để lúc người
    * ra lệnh đồng ý, bot làm đúng các sản phẩm đã nêu trong câu hỏi xác nhận.
@@ -88,6 +101,8 @@ export type PlanExec =
       colorFrom: "sample" | "logo";
       variants: number;
       note: string;
+      /** biến tấu logo theo bố cục của mẫu (D204); việc lập từ trước khi có kiểu này thì bỏ trống = giữ nguyên logo */
+      restyle?: boolean;
       /** câu nói bot đã lấy ảnh nào làm logo, ảnh nào làm mẫu; nhắc lại trong lời nhận việc vì không còn hỏi trước (D163) */
       picked?: string;
     }

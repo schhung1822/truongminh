@@ -54,6 +54,17 @@ export const zaloSettingsSchema = z.object({
   chatModel: z.string().trim().min(1, "Vui lòng nhập tên model chat.").max(100),
   /** Model chat dự phòng (D167): model chính quá tải hoặc lỗi hết cách thì thử model này. Trống = không dùng. Đọc ở lib/ai/fallback-model.ts. */
   chatFallbackModel: z.string().trim().max(100),
+  /**
+   * Phân tích yêu cầu tạo ảnh trước khi làm (D200): trong nhóm của tài khoản Zalo cá nhân, một model của Claude đọc hội thoại (kèm
+   * ảnh), đối chiếu với bản khai năng lực (lib/zalo/agent/mcp/manifest.ts) rồi mới chọn lệnh. Chỉ chạy khi hệ thống có khóa Anthropic (nhập ở Kết nối > Claude (Anthropic), D201).
+   */
+  requestAnalysis: z.boolean(),
+  /** Model làm bước phân tích đó: phải là model của Claude (gọi thẳng Anthropic, nhận công cụ kiểu chuẩn và nhìn được ảnh). */
+  analysisModel: z
+    .string()
+    .trim()
+    .max(100)
+    .regex(/^claude-/i, 'Model phân tích phải là model của Claude (tên bắt đầu bằng "claude-").'),
   /** Lệnh gõ nhanh nào đang dùng được (ghép nối /ghepnoi bật riêng ở công tắc Ghép nối). */
   enabledCommands: z.array(z.enum(["help", "status", "today", "reset"])),
   /** Số tin gần nhất AI đọc làm ngữ cảnh khi soạn nháp. */
@@ -108,6 +119,12 @@ export const zaloSettingsSchema = z.object({
     .max(GROUP_FEED_DAILY_MAX, `Tối đa ${GROUP_FEED_DAILY_MAX}.`),
   /** Màu của logo thành phẩm: "logo" = giữ màu logo của khách, "sample" = lấy màu của ảnh mẫu. */
   groupFeedColorFrom: z.enum(["logo", "sample"]),
+  /**
+   * LÀM THEO THIẾT KẾ CỦA MẪU (D205, cách của D204): logo của khách được sắp xếp lại theo bố cục của mẫu (tên vào chỗ tên của mẫu,
+   * biểu tượng vào chỗ biểu tượng của mẫu, giữ sọc, chấm, đường kẻ), miễn vẫn nhận ra thương hiệu. Tắt = giữ nguyên logo, chỉ lấy tấm
+   * và chất liệu của mẫu như trước D205. Dùng cho "mẫu mới" gửi nhóm và bài chăm sóc mang logo của khách.
+   */
+  groupFeedRestyle: z.boolean(),
   /**
    * Giờ gửi vào nhóm (D197), dạng "HH:MM" theo múi giờ hệ thống: ảnh vẽ xong nằm chờ, tới giờ thì mọi ảnh đang chờ của một nhóm đi chung
    * một album kèm một câu mở đầu. Để trống = vẽ xong gửi ngay.
@@ -165,6 +182,8 @@ export const ZALO_SETTING_DEFAULTS: ZaloSettings = {
   agentTagName: "",
   chatModel: "gpt-5-2",
   chatFallbackModel: "",
+  requestAnalysis: true, // chưa có khóa Anthropic thì bật cũng không làm gì: trợ lý chạy như trước
+  analysisModel: "claude-opus-5-6",
   enabledCommands: ["help", "status", "today", "reset"],
   contextMessages: 12,
   care: false,
@@ -183,6 +202,7 @@ export const ZALO_SETTING_DEFAULTS: ZaloSettings = {
   groupFeedText: DEFAULT_GROUP_FEED_TEXT,
   groupFeedDailyMax: DEFAULT_GROUP_FEED_DAILY,
   groupFeedColorFrom: "logo",
+  groupFeedRestyle: true,
   groupFeedSlots: DEFAULT_GROUP_FEED_SLOTS,
   groupGuestAccess: "FULL",
   groupGuestDailyImages: DEFAULT_GUEST_DAILY_IMAGES,

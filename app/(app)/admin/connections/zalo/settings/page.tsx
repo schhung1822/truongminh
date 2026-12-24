@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { anthropicReady } from "@/lib/ai/chat";
 import { requireAdmin } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { isZaloConfigured } from "@/lib/zalo";
+import { IMAGE_MANIFEST } from "@/lib/zalo/agent/mcp/manifest";
 import { loadAlertOverview } from "@/lib/zalo/alerts/overview";
 import { purgeState } from "@/lib/zalo/message-purge";
 import { unkeptStats } from "@/lib/zalo/personal/purge";
@@ -107,7 +109,13 @@ export default async function ZaloSettingsPage({ searchParams }: { searchParams:
           {section === "chuc-nang" && (
             <FeatureBoard groups={FEATURES} initial={Object.fromEntries(FEATURES.flatMap((g) => g.items.map((i) => [i.key, settings[i.key]])))} masterOn={settings.enabled} />
           )}
-          {section === "tro-ly" && <BotSettings initial={settings} tokenSet={configured} />}
+          {section === "tro-ly" && (
+            <BotSettings
+              initial={settings}
+              tokenSet={configured}
+              analysis={{ keyReady: await anthropicReady(), abilities: IMAGE_MANIFEST.map((t) => ({ name: t.name, title: t.title, group: t._meta.nhom, cost: t._meta.ton_luot })) }}
+            />
+          )}
           {section === "gui-anh" && <GroupsSettings initial={settings} tokenSet={configured} />}
           {section === "lenh" && <StaffSettings initial={settings} />}
           {section === "cham-soc" && <CareSettings initial={settings} tokenSet={configured} />}

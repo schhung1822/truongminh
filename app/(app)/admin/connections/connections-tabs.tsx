@@ -12,6 +12,7 @@ const TABS: Tab[] = [
   { href: "/admin/connections/extension", label: "Extension Facebook", who: "fb", platform: "facebook" },
   { href: "/admin/connections/pinterest", label: "Pinterest", who: "admin", platform: "pinterest" },
   { href: "/admin/connections/kie", label: "Kie.ai", who: "admin", platform: "kie" },
+  { href: "/admin/connections/anthropic", label: "Claude (Anthropic)", who: "admin", platform: "anthropic" },
   { href: "/admin/connections/zalo", label: "Zalo", who: "all", platform: "zalo" },
 ];
 

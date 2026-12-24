@@ -14,7 +14,7 @@ export const ISSUE_KINDS = {
   AI_UNREACHABLE: {
     label: "Không gọi được AI",
     visible: true,
-    advice: "Mở chi tiết để đọc lỗi gốc. Kiểm tra token của nhà cung cấp còn không (kie.ai hoặc Anthropic) và tên model chat ở Trợ lý AI (bấm Thử AI). Lỗi mạng lẻ tẻ thì bỏ qua; lỗi 5xx kéo dài là nhà cung cấp đang sập, nên đặt model dự phòng ở nhà cung cấp khác.",
+    advice: "Mở chi tiết để đọc lỗi gốc. Kiểm tra token của nhà cung cấp còn không (kie.ai hoặc Anthropic), khóa Anthropic ở Hệ thống > Kết nối > Claude (Anthropic) và tên model chat ở Trợ lý AI (bấm Thử AI). Lỗi mạng lẻ tẻ thì bỏ qua; lỗi 5xx kéo dài là nhà cung cấp đang sập, nên đặt model dự phòng ở nhà cung cấp khác.",
   },
   NOT_UNDERSTOOD: {
     label: "AI trả lời sai quy ước, bot báo chưa hiểu",
@@ -75,6 +75,18 @@ export const ISSUE_KINDS = {
     label: "AI đưa tham số sai cho lệnh",
     visible: false,
     advice: "Bot đã báo lại để AI sửa. Nếu một lệnh hay bị sai cùng một tham số thì mô tả lệnh đó cần viết rõ hơn.",
+  },
+  ANALYSIS_FAILED: {
+    label: "Bước phân tích bằng Claude không chạy được (trợ lý làm theo cách cũ)",
+    visible: false,
+    advice:
+      "Trợ lý vẫn trả lời bằng model chat thường nên người ra lệnh không thấy lỗi, nhưng lệnh đó KHÔNG được phân tích trước. Đọc chi tiết: sai khóa Anthropic (Hệ thống > Kết nối > Claude (Anthropic), bấm Kiểm tra kết nối), tài khoản Anthropic hết tiền, sai tên model phân tích (Trợ lý AI > Phân tích yêu cầu tạo ảnh, bấm Thử AI), hoặc Anthropic quá tải. Lẻ tẻ thì bỏ qua; liên tục thì sửa cấu hình.",
+  },
+  ANALYSIS_UNSURE: {
+    label: "Lệnh tạo ảnh chưa chắc chắn, trợ lý hỏi xác nhận trước khi làm",
+    visible: false,
+    advice:
+      "Bước phân tích tự nhận chưa chắc về lệnh, hoặc cho rằng tin đó không phải yêu cầu tạo ảnh mà trợ lý thường vẫn định tạo ảnh: trợ lý đã hỏi lại thay vì làm luôn, chưa tốn lượt nào. Xem câu lệnh và phần phân tích ở chi tiết; cùng một kiểu câu hay bị thì bản khai năng lực (lib/zalo/agent/mcp/manifest.ts) cần thêm ví dụ cho kiểu câu đó.",
   },
 } as const satisfies Record<string, { label: string; visible: boolean; advice: string }>;
 

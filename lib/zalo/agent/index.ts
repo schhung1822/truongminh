@@ -2,7 +2,8 @@ import "server-only";
 import type { ZaloContact } from "@/generated/prisma/client";
 import type { ZaloBotAccess } from "@/generated/prisma/enums";
 import type { SessionUser } from "@/lib/auth/dal";
-import { getChatProvider, type ChatProvider } from "@/lib/ai/chat";
+import { isAnthropicModel } from "@/lib/ai/anthropic-chat";
+import { anthropicReady, getChatProvider, type ChatProvider } from "@/lib/ai/chat";
 import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import { batchSummary } from "@/lib/favorites/pick";
@@ -19,7 +20,8 @@ import { runAssistantTurn } from "./loop";
 import { isContinuous, sampleRanges, startsWithTag, stripTag, tagNames } from "./parse";
 import { sayToChat } from "./tasks";
 import { loadThread, saveThread } from "./thread";
-import { catalogImagesOf, freshImageCount, lastCatalogTask, lastSentBatch, latestImageMessage, type AskerContact, type ToolCtx } from "./tools";
+import { catalogBatch } from "./photo-logos";
+import { catalogImagesOf, freshImageCount, lastCatalogTask, lastSentBatch, latestImageMessage, recentCatalogs, type AskerContact, type ToolCtx } from "./tools";
 import { coCommanders, GROUP_THREAD_KEY, notePerson } from "../personal/commander";
 import type { Commander } from "../personal/commander-load";
 import { IMAGE_FRESH_MS, LOST_IMAGE_NOW } from "./image-note";
@@ -254,6 +256,12 @@ export async function runForStaff(
     freshImageCount(chat, staff, IMAGE_FRESH_MS).catch(() => 0),
   ]);
   const catalogImages = lastCatalog ? await catalogImagesOf(lastCatalog.sessionId) : [];
+  // vừa có catalog của nhiều logo cùng đợt (D202): bước phân tích phải biết để "số 3" không rơi nhầm vào catalog làm sau cùng. Lỗi thì coi như chỉ có một.
+  const recentCatalogBrands = lastCatalog
+    ? catalogBatch(await recentCatalogs(chat.chatId).catch(() => []))
+        .map((c) => c.brandName)
+        .filter(Boolean)
+    : [];
   // tên nhóm do quản trị viên đặt (nhóm mới nhận ra có tên tạm "Nhóm mới (...)" thì coi như chưa đặt)
   const groupName = group && !/^Nhóm mới/.test(group.name) ? group.name.replace(/\s+/g, " ").trim().slice(0, 150) || null : null;
 
@@ -275,6 +283,9 @@ export async function runForStaff(
     await runAssistantTurn({
       chat: chatProvider,
       model: s.chatModel,
+      // Phân tích yêu cầu tạo ảnh trước khi làm (D200): chỉ trong nhóm của tài khoản Zalo cá nhân, nơi trợ lý thấy mọi tin và mọi
+      // ảnh của nhóm nên dễ hiểu nhầm nhất. Cần công tắc bật và hệ thống đã có khóa Anthropic (nhập ở Kết nối > Claude, D201); thiếu thì chạy như trước.
+      analysis: isGroup && !!chat.accountId && s.requestAnalysis && isAnthropicModel(s.analysisModel) && (await anthropicReady()) ? { model: s.analysisModel } : null,
       ctx,
       text,
       image: image && !!input.text,
@@ -293,6 +304,7 @@ export async function runForStaff(
         groupContext,
         folder: folder ? { name: folder.name, lines: folderLines(folder.info, (d) => new Intl.DateTimeFormat("vi-VN", { timeZone: getEnv().APP_TIMEZONE, day: "2-digit", month: "2-digit" }).format(d)) } : null,
         lastCatalogImages: catalogImages.length,
+        recentCatalogBrands,
         lastCatalogSamples: isContinuous(catalogImages) ? { ranges: sampleRanges(catalogImages), count: catalogImages.reduce((n, i) => n + i.cells.length, 0) } : null,
         lastBatch: batchSummary(sentBatch),
         sheetNames: sheets.map((sh) => sh.name),

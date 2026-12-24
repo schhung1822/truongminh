@@ -306,6 +306,7 @@ export async function generateCarePlan(groupId: string, opts?: { includeToday?: 
       posts: created,
       actorId: opts?.actorId,
       colorFrom: s.groupFeedColorFrom,
+      restyle: s.groupFeedRestyle,
       dailyMax: s.careLogoDailyMax,
       write: async (instruction) => {
         const w = await writeCarePost({ groupId, instruction });

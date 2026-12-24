@@ -15,7 +15,7 @@ vi.mock("@/lib/zalo", () => ({ getChatClient: vi.fn() }));
 vi.mock("@/lib/zalo/settings", () => ({ getZaloSettings: vi.fn() }));
 vi.mock("@/lib/zalo/agent/tasks", () => ({ startTaskWatch: vi.fn(), runFeedAlbums: vi.fn() }));
 vi.mock("@/lib/zalo/agent/issues", () => ({ logIssue: vi.fn().mockResolvedValue(undefined) }));
-vi.mock("@/lib/jobs/ref-logo", () => ({ createRefLogoSessions: vi.fn(), createRefLogoGroupSession: vi.fn(), createRefLogoMixSession: vi.fn() }));
+vi.mock("@/lib/jobs/ref-logo", () => ({ createRefLogoSessions: vi.fn(), createRefLogoGroupSession: vi.fn(), createRefLogoMixSession: vi.fn(), createRefLogoRestyleSetSession: vi.fn() }));
 vi.mock("@/lib/jobs/pieces", () => ({ detectPieces: vi.fn(), saveCrops: vi.fn() }));
 vi.mock("@/lib/jobs/throttle", () => ({ once: <T,>(_k: string, fn: () => Promise<T>) => fn() }));
 vi.mock("@/lib/imaging/ref-image", () => ({ normalizeRefImage: vi.fn(async () => ({ jpeg: Buffer.from("norm") })) }));
@@ -26,7 +26,7 @@ vi.mock("@/lib/storage", () => ({ getStorage: () => ({ put }) }));
 
 import { db } from "@/lib/db";
 import { detectPieces, saveCrops } from "@/lib/jobs/pieces";
-import { createRefLogoGroupSession, createRefLogoMixSession, createRefLogoSessions } from "@/lib/jobs/ref-logo";
+import { createRefLogoGroupSession, createRefLogoMixSession, createRefLogoRestyleSetSession, createRefLogoSessions } from "@/lib/jobs/ref-logo";
 import { getChatClient } from "@/lib/zalo";
 import { logIssue } from "@/lib/zalo/agent/issues";
 import { runFeedAlbums, startTaskWatch } from "@/lib/zalo/agent/tasks";
@@ -76,6 +76,7 @@ beforeEach(() => {
   vi.mocked(createRefLogoSessions).mockImplementation(async (_u, input) => ({ sessionIds: [`s-${input.logoIds[0]}`] }));
   vi.mocked(createRefLogoGroupSession).mockImplementation(async (_u, input) => ({ sessionId: `g-${input.logoIds.join("-")}` }));
   vi.mocked(createRefLogoMixSession).mockResolvedValue({ sessionId: "mix1" });
+  vi.mocked(createRefLogoRestyleSetSession).mockImplementation(async (_u, input) => ({ sessionId: `set-${input.logoIds.join("-")}` }));
   vi.mocked(detectPieces).mockResolvedValue(sheetOf(1));
   vi.mocked(saveCrops).mockImplementation(async (_key, _brand, boxes) => boxes.map((b) => `crop-${Math.round(b[1] * 10)}`));
 });
@@ -225,6 +226,57 @@ describe("runGroupFeed", () => {
     expect(vi.mocked(createRefLogoSessions).mock.calls[0][1]).toMatchObject({ logoIds: ["l1"], materialIds: [], variants: 1, colorFrom: "logo", note: "" });
     expect(m.zaloBotTask.create.mock.calls[0][0].data).toMatchObject({ logoId: "l1", sessionId: "s-l1" });
     expect(m.pinterestGroupDelivery.update).toHaveBeenCalledWith({ where: { id: "r1" }, data: { logos: 1 } });
+  });
+
+  describe("làm theo thiết kế của mẫu (D205, cài đặt groupFeedRestyle)", () => {
+    const on = (over: Record<string, unknown> = {}) => settingsOf({ groupFeedRestyle: true, ...over }) as never;
+
+    it("thư mục một logo: ảnh một logo kiểu biến tấu, hạn mức trừ 1", async () => {
+      m.brand.findMany.mockResolvedValue([{ id: "b1", name: "Emporio Armani", logos: [{ id: "l1", createdAt: new Date("2026-12-14") }] }]);
+      pending([row]);
+      expect((await runGroupFeed(on())).started).toBe(1);
+      expect(vi.mocked(createRefLogoSessions).mock.calls[0][1]).toMatchObject({ logoIds: ["l1"], materialIds: [], variants: 1, colorFrom: "logo", note: "", restyle: true });
+      expect(createRefLogoRestyleSetSession).not.toHaveBeenCalled();
+      expect(createRefLogoGroupSession).not.toHaveBeenCalled();
+    });
+
+    it("thư mục nhiều logo: MỖI LOGO MỘT ẢNH trong một phiên, một việc (một album), không dùng ảnh gộp, hạn mức trừ theo số logo", async () => {
+      pending([row]);
+      expect((await runGroupFeed(on())).started).toBe(3);
+      expect(createRefLogoGroupSession).not.toHaveBeenCalled();
+      expect(createRefLogoSessions).not.toHaveBeenCalled();
+      const input = vi.mocked(createRefLogoRestyleSetSession).mock.calls[0][1];
+      expect(input.logoIds).toEqual(["l2", "l3", "l1"]);
+      expect(input.colorFrom).toBe("logo");
+      expect(input.samplePath).toMatch(/^mockups\/b2\/refs\//);
+      expect(m.zaloBotTask.create).toHaveBeenCalledTimes(1);
+      expect(m.zaloBotTask.create.mock.calls[0][0].data).toMatchObject({ feedId: "r1", logoId: "l2", sessionId: "set-l2-l3-l1" });
+      expect(m.pinterestGroupDelivery.update).toHaveBeenCalledWith({ where: { id: "r1" }, data: { logos: 3 } });
+    });
+
+    it("không đủ lượt cho mỗi logo một ảnh: để dòng chờ, không chiếm dòng, không vẽ", async () => {
+      vi.mocked(feedImagesLast24h).mockResolvedValue(28);
+      pending([row]);
+      expect((await runGroupFeed(on({ groupFeedDailyMax: 30 }))).started).toBe(0);
+      expect(createRefLogoRestyleSetSession).not.toHaveBeenCalled();
+      expect(m.pinterestGroupDelivery.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("pin là bảng nhiều mẫu: vẫn dùng ảnh ghép nhiều kiểu của D193, số ảnh như cũ", async () => {
+      pinWith("bang-2-mau-bien-tau");
+      vi.mocked(detectPieces).mockResolvedValue(sheetOf(2));
+      pending([row]);
+      expect((await runGroupFeed(on())).started).toBe(1);
+      expect(createRefLogoMixSession).toHaveBeenCalledTimes(1);
+      expect(createRefLogoRestyleSetSession).not.toHaveBeenCalled();
+    });
+
+    it("tắt cài đặt: giữ nguyên logo như trước, một logo không bật biến tấu", async () => {
+      m.brand.findMany.mockResolvedValue([{ id: "b1", name: "Emporio Armani", logos: [{ id: "l1", createdAt: new Date("2026-12-14") }] }]);
+      pending([row]);
+      await runGroupFeed(settingsOf({ groupFeedRestyle: false }) as never);
+      expect(vi.mocked(createRefLogoSessions).mock.calls[0][1].restyle).toBe(false);
+    });
   });
 
   it("dùng nguồn màu trong cài đặt", async () => {

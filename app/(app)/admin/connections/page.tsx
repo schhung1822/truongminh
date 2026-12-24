@@ -3,6 +3,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowRightIcon } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { isAnthropicModel } from "@/lib/ai/anthropic-chat";
+import { resolveAnthropicKey } from "@/lib/ai/anthropic-key";
 import { requireAdmin, requireUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { getEnv, getPinterestConfig } from "@/lib/env";
@@ -32,7 +34,7 @@ export default async function ConnectionsOverviewPage() {
   await requireAdmin();
 
   const env = getEnv();
-  const [fbByStatus, tokens, onlineTokens, extWarnings, pinterest, credits, bots, zaloAccounts, zalo] = await Promise.all([
+  const [fbByStatus, tokens, onlineTokens, extWarnings, pinterest, credits, bots, zaloAccounts, zalo, claudeKey] = await Promise.all([
     db.fbAccount.groupBy({ by: ["status"], _count: { _all: true } }),
     db.extToken.count({ where: { revokedAt: null } }),
     db.extToken.count({ where: { revokedAt: null, lastSeenAt: { gte: ago(ONLINE_WINDOW_MS) } } }),
@@ -42,6 +44,7 @@ export default async function ConnectionsOverviewPage() {
     db.zaloBot.findMany({ select: { isActive: true, lastError: true } }),
     db.zaloAccount.findMany({ select: { status: true } }),
     getZaloSettings(),
+    resolveAnthropicKey(),
   ]);
 
   // Extension Facebook
@@ -100,6 +103,28 @@ export default async function ConnectionsOverviewPage() {
           : [`Số dư ${credits.toLocaleString("vi-VN")} token`, `Khoảng $${(credits * USD_PER_CREDIT).toFixed(2)}`],
   };
 
+  // Claude (Anthropic): chỉ nhìn khóa đang có, không gọi Anthropic mỗi lần mở trang (nút Kiểm tra kết nối ở trang của mục này)
+  const claudeUses = [zalo.requestAnalysis ? zalo.analysisModel : "", zalo.chatModel, zalo.chatFallbackModel].filter((m) => isAnthropicModel(m));
+  const claude: Summary = {
+    href: "/admin/connections/anthropic",
+    platform: "anthropic",
+    title: "Claude (Anthropic)",
+    purpose: "Model Claude phân tích yêu cầu tạo ảnh trong nhóm Zalo và làm trợ lý chat khi chọn model claude-...",
+    ...(!claudeKey.source
+      ? claudeKey.broken
+        ? { tone: "error", status: "Khóa đã lưu không đọc được" }
+        : { tone: "off", status: "Chưa có khóa" }
+      : env.IMAGE_PROVIDER !== "kie"
+        ? { tone: "off", status: "Đang dùng AI giả" }
+        : claudeKey.broken
+          ? { tone: "warn", status: "Cần dán lại khóa" }
+          : { tone: "ok", status: "Đã có khóa" }),
+    facts: [
+      claudeKey.source === "web" ? `Khóa nhập trên web (…${claudeKey.hint})` : claudeKey.source === "env" ? `Khóa trong .env (…${claudeKey.hint})` : "Nhập khóa để dùng model claude-...",
+      claudeUses.length > 0 ? `Đang dùng cho ${[...new Set(claudeUses)].join(", ")}` : "Chưa có việc nào chọn model claude-...",
+    ],
+  };
+
   // Zalo
   const activeBots = bots.filter((b) => b.isActive).length + (env.ZALO_BOT_TOKEN ? 1 : 0);
   const botErrors = bots.filter((b) => b.isActive && b.lastError).length;
@@ -127,7 +152,7 @@ export default async function ConnectionsOverviewPage() {
 
   return (
     <ul className="grid gap-4 md:grid-cols-2">
-      {(FB_LEAD_ENABLED ? [extension, pin, kie, zaloCard] : [pin, kie, zaloCard]).map((c) => (
+      {(FB_LEAD_ENABLED ? [extension, pin, kie, claude, zaloCard] : [pin, kie, claude, zaloCard]).map((c) => (
         <li key={c.href}>
           <Card className="h-full">
             <CardHeader>

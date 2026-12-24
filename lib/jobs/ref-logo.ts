@@ -12,7 +12,7 @@ import { getStorage } from "@/lib/storage";
 import { isRefImageKey } from "@/lib/storage/keys";
 import type { BuiltImage } from "./built";
 import { assertQuota, todayKey } from "./limits";
-import { getRefLogoGroupIds, type LayoutSnapshot } from "./snapshot";
+import { getRefLogoGroupIds, getRefLogoOwnIds, type LayoutSnapshot } from "./snapshot";
 
 /**
  * LÀM LOGO THEO MẪU THAM CHIẾU (docs/DECISIONS.md D146): người dùng tải lên MỘT ảnh mẫu logo thành phẩm khách thích, chọn
@@ -48,9 +48,16 @@ export function buildRefLogoImage(input: {
   colorFrom: RefColorSource;
   note: string;
   settings: Settings;
+  /** biến tấu logo theo bố cục của mẫu (D204); chỉ có tác dụng khi không chọn chất liệu của xưởng */
+  restyle?: boolean;
+  /** tên thương hiệu của logo: kiểu biến tấu phải viết lại tên nên đưa sẵn chính tả cho AI (thử thật: không đưa thì viết sai, bịa chữ) */
+  brandName?: string;
+  /** bộ "mỗi logo một ảnh" (D205): ảnh này vẽ logo nào, ghi vào bản chụp vì có thể không phải logo của phiên */
+  logoId?: string;
 }): { error: string } | { data: BuiltImage } {
   const { material, settings } = input;
   if (material && !material.referencePath) return { error: `Chất liệu ${material.code} chưa có ảnh tham chiếu nên chưa dùng được.` };
+  const restyle = !!input.restyle && !material;
 
   const snapshot: LayoutSnapshot = {
     cols: 1,
@@ -63,7 +70,7 @@ export function buildRefLogoImage(input: {
       productType: "",
       styleName: input.variants > 1 ? `${REF_STYLE_NAME} · phương án ${input.variantIndex + 1}` : REF_STYLE_NAME,
       note: input.note,
-      refLogo: { samplePath: input.samplePath, colorFrom: input.colorFrom },
+      refLogo: { samplePath: input.samplePath, colorFrom: input.colorFrom, ...(restyle ? { restyle: true } : {}), ...(input.logoId ? { logoIds: [input.logoId] } : {}) },
     },
   };
 
@@ -73,10 +80,11 @@ export function buildRefLogoImage(input: {
       materialId: material?.id ?? null,
       variantIndex: input.variantIndex,
       layoutSnapshot: snapshot as unknown as Prisma.InputJsonValue,
-      promptUsed: renderRefLogoPrompt({ material, colorFrom: input.colorFrom, note: input.note }),
+      promptUsed: renderRefLogoPrompt({ material, colorFrom: input.colorFrom, note: input.note, restyle, brandName: input.brandName }),
       model: settings.imageModel,
       resolution: settings.designResolution,
-      aspectRatio: pieceAspect(input.logo.width, input.logo.height),
+      // biến tấu: dáng tấm theo MẪU chứ không theo logo, nên dùng khung vuông cho tấm dáng nào cũng vừa
+      aspectRatio: restyle ? "1:1" : pieceAspect(input.logo.width, input.logo.height),
     },
   };
 }
@@ -87,7 +95,7 @@ export function buildRefLogoImage(input: {
  */
 export async function createRefLogoSessions(
   user: SessionUser,
-  input: { logoIds: string[]; samplePath: string; materialIds: string[]; variants: number; colorFrom: string; note: string },
+  input: { logoIds: string[]; samplePath: string; materialIds: string[]; variants: number; colorFrom: string; note: string; restyle?: boolean },
 ): Promise<{ error?: string; sessionIds?: string[] }> {
   const logoIds = [...new Set(input.logoIds)];
   const materialIds = [...new Set(input.materialIds)];
@@ -98,7 +106,7 @@ export async function createRefLogoSessions(
   if (invalid) return { error: invalid };
 
   const [logoRows, materialRows, settings] = await Promise.all([
-    db.logo.findMany({ where: { id: { in: logoIds } }, select: { id: true, brandId: true, width: true, height: true } }),
+    db.logo.findMany({ where: { id: { in: logoIds } }, select: { id: true, brandId: true, width: true, height: true, brand: { select: { name: true } } } }),
     materialIds.length > 0 ? db.material.findMany({ where: { id: { in: materialIds }, isActive: true, referencePath: { not: null } } }) : [],
     getSettings(),
   ]);
@@ -124,7 +132,7 @@ export async function createRefLogoSessions(
     const built: BuiltImage[] = [];
     for (const material of slots) {
       for (let v = 0; v < input.variants; v++) {
-        const r = buildRefLogoImage({ logo, material, variantIndex: v, variants: input.variants, imageNumber: built.length + 1, samplePath: input.samplePath, colorFrom, note, settings });
+        const r = buildRefLogoImage({ logo, material, variantIndex: v, variants: input.variants, imageNumber: built.length + 1, samplePath: input.samplePath, colorFrom, note, settings, restyle: input.restyle, brandName: logo.brand.name });
         if ("error" in r) return { error: r.error };
         built.push(r.data);
       }
@@ -154,6 +162,56 @@ export async function createRefLogoSessions(
     return ids;
   });
   return { sessionIds };
+}
+
+/**
+ * Tạo MỘT phiên "MỖI LOGO MỘT ẢNH" kiểu biến tấu theo mẫu (D205): 2 đến REF_GROUP_MAX_LOGOS logo của cùng một khách (khác thương hiệu
+ * cũng được), mỗi logo một ảnh riêng làm theo thiết kế của mẫu bằng đúng lời dặn một logo của D204. Dùng cho "mẫu mới" gửi nhóm Zalo khi
+ * thư mục khách có từ hai logo: thử model thật cho thấy vẽ chung nhiều tấm biến tấu trong MỘT ảnh thì 3/6 lượt còn dính biểu tượng của
+ * thương hiệu trong mẫu hoặc bịa biểu tượng, còn mỗi logo một ảnh thì không. Cả bộ nằm trong một phiên gắn với logo đầu tiên nên vào
+ * nhóm thành một album; logo của từng ảnh ghi ở snapshot.design.refLogo.logoIds. Mỗi ảnh tính một lượt dùng.
+ */
+export async function createRefLogoRestyleSetSession(
+  user: SessionUser,
+  input: { logoIds: string[]; samplePath: string; colorFrom: string },
+): Promise<{ error?: string; sessionId?: string }> {
+  const logoIds = [...new Set(input.logoIds)];
+  const colorFrom: RefColorSource = isRefColorSource(input.colorFrom) ? input.colorFrom : "sample";
+  if (logoIds.length < 2) return { error: "Bộ mỗi logo một ảnh cần ít nhất hai logo." };
+  if (logoIds.length > REF_GROUP_MAX_LOGOS) return { error: `Một bộ tối đa ${REF_GROUP_MAX_LOGOS} logo.` };
+
+  const [rows, settings] = await Promise.all([
+    db.logo.findMany({ where: { id: { in: logoIds } }, select: { id: true, brandId: true, width: true, height: true, brand: { select: { name: true, customerId: true } } } }),
+    getSettings(),
+  ]);
+  const logos = logoIds.map((id) => rows.find((l) => l.id === id)).filter((l): l is NonNullable<typeof l> => !!l);
+  if (logos.length !== logoIds.length) return { error: "Không tìm thấy một logo đã chọn." };
+  if (logos.some((l) => l.brand.customerId !== logos[0].brand.customerId)) return { error: "Các logo làm chung một bộ phải thuộc cùng một khách." };
+  if (!isRefImageKey(input.samplePath, logos[0].brandId)) return { error: "Vui lòng tải lên ảnh mẫu tham chiếu." };
+  if (!(await getStorage().exists(input.samplePath))) return { error: "Ảnh mẫu tham chiếu chưa được lưu. Hãy tải ảnh mẫu lên lại." };
+
+  const quotaError = await assertQuota(user, logos.length);
+  if (quotaError) return { error: quotaError };
+
+  const built: BuiltImage[] = [];
+  for (const [i, logo] of logos.entries()) {
+    const r = buildRefLogoImage({ logo, material: null, variantIndex: 0, variants: 1, imageNumber: i + 1, samplePath: input.samplePath, colorFrom, note: "", settings, restyle: true, brandName: logo.brand.name, logoId: logo.id });
+    if ("error" in r) return { error: r.error };
+    built.push(r.data);
+  }
+  const day = todayKey();
+  const sessionId = await db.$transaction(async (tx) => {
+    const session = await tx.consultSession.create({ data: { type: "DESIGN", logoId: logos[0].id, variantsPerMaterial: 1, note: null, createdById: user.id } });
+    for (const data of built) {
+      const image = await tx.generatedImage.create({ data: { ...data, sessionId: session.id, createdById: user.id } });
+      await tx.usageLog.create({ data: { userId: user.id, imageId: image.id, kind: "DESIGN", day } });
+    }
+    // không ghi `logoIds` ở phiên: đó là dấu của ảnh gộp (nhiều logo chung MỘT ảnh), còn đây mỗi ảnh một logo
+    const mode = { refLogo: { samplePath: input.samplePath, colorFrom, batch: [session.id] } };
+    await tx.consultSession.update({ where: { id: session.id }, data: { aiAnalysis: mode as unknown as Prisma.InputJsonValue } });
+    return session.id;
+  });
+  return { sessionId };
 }
 
 const GROUP_NOTE_MAX = 50;
@@ -366,9 +424,8 @@ export async function createRefLogoMixSession(
  * còn lại (ảnh thường, hoặc các logo cùng một thương hiệu) trả về `fallback` là tên thương hiệu của logo gắn với phiên.
  */
 export async function refLogoBrandLabel(layoutSnapshot: unknown, fallback: string): Promise<string> {
-  // ảnh ghép nhiều kiểu (D193) có thể chỉ vẽ MỘT logo không phải logo của phiên: vẫn phải ghi theo logo trên ảnh
-  const ref = (layoutSnapshot as LayoutSnapshot | null)?.design?.refLogo;
-  const ids = ref?.styles?.length ? (ref.logoIds ?? []) : getRefLogoGroupIds(layoutSnapshot as LayoutSnapshot);
+  // ảnh ghép nhiều kiểu (D193) và bộ "mỗi logo một ảnh" (D205) có thể chỉ vẽ MỘT logo không phải logo của phiên: vẫn phải ghi theo logo trên ảnh
+  const ids = getRefLogoOwnIds(layoutSnapshot as LayoutSnapshot | null);
   if (!ids?.length) return fallback;
   const rows = await db.logo.findMany({ where: { id: { in: ids } }, select: { id: true, brand: { select: { name: true } } } });
   const names = [...new Set(ids.flatMap((id) => rows.find((r) => r.id === id)?.brand.name ?? []))];
@@ -432,16 +489,21 @@ export async function rebuildRefLogoImage(old: {
       return { data: { ...data, layoutSnapshot: keepLabelChoice(data.layoutSnapshot, snap) } };
     }
   }
-  const [session, material, settings] = await Promise.all([
-    db.consultSession.findUnique({ where: { id: old.sessionId }, select: { note: true, variantsPerMaterial: true, logo: { select: { width: true, height: true } } } }),
+  // bộ "mỗi logo một ảnh" (D205): ảnh ghi đúng một logo của riêng nó, có thể không phải logo của phiên
+  const ownId = !groupIds && ref.logoIds?.length === 1 ? ref.logoIds[0] : null;
+  const [session, material, settings, own] = await Promise.all([
+    db.consultSession.findUnique({ where: { id: old.sessionId }, select: { note: true, variantsPerMaterial: true, logo: { select: { width: true, height: true, brand: { select: { name: true } } } } } }),
     old.materialId ? db.material.findUnique({ where: { id: old.materialId } }) : null,
     getSettings(),
+    ownId ? db.logo.findUnique({ where: { id: ownId }, select: { width: true, height: true, brand: { select: { name: true } } } }) : null,
   ]);
   if (!session) return { error: "Không còn dữ liệu để tạo lại ảnh này." };
   if (old.materialId && !material) return { error: "Chất liệu của ảnh này đã bị xóa." };
+  if (ownId && !own) return { error: "Logo của ảnh này đã bị xóa nên không tạo lại được." };
+  const logo = own ?? session.logo;
 
   const built = buildRefLogoImage({
-    logo: session.logo,
+    logo,
     material,
     variantIndex: old.variantIndex,
     variants: session.variantsPerMaterial ?? 1,
@@ -450,6 +512,9 @@ export async function rebuildRefLogoImage(old: {
     colorFrom: ref.colorFrom,
     note: session.note ?? "",
     settings,
+    restyle: ref.restyle,
+    brandName: logo.brand.name,
+    ...(ownId ? { logoId: ownId } : {}),
   });
   if ("error" in built) return built;
   return { data: { ...built.data, layoutSnapshot: keepLabelChoice(built.data.layoutSnapshot, snap) } };

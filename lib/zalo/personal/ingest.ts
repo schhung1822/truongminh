@@ -6,9 +6,11 @@ import { db } from "@/lib/db";
 import { getStorage } from "@/lib/storage";
 import { fetchInboundImage } from "../inbound-image";
 import { preview } from "../text";
+import { quoteFromMessage } from "./client-core";
 import { classifyPersonalContent, personalChatId, personalMessageId, type ClassifiedContent, type PersonalKind } from "./classify";
 import { refreshGroupNameIfStale } from "./folder";
 import { isPairRequest, keepGate, keepsMessages, unstoredNeedsAgent, type GateEntry } from "./keep";
+import { rememberPhotoQuote } from "./photo-quote";
 
 /**
  * Nhận một tin từ kết nối Zalo cá nhân. Chỉ cuộc chat ĐƯỢC LƯU (keep.ts, D196: nhóm đã bật trợ lý) mới có tin ghi vào CSDL và ảnh
@@ -169,6 +171,8 @@ export async function ingestPersonalMessage(accountId: string, api: API, message
         },
       });
       messageId = row.id;
+      // ảnh người trong nhóm gửi: nhớ tạm cách trích dẫn tin này, để tin báo kết quả làm từ ảnh nào thì trả lời đúng ảnh đó (D202)
+      if (isGroup && incoming && classified.kind === "IMAGE") rememberPhotoQuote(row.id, quoteFromMessage(data));
     } catch (e) {
       // tin đã có (tin do web gửi được Zalo dội lại, hoặc Zalo gửi lại): bỏ qua. Ảnh vừa tải về trùng tên file với lần trước nên không thừa.
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return null;

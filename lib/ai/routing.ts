@@ -10,16 +10,19 @@ import type { ChatInput, ChatProvider, ChatResult } from "./chat";
 export class RoutingChat implements ChatProvider {
   constructor(
     private readonly kie: ChatProvider,
-    /** Trả null khi máy chủ chưa có ANTHROPIC_API_KEY. */
-    private readonly anthropic: () => ChatProvider | null,
+    /**
+     * Trả null khi hệ thống chưa có khóa Anthropic. Được hỏi ở MỖI lượt gọi (không nhớ lại ở đây): khóa nhập ở Kết nối > Claude
+     * (Anthropic) đổi được lúc máy chủ đang chạy (D201).
+     */
+    private readonly anthropic: () => ChatProvider | null | Promise<ChatProvider | null>,
   ) {}
 
-  complete(input: ChatInput): Promise<ChatResult> {
+  async complete(input: ChatInput): Promise<ChatResult> {
     if (!isAnthropicModel(input.model)) return this.kie.complete(input);
-    const provider = this.anthropic();
+    const provider = await this.anthropic();
     if (!provider) {
       // 401: cùng loại với "khóa sai", người dùng nhận câu "cấu hình cần được kiểm tra lại", quản trị viên đọc chi tiết để biết thiếu khóa
-      return Promise.reject(new ChatError(`Model ${input.model} cần ANTHROPIC_API_KEY trong .env của máy chủ (chưa có).`, 401));
+      throw new ChatError(`Model ${input.model} cần khóa Anthropic mà hệ thống chưa có. Nhập khóa ở Hệ thống > Kết nối > Claude (Anthropic).`, 401);
     }
     return provider.complete(input);
   }

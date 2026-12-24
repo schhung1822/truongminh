@@ -48,6 +48,9 @@ export const ACTIVITY = {
   PINTEREST_DISCONNECT: { label: "Ngắt kết nối Pinterest", group: "connection", tone: "warn" },
   PINTEREST_AUTO_SYNC: { label: "Bật/tắt đồng bộ Pinterest tự động", group: "connection", tone: "normal" },
   PINTEREST_BOARD_SETTINGS: { label: "Đổi cách dùng board Pinterest", group: "connection", tone: "normal" },
+  // Khóa Anthropic nhập trên web (D201): khóa này tính tiền ở tài khoản Anthropic của xưởng nên đổi hay gỡ đều đáng để mắt tới
+  ANTHROPIC_KEY_SET: { label: "Lưu / đổi khóa Anthropic", group: "connection", tone: "warn" },
+  ANTHROPIC_KEY_REMOVE: { label: "Gỡ khóa Anthropic", group: "connection", tone: "warn" },
 } as const satisfies Record<string, { label: string; group: ActivityGroup; tone: "normal" | "warn" }>;
 
 export type ActivityAction = keyof typeof ACTIVITY;
