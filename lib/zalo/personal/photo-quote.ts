@@ -15,11 +15,17 @@ const MAX_TASKS = 400;
 /** Ảnh quá ngần này thì không trích dẫn nữa (bằng thời hạn một ảnh còn được lấy làm logo). */
 export const PHOTO_QUOTE_TTL_MS = 24 * 3600_000;
 
-type Memory = { photos: Map<string, { quote: SendMessageQuote; at: number }>; tasks: Map<string, string> };
+const MAX_LOGOS = 400;
+
+type Memory = { photos: Map<string, { quote: SendMessageQuote; at: number }>; tasks: Map<string, string>; logos: Map<string, string> };
 
 const g = globalThis as unknown as { __zaloPhotoQuotes?: Memory };
 // trên globalThis để không bị tạo hai bản khi Next nạp lại module lúc phát triển
-const memory = (): Memory => (g.__zaloPhotoQuotes ??= { photos: new Map(), tasks: new Map() });
+const memory = (): Memory => {
+  const m = (g.__zaloPhotoQuotes ??= { photos: new Map(), tasks: new Map(), logos: new Map() });
+  m.logos ??= new Map(); // bản nhớ tạo từ trước khi có mục này (nạp lại module lúc phát triển)
+  return m;
+};
 
 /** Bỏ bớt mục cũ nhất khi quá đầy (Map giữ thứ tự thêm vào). */
 function trim<K, V>(map: Map<K, V>, max: number) {
@@ -63,6 +69,26 @@ export function takeTaskPhotoQuote(taskId: string, now = Date.now()): SendMessag
   if (!messageId) return null;
   tasks.delete(taskId);
   return photoQuoteOf(messageId, now);
+}
+
+const logoKey = (chatId: string, logoId: string) => `${chatId}|${logoId}`;
+
+/**
+ * Ghi lại: trong cuộc chat `chatId`, logo `logoId` được lưu từ tin ảnh `messageId` (D208). Nhờ vậy MỌI việc sau đó làm cho logo
+ * này trong nhóm (catalog làm lại, cách điệu theo số, thiết kế) đều trả lời đúng tấm ảnh gốc của nó khi báo xong, không riêng việc
+ * đầu tiên: làm cho hai logo một lúc thì nhìn tin báo là biết album nào của logo nào.
+ */
+export function rememberLogoPhoto(chatId: string, logoId: string, messageId: string): void {
+  const { logos } = memory();
+  const key = logoKey(chatId, logoId);
+  logos.delete(key);
+  logos.set(key, messageId);
+  trim(logos, MAX_LOGOS);
+}
+
+/** Tin ảnh gốc của một logo trong cuộc chat đó; null khi không còn nhớ. */
+export function logoPhotoOf(chatId: string, logoId: string): string | null {
+  return memory().logos.get(logoKey(chatId, logoId)) ?? null;
 }
 
 /** Chỉ dùng trong test. */

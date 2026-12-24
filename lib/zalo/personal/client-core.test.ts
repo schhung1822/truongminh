@@ -175,7 +175,7 @@ describe("PersonalChatClient: ảnh và file", () => {
     expect(sent.msg).toBe("Logo đây ạ");
     expect(sent.attachments.filename).toBe("logo.jpg");
     expect(sent.attachments.metadata).toMatchObject({ totalSize: img.length, width: 40, height: 30 });
-    expect(r).toEqual({ message_id: `p:${a}:101` });
+    expect(r).toEqual({ message_id: `p:${a}:101`, message_ids: [`p:${a}:101`] });
   });
 
   it("tên file không có đuôi được thêm đuôi, ký tự cấm bị thay", async () => {
@@ -218,7 +218,24 @@ describe("PersonalChatClient.sendPhotos (album)", () => {
     expect(sent.quote).toBeUndefined();
     expect(sent.attachments.map((x) => x.filename)).toEqual(["a.jpg", "b.jpg", "c.jpg"]);
     expect(sent.attachments.map((x) => [x.metadata.width, x.metadata.height])).toEqual([[40, 30], [20, 50], [10, 10]]);
-    expect(r).toEqual({ message_id: `p:${a}:101` });
+    expect(r).toEqual({ message_id: `p:${a}:101`, message_ids: [`p:${a}:101`] });
+  });
+
+  it("album trả về mã tin của TỪNG ảnh (D208: để ghi nhãn ảnh đó thuộc kết quả của logo nào)", async () => {
+    const calls: unknown[] = [];
+    const api = {
+      sendMessage: async (content: unknown) => {
+        calls.push(content);
+        return { message: null, attachment: [{ msgId: 201 }, { msgId: 202 }, { msgId: null }, { msgId: 204 }] };
+      },
+    } as unknown as PersonalApi;
+    const a = acc();
+    const { client } = makeClient(a, api, "GROUP");
+    const one = await sharp({ create: { width: 10, height: 10, channels: 3, background: "#ffffff" } }).jpeg().toBuffer();
+    const r = await client.sendPhotos({ chatId: `p:${a}:9`, images: [1, 2, 3, 4].map((n) => ({ image: one, fileName: `${n}.jpg` })) });
+    expect(calls).toHaveLength(1);
+    // ảnh nào Zalo không trả mã thì bỏ qua, không làm lệch mã của ảnh khác
+    expect(r).toEqual({ message_id: `p:${a}:201`, message_ids: [`p:${a}:201`, `p:${a}:202`, `p:${a}:204`] });
   });
 
   it("một ảnh thì gửi như ảnh thường (không thành mảng); không có ảnh thì không gửi gì", async () => {

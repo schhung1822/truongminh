@@ -49,7 +49,8 @@ export const ISSUE_KINDS = {
   IMAGE_LOST: {
     label: "Không tải được ảnh gửi vào bot",
     visible: true,
-    advice: "Bot đã báo người gửi và không làm gì bằng ảnh cũ. Xem lý do ở dòng chi tiết. Ảnh HD hay bị thì nhờ gửi tắt HD, và báo người phát triển kèm dòng này.",
+    advice:
+      "Xem lý do ở dòng chi tiết. Ảnh gửi kèm lệnh: bot đã báo người gửi và không làm gì bằng ảnh cũ. Ảnh gửi trong nhóm chưa kèm lệnh: trợ lý thử tải lại khi có lệnh cần ảnh; một loạt ảnh có ảnh hỏng thì các ảnh tải được vẫn dùng và người ra lệnh được báo ảnh nào hỏng. Ảnh HD hay bị thì nhờ gửi tắt HD, và báo người phát triển kèm dòng này.",
   },
   TAG_UNKNOWN: {
     label: "Nhân viên tag trong nhóm nhưng bot không nhận ra tên mình (bot im lặng)",

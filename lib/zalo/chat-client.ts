@@ -3,7 +3,8 @@
  * (ZaloClient, lib/zalo/client.ts) lẫn tài khoản Zalo cá nhân (lib/zalo/personal/client.ts) mà không biết mình đang ở đâu.
  * Hàm gửi trả về mã tin (nếu Zalo cho biết) để lưu vào hội thoại; lỗi ném ra ZaloError (client.ts).
  */
-export type SentMessage = { message_id?: string };
+/** `message_ids`: mã của TỪNG ảnh khi gửi một album (tài khoản Zalo cá nhân, D208); bộ gửi khác thì không có. */
+export type SentMessage = { message_id?: string; message_ids?: string[] };
 
 /** Tùy chọn của một tin chữ. Bot không dùng (tin của bot trong nhóm không gắn được tag người); tài khoản cá nhân dùng (D166). */
 export type SendOptions = {

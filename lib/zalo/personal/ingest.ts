@@ -11,6 +11,8 @@ import { classifyPersonalContent, personalChatId, personalMessageId, type Classi
 import { refreshGroupNameIfStale } from "./folder";
 import { isPairRequest, keepGate, keepsMessages, unstoredNeedsAgent, type GateEntry } from "./keep";
 import { rememberPhotoQuote } from "./photo-quote";
+import { rememberLostImage } from "./image-retry";
+import { takeSentCaption } from "./sent-photos";
 
 /**
  * Nhận một tin từ kết nối Zalo cá nhân. Chỉ cuộc chat ĐƯỢC LƯU (keep.ts, D196: nhóm đã bật trợ lý) mới có tin ghi vào CSDL và ảnh
@@ -149,7 +151,9 @@ export async function ingestPersonalMessage(accountId: string, api: API, message
       else imageError = got.error;
     }
     // trong nhóm, ghi tên người nói trước nội dung để biết ai nhắn
-    const body = isGroup && incoming && sender && classified.kind === "TEXT" ? `${sender}: ${classified.text}` : classified.text;
+    // ảnh do TRỢ LÝ vừa gửi được Zalo dội lại: mang sẵn nhãn "ảnh catalog của logo X" để lúc ai đó reply vào ảnh thì biết ảnh nào (D208)
+    const sentCaption = !incoming && classified.kind === "IMAGE" ? takeSentCaption(zaloMessageId) : null;
+    const body = isGroup && incoming && sender && classified.kind === "TEXT" ? `${sender}: ${classified.text}` : sentCaption || classified.text;
     const when = whenOf(message);
 
     let messageId: string;
@@ -158,7 +162,7 @@ export async function ingestPersonalMessage(accountId: string, api: API, message
         data: {
           contactId: contact.id,
           direction: incoming ? "IN" : "OUT",
-          author: incoming ? "CONTACT" : "HUMAN",
+          author: incoming ? "CONTACT" : sentCaption ? "BOT" : "HUMAN",
           kind: classified.kind,
           text: body || null,
           mediaPath,
@@ -173,9 +177,15 @@ export async function ingestPersonalMessage(accountId: string, api: API, message
       messageId = row.id;
       // ảnh người trong nhóm gửi: nhớ tạm cách trích dẫn tin này, để tin báo kết quả làm từ ảnh nào thì trả lời đúng ảnh đó (D202)
       if (isGroup && incoming && classified.kind === "IMAGE") rememberPhotoQuote(row.id, quoteFromMessage(data));
+      // ảnh tải hỏng: nhớ tạm link để thử tải lại khi có lệnh cần tới ảnh này (D208)
+      if (incoming && classified.kind === "IMAGE" && !mediaPath && classified.mediaUrl) rememberLostImage(row.id, { contactId: contact.id, msgId: String(data.msgId), url: classified.mediaUrl });
     } catch (e) {
       // tin đã có (tin do web gửi được Zalo dội lại, hoặc Zalo gửi lại): bỏ qua. Ảnh vừa tải về trùng tên file với lần trước nên không thừa.
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return null;
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+        // dòng đã có mà chưa có ảnh (lần trước tải hỏng): lần này tải được thì điền vào
+        if (mediaPath) await db.zaloMessage.updateMany({ where: { zaloMessageId, mediaPath: null }, data: { mediaPath, error: null } }).catch(() => {});
+        return null;
+      }
       throw e;
     }
 

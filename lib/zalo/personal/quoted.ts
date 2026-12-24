@@ -3,6 +3,7 @@ import type { TQuote } from "zca-js";
 import { db } from "@/lib/db";
 import { personalMessageId } from "./classify";
 import { describeQuoted, pickQuotedRow, readQuoteRef, type QuotedContext } from "./quote-ref";
+import { retryLostImage } from "./image-retry";
 
 /**
  * Tìm tin mà người ra lệnh đang trả lời (reply) trong một nhóm của tài khoản cá nhân và mô tả cho trợ lý (D168).
@@ -30,6 +31,8 @@ export async function resolveQuoted(opts: { groupId: string; accountId: string; 
             opts.accountId,
           )
         : null;
+    // họ trả lời vào một ảnh mà lúc nhận tải hỏng: thử tải lại trước khi nói "em không tải được" (D208)
+    if (row && row.direction === "IN" && row.kind === "IMAGE" && !row.mediaPath) row.mediaPath = await retryLostImage(row.id).catch(() => null);
     return describeQuoted(ref, row, opts.askerUid);
   } catch (e) {
     console.error("Zalo cá nhân: không đọc được tin được trả lời:", e instanceof Error ? e.message : e);

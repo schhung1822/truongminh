@@ -1,6 +1,6 @@
 import type { SendMessageQuote } from "zca-js";
 import { beforeEach, describe, expect, it } from "vitest";
-import { linkTaskPhoto, PHOTO_QUOTE_TTL_MS, photoQuoteOf, rememberPhotoQuote, resetPhotoQuotes, takeTaskPhotoQuote } from "./photo-quote";
+import { linkTaskPhoto, logoPhotoOf, PHOTO_QUOTE_TTL_MS, photoQuoteOf, rememberLogoPhoto, rememberPhotoQuote, resetPhotoQuotes, takeTaskPhotoQuote } from "./photo-quote";
 
 const quote = (msgId: string) => ({ content: { href: `https://f.zalo/${msgId}.jpg`, thumb: "" }, msgType: "chat.photo", propertyExt: undefined, uidFrom: "u1", msgId, cliMsgId: `c${msgId}`, ts: "1", ttl: 0 }) as unknown as SendMessageQuote;
 const T0 = Date.UTC(2026, 11, 24, 7, 0);
@@ -50,5 +50,26 @@ describe("nhớ tạm tin ảnh để trích dẫn khi giao kết quả (D202)",
     rememberPhotoQuote("moi", quote("999"), T0);
     expect(photoQuoteOf("r5", T0)).not.toBeNull();
     expect(photoQuoteOf("r6", T0)).toBeNull();
+  });
+
+  it("nhớ logo nào lưu từ tấm ảnh nào, theo từng cuộc chat (D208): việc sau cho logo đó trả lời đúng ảnh gốc", () => {
+    rememberPhotoQuote("anh1", quote("111"), T0);
+    rememberPhotoQuote("anh2", quote("222"), T0);
+    rememberLogoPhoto("nhom-a", "logo-khien", "anh1");
+    rememberLogoPhoto("nhom-a", "logo-chu-ky", "anh2");
+    expect(logoPhotoOf("nhom-a", "logo-khien")).toBe("anh1");
+    expect(logoPhotoOf("nhom-a", "logo-chu-ky")).toBe("anh2");
+    // cùng logo ở nhóm khác thì không có ảnh gốc nào trong nhóm đó
+    expect(logoPhotoOf("nhom-b", "logo-khien")).toBeNull();
+    expect(logoPhotoOf("nhom-a", "logo-la")).toBeNull();
+    // việc cách điệu làm sau cho logo chữ ký: gắn ảnh gốc của logo đó rồi trích dẫn như việc catalog đầu tiên
+    linkTaskPhoto("viec-cach-dieu", logoPhotoOf("nhom-a", "logo-chu-ky")!);
+    expect(takeTaskPhotoQuote("viec-cach-dieu", T0)?.msgId).toBe("222");
+  });
+
+  it("logo được lưu lại từ ảnh mới thì lấy ảnh mới", () => {
+    rememberLogoPhoto("nhom-a", "logo-khien", "anh1");
+    rememberLogoPhoto("nhom-a", "logo-khien", "anh9");
+    expect(logoPhotoOf("nhom-a", "logo-khien")).toBe("anh9");
   });
 });

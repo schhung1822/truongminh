@@ -78,9 +78,10 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
     name: "tao_catalog",
     title: "Làm catalog: xem logo trên các mẫu chất liệu",
     description:
-      "Đặt logo lên nhiều mẫu chất liệu của xưởng. Kết quả là các ảnh catalog, mỗi ảnh nhiều ô, mỗi ô một chất liệu có in số, để khách chọn chất liệu ưng. Đây là bước ĐẦU TIÊN với một logo mới: ảnh logo được lưu thành logo của khách. Trong nhóm có thư mục khách, hệ thống tự biết khách và tự đọc tên thương hiệu từ ảnh và tin nhắn, đọc không ra thì tự hỏi.",
+      "Đặt logo lên nhiều mẫu chất liệu của xưởng. Kết quả là các ảnh catalog, mỗi ảnh nhiều ô, mỗi ô một chất liệu có in số, để khách chọn chất liệu ưng. Đây là bước ĐẦU TIÊN với một logo mới: ảnh logo được lưu thành logo của khách. Trong nhóm có thư mục khách, hệ thống tự biết khách và tự đọc tên thương hiệu từ ảnh và tin nhắn, đọc không ra thì tự hỏi. Một lệnh làm được cho NHIỀU logo đã có (tham số logos): mỗi logo một catalog riêng, gửi về nhóm thành một album riêng kèm tên logo đó.",
     inputSchema: obj({
-      logo: str("Logo ĐÃ CÓ trong hệ thống: mã L hoặc tên thương hiệu. Bỏ trống = lấy ẢNH VỪA GỬI làm logo mới (hoặc logo của thư mục khách khi không có ảnh nào)."),
+      logo: str("MỘT logo ĐÃ CÓ trong hệ thống: mã L hoặc tên thương hiệu. Bỏ trống = lấy ẢNH VỪA GỬI làm logo mới (hoặc logo của thư mục khách khi không có ảnh nào)."),
+      logos: strList('NHIỀU logo ĐÃ CÓ cùng một lúc: tên thương hiệu (hoặc mã L) của TỪNG logo, tối đa 8. Dùng khi họ muốn cùng việc này cho từ hai logo trở lên ("làm cả 2 đi", "làm hết các logo trên", "cả hai logo đều lên toàn bộ chất liệu"): điền ĐỦ mọi logo họ nói tới, không làm riêng một logo rồi bỏ các logo còn lại. Tên lấy đúng như hệ thống đã gọi (trong mạch việc, trong dòng catalog của bối cảnh, trong hồ sơ thư mục khách). Khi dùng logos thì bỏ trống logo.'),
       khach: str("Tên khách của logo mới. Trong nhóm: bỏ trống (hệ thống lấy theo nhóm / thư mục khách)."),
       thuong_hieu: str("Tên thương hiệu của logo mới, CHỈ điền khi người ra lệnh hoặc tin trong nhóm nói rõ tên, hoặc bạn đọc được tên viết rõ ràng trên chính ảnh logo. Không chắc thì bỏ trống."),
       kieu: { type: "string", enum: ["ai_chon", "bo_mac_dinh", "trang_mau", "tat_ca"], description: 'Chọn chất liệu nào: "tat_ca" (MẶC ĐỊNH: toàn bộ chất liệu của xưởng. Xưởng gần như luôn muốn xem logo trên MỌI chất liệu, nên dùng kiểu này khi họ nói "làm catalog", "lên mẫu chất liệu", "tạo trên các loại decal / chất liệu mà tôi có", "toàn bộ", hoặc không nói gì về việc chọn chất liệu), "ai_chon" (CHỈ khi họ nhờ CHỌN GIÚP: "AI chọn chất liệu", "chọn giúp vài chất liệu hợp logo", "gợi ý chất liệu phù hợp"; khi đó AI chỉ lấy vài chất liệu hợp nhất), "bo_mac_dinh" (họ nói "bộ mặc định"), "trang_mau" (họ nêu tên trang mẫu, điền ở trang_mau).' },
@@ -91,7 +92,7 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
       nhom: "tao_anh",
       ton_luot: "Mỗi ảnh catalog một lượt; số ảnh theo số chất liệu (toàn bộ chất liệu, là mặc định: nhiều ảnh; AI chọn: ít ảnh).",
       can_anh: "Logo mới: MỘT ảnh logo sạch (tệp logo, nền trơn), hệ thống lấy Ảnh 1 (ảnh được reply, không thì ảnh mới nhất của người ra lệnh trong 24 giờ) và dùng NGUYÊN ảnh đó. Logo đã có: không cần ảnh.",
-      khi_dung: ['Gửi ảnh logo kèm "làm catalog", "lên mẫu chất liệu", "xem logo này trên các chất liệu", "làm mẫu cho logo này"', "Khách mới, logo mới, chưa có gì để chọn", 'Logo đã có mà muốn xem lại trên bộ chất liệu khác ("làm catalog logo Gió với trang mẫu Da")'],
+      khi_dung: ['Gửi ảnh logo kèm "làm catalog", "lên mẫu chất liệu", "xem logo này trên các chất liệu", "làm mẫu cho logo này"', "Khách mới, logo mới, chưa có gì để chọn", 'Logo đã có mà muốn xem lại trên bộ chất liệu khác ("làm catalog logo Gió với trang mẫu Da")', 'Trợ lý vừa nêu hay vừa làm NHIỀU logo đã có và họ bảo làm cho tất cả ("làm cả 2 đi", "đúng rồi làm đi" sau khi trợ lý nêu hai logo, "làm hết"): MỘT lời gọi với logos = đủ tên các logo đó'],
       khong_dung: [
         "Ảnh là ảnh CHỤP một logo / nhãn thật có nền, tấm lót hay vật thừa; hoặc họ gửi NHIỀU ảnh logo; hoặc một ảnh có NHIỀU logo: tao_catalog_tu_anh_chup (lệnh này chỉ lấy đúng một ảnh và dùng nguyên cả ảnh đó làm logo)",
         "Đã có catalog và họ chọn số mẫu để thiết kế: tao_thiet_ke_tu_catalog",
@@ -105,6 +106,7 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
         { noi: "(gửi ảnh logo) tạo mẫu này trên các loại decal bên mình có", goi: { kieu: "tat_ca" } },
         { noi: "(gửi ảnh logo) chọn giúp anh mấy chất liệu hợp với logo này", goi: { kieu: "ai_chon" } },
         { noi: "làm lại catalog logo Gió bằng trang mẫu Da và Mica", goi: { logo: "Gió", kieu: "trang_mau", trang_mau: ["Da", "Mica"] } },
+        { noi: "(hệ thống đã có hai logo Sey Active khiên và Sey.Active chữ ký) làm cả 2 đi", goi: { logos: ["Sey Active khiên", "Sey.Active chữ ký"], kieu: "tat_ca" } },
       ],
     },
   },
@@ -202,7 +204,8 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
           description: 'Các mẫu được chọn. Catalog đánh số LIÊN TỤC qua mọi ảnh: "số 14", "mẫu 14", "ảnh 14", "số 3 và 14" đều là số mẫu → [{"anh":null,"o":[3,14]}]. Chỉ khi catalog đánh số riêng từng ảnh và họ nói cả ảnh lẫn số ("ảnh 2 số 3, 5") thì [{"anh":2,"o":[3,5]}].',
           items: { type: "object", properties: { anh: int("Số thứ tự ảnh catalog; catalog đánh số liên tục thì bỏ trống."), o: intList("Các số mẫu in trên ảnh.") }, required: ["o"], additionalProperties: false },
         },
-        logo: str('Tên logo của catalog họ đang chọn mẫu. CHỈ điền khi bối cảnh ghi vừa có catalog của NHIỀU logo: lấy đúng một tên trong danh sách đó theo lời họ ("số 3 của logo khiên") hoặc theo album họ reply vào. Chỉ có một catalog thì bỏ trống.'),
+        logo: str('Tên logo của catalog họ đang chọn mẫu. CHỈ điền khi bối cảnh ghi vừa có catalog của NHIỀU logo: lấy đúng một tên trong danh sách đó theo lời họ ("số 3 của logo khiên"), hoặc theo ảnh catalog họ đang reply vào (mục NGƯỜI RA LỆNH ĐANG TRẢ LỜI ghi ảnh đó là catalog của logo nào: dùng đúng tên đó, không hỏi lại). Chỉ có một catalog thì bỏ trống.'),
+        logos: strList('Làm CÙNG các số mẫu đó trên catalog của NHIỀU logo: tên của TỪNG logo trong danh sách catalog ở bối cảnh. Dùng khi họ nói "cả hai", "làm cả 2 đi", "tất cả các logo", hoặc trả lời "cả hai" cho câu trợ lý vừa hỏi "của logo nào": điền ĐỦ các logo, không làm riêng một logo. Khi dùng logos thì bỏ trống logo.'),
         ma: strList("Mã chất liệu họ nêu thêm ngoài các số đã chọn (ít dùng)."),
         san_pham: SAN_PHAM,
         y_tuong: Y_TUONG,
@@ -219,7 +222,7 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
       can_anh: "Không cần ảnh mới. Cần cuộc chat ĐÃ CÓ catalog do trợ lý làm (xem dòng catalog gần nhất trong bối cảnh).",
       khi_dung: ['Sau catalog, họ nhắn số: "số 3 và 14", "lấy mẫu 5", "ảnh 2 số 4", "thiết kế số 7 làm móc khóa", "khách chọn 2, 9"', "Lượt ảnh gần nhất trợ lý gửi là CATALOG và họ nói ưng / chọn số nào"],
       khong_dung: [
-        "Vừa có catalog của NHIỀU logo (xem bối cảnh) mà họ chỉ nói số, không rõ của logo nào: hoi_lai, nêu tên các logo để họ chọn (mỗi catalog đánh số mẫu riêng)",
+        "Vừa có catalog của NHIỀU logo (xem bối cảnh) mà họ chỉ nói số, không reply vào ảnh catalog nào và không rõ của logo nào: hoi_lai, nêu tên các logo để họ chọn một, hoặc chọn tất cả (mỗi catalog đánh số mẫu riêng)",
         "Cuộc chat chưa có catalog: tao_catalog trước, hoặc tao_thiet_ke nếu họ nêu mã chất liệu",
         'Lượt ảnh gần nhất là ảnh CÁCH ĐIỆU hay ảnh THIẾT KẾ mà họ nói thích / ưng / chốt mẫu số mấy: đó là lưu yêu thích (luu_yeu_thich), không phải chọn chất liệu',
         'Họ muốn GẮN mẫu số mấy lên sản phẩm ("gắn mẫu 3 lên áo này"): gan_logo_len_san_pham',
@@ -229,6 +232,8 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
         { noi: "mẫu 7 làm móc khóa, 3 phương án", goi: { chon: [{ anh: null, o: [7] }], san_pham: "móc khóa", so_phuong_an: 3 } },
         { noi: "số 5 cho 8 kiểu, phong cách tối giản", goi: { chon: [{ anh: null, o: [5] }], so_kieu: 8, ghi_chu: "tối giản" } },
         { noi: "(vừa có catalog của hai logo) logo khiên lấy số 2 và 6", goi: { chon: [{ anh: null, o: [2, 6] }], logo: "Sey Active khiên" } },
+        { noi: '(reply vào một ảnh catalog; mục đang trả lời ghi đó là catalog của logo "Sey.Active chữ ký") cách điệu vài mẫu số 50 đi', goi: { chon: [{ anh: null, o: [50] }], logo: "Sey.Active chữ ký" } },
+        { noi: '(trợ lý vừa hỏi số 50 của logo nào, họ đáp) làm cả 2 đi', goi: { chon: [{ anh: null, o: [50] }], logos: ["Sey Active nhãn chữ nhật", "Sey.Active chữ ký"] } },
       ],
     },
   },
@@ -609,6 +614,7 @@ export const ANALYSIS_SCHEMA: JsonProp = {
       items: { type: "object", properties: { so: { type: "integer" }, la: { type: "string", enum: [...IMAGE_KINDS] }, mo_ta: { type: "string" } }, required: ["so", "la"], additionalProperties: false },
     },
     chac_chan: { type: "string", enum: [...CONFIDENCE] },
+    viec_con_lai: { type: "string" },
   },
   required: ["yeu_cau", "can_cu", "anh", "chac_chan"],
   additionalProperties: false,
@@ -625,6 +631,7 @@ export const ANALYSIS_GUIDE: readonly string[] = [
   "    ANH_TRO_LY_GUI = ảnh catalog, ảnh cách điệu, ảnh thiết kế do trợ lý tạo.",
   "    KHAC = ảnh chụp màn hình, tài liệu, ảnh không liên quan, hoặc không nhìn ra.",
   '- chac_chan: "cao" = lời và ảnh khớp rõ với mục đã chọn. "vua" = hợp lý nhất nhưng có suy đoán. "thap" = còn một cách hiểu khác đáng kể; với lệnh tạo ảnh, hệ thống sẽ hỏi người ra lệnh xác nhận trước khi làm.',
+  '- viec_con_lai: không bắt buộc. CHỈ điền khi tin này nhờ thêm việc mà lời gọi này KHÔNG làm (một việc thuộc mục khác, hoặc logo vượt quá số tối đa của một lệnh). Viết một câu ngắn nêu đúng việc đó, ví dụ: cách điệu mẫu số 50 của logo "Sey Active khiên". Hệ thống nói lại nguyên câu này với người ra lệnh để họ biết việc đó CHƯA được làm, nên viết bằng lời nói với họ, không nhắc mã hay tên lệnh. Lời gọi này đã làm hết thì bỏ trống.',
 ];
 
 /** Khai báo công cụ gửi cho AI (cùng khuôn với MCP): tên, lời mô tả đầy đủ, lược đồ tham số có phần phân tích đứng đầu. */

@@ -141,9 +141,11 @@ export function saveIntent(text: string): boolean {
 /* ---------- Tin chỉ hỏi giá ---------- */
 
 const PRICE_PHRASE = /\b(bao gia|tinh gia|hoi gia|xin gia|gia bao nhieu|bao nhieu tien|gia sao|gia the nao|gia nhu nao|gia ca)\b/;
-const CREATE_PHRASE = /\b(catalog|thiet ke|tao anh|lam anh|ra anh|tao lai|lam lai|tao cho|tao theo|mockup)\b/;
+// "cách điệu", "biến tấu", "gắn logo lên..." cũng là lời bảo tạo ảnh (D208): thiếu thì tin "cách điệu số 50 rồi báo giá luôn" bị coi là chỉ hỏi giá
+const CREATE_PHRASE = /\b(catalog|thiet ke|tao anh|lam anh|ra anh|tao lai|lam lai|tao cho|tao theo|mockup|cach dieu|bien tau|gan logo|ghep logo|lam logo)\b/;
 /** Lời NHẮC TỚI việc đã làm ("mẫu vừa thiết kế", "thiết kế xong rồi", "catalog lúc nãy"), không phải lời bảo làm. */
-const DONE_REF = /\b(vua|da|moi)\s+(thiet ke|lam catalog|tao catalog|tao anh|lam anh)\b|\b(thiet ke|catalog)\s+(xong|roi|vua|luc nay|hom qua|hom truoc|cu|truoc|do|kia)\b/g;
+const DONE_REF =
+  /\b(vua|da|moi)\s+(thiet ke|lam catalog|tao catalog|tao anh|lam anh|cach dieu|bien tau|gan logo|ghep logo|lam logo)\b|\b(thiet ke|catalog|cach dieu|bien tau)\s+(xong|roi|vua|luc nay|hom qua|hom truoc|cu|truoc|do|kia)\b|\b(mau|anh|ban|kieu|hinh)\s+(cach dieu|bien tau)\b/g;
 
 /**
  * Tin CHỈ hỏi giá: có lời hỏi giá và không có lời nào bảo tạo ảnh, làm catalog hay thiết kế. Với tin như vậy máy chủ không

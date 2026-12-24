@@ -4,6 +4,7 @@ import { ThreadType } from "zca-js";
 import type { ZaloContact } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { handleAgentMessage } from "../agent";
+import { logIssue } from "../agent/issues";
 import { tagNames } from "../agent/parse";
 import { sayToChat } from "../agent/tasks";
 import { commandEnabled, runCommand } from "../bot";
@@ -60,9 +61,14 @@ export async function routePersonalAgent(accountId: string, message: Message, re
     ownUid: account.uid,
     names: [account.name, ...tagNames(s.agentTagName)],
   });
-  if (t.act === "ignore") return;
-
   const chatId = `p:${accountId}:${message.threadId}`;
+  if (t.act === "ignore") {
+    // Ảnh gửi vào nhóm KHÔNG kèm lệnh mà tải hỏng (D208): ghi vào danh sách sự cố kèm lý do. Trước đây lý do chỉ nằm ở dòng tin trong
+    // CSDL, quản trị viên không thấy, và người gửi chỉ biết khi ra lệnh sau đó. Ảnh kèm lệnh thì trợ lý tự ghi (agent/index.ts).
+    if (isGroup && !message.isSelf && rec.kind === "IMAGE" && rec.imageError && Date.now() - rec.at.getTime() < LOST_IMAGE_LOG_MAX_AGE_MS) await noteLostGroupImage(chatId, message, rec);
+    return;
+  }
+
   await serialAgent(chatId, async () => {
     // đọc lại hội thoại: lệnh trước đó trong hàng đợi có thể vừa đổi vai trò người này (ghép nối), hoặc quản trị viên vừa bật / tắt nhóm
     const contact = await db.zaloContact.findUnique({ where: { id: rec.contactId } });
@@ -70,6 +76,26 @@ export async function routePersonalAgent(accountId: string, message: Message, re
     if (t.act === "direct") await handleDirect(s, contact, rec);
     else await handleGroup(s, accountId, account.uid ?? "", contact, message, rec, t.text);
   });
+}
+
+/** Ảnh cũ hơn ngần này (tin Zalo gửi bù sau khi mất kết nối) thì không ghi sự cố nữa. */
+const LOST_IMAGE_LOG_MAX_AGE_MS = 10 * 60_000;
+
+async function noteLostGroupImage(chatId: string, message: Message, rec: IngestedMessage): Promise<void> {
+  try {
+    const group = await db.zaloContact.findUnique({ where: { id: rec.contactId }, select: { displayName: true } });
+    await logIssue({
+      kind: "IMAGE_LOST",
+      chatId,
+      isGroup: true,
+      chatName: group?.displayName ?? null,
+      staffName: typeof message.data.dName === "string" ? message.data.dName : null,
+      command: null,
+      detail: `${rec.imageError} Ảnh gửi trong nhóm, chưa kèm lệnh. Khi có lệnh cần ảnh, trợ lý sẽ thử tải lại ảnh này một lần.`,
+    });
+  } catch (e) {
+    console.error("Zalo cá nhân: không ghi được sự cố ảnh tải hỏng:", e instanceof Error ? e.message : e);
+  }
 }
 
 /** Nhắn riêng cho tài khoản: chỉ ghép nối. Việc khác là của bot, nhân viên được chỉ sang đó (không nói gì với người lạ và khách). */

@@ -17,6 +17,7 @@ import { ZaloError } from "../client";
 import { parsePersonalChatId } from "../personal/classify";
 import { withReplyTo } from "../personal/client-core";
 import { takeTaskPhotoQuote } from "../personal/photo-quote";
+import { noteSentPhotos, resultCaption } from "../personal/sent-photos";
 import { getChatClient } from "../index";
 import { deliverImage } from "../send";
 import { getZaloSettings, groupSendEnabled } from "../settings";
@@ -135,6 +136,20 @@ export async function sayToChat(
     await sleep(300);
   }
   return true;
+}
+
+/**
+ * Ghi nhãn "ảnh catalog chất liệu của logo X" lên các ảnh vừa gửi qua tài khoản Zalo cá nhân (D208, sent-photos.ts), để khi ai đó
+ * reply vào một ảnh trong album thì trợ lý biết ảnh đó thuộc kết quả của logo nào. Dòng tin của ảnh do bộ nghe tạo khi Zalo dội lại:
+ * dòng đã có thì sửa ngay, dòng tạo sau thì bộ nghe tự lấy nhãn đã ghi nhớ. Không bao giờ ném lỗi.
+ */
+async function labelSentPhotos(ids: string[], caption: string): Promise<void> {
+  if (ids.length === 0) return;
+  noteSentPhotos(ids, caption);
+  const fix = () => db.zaloMessage.updateMany({ where: { zaloMessageId: { in: ids }, direction: "OUT", kind: "IMAGE" }, data: { author: "BOT", text: caption } }).catch(() => ({ count: 0 }));
+  await fix();
+  // dòng tin dội lại có thể được tạo đúng lúc này: sửa thêm một lần sau ít giây
+  setTimeout(() => void fix(), 5_000).unref?.();
 }
 
 /** Người giao việc trong nhóm của tài khoản Zalo cá nhân: mã Zalo thật và tên của họ. Nhóm của bot, hoặc không tìm ra: không gắn tag. */
@@ -370,6 +385,7 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
     );
     sent = r.sent;
     lastError = r.lastError;
+    await labelSentPhotos(r.messageIds, resultCaption(what, brand.name));
   }
 
   if (sent < rows.length) await sayToChat(backChat, `Em gửi được ${sent}/${rows.length} ảnh${toGroup ? ` vào nhóm "${toGroup}"` : ""}${lastError ? ` (${lastError.slice(0, 200)})` : ""}.${url ? ` Xem đủ ảnh tại ${url}` : ""}`, undefined, tagOf(task));

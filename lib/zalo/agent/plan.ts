@@ -57,7 +57,7 @@ export const FEW_TASKS = 4;
  * Việc tạo ảnh đã chốt đủ tham số, lưu được vào CSDL để chờ xác nhận rồi chạy đúng như vậy (AI không phải nhắc lại tham số,
  * nên không thể "nhớ nhầm" giữa lúc hỏi và lúc làm).
  */
-export type PlanExec =
+export type SinglePlanExec =
   | { kind: "catalog_ai"; logoId: string }
   | { kind: "catalog_sheets"; logoId: string; sheetIds: string[] }
   | { kind: "catalog_all"; logoId: string }
@@ -131,9 +131,44 @@ export type PlanExec =
   /** đăng NGAY một bài chăm sóc vào nhóm khách (D138): không tốn lượt tạo ảnh nhưng không rút lại được, nên cũng hỏi xác nhận */
   | { kind: "care_publish"; postId: string; groupName: string };
 
+/**
+ * `many` (D208): MỘT lệnh làm cùng một việc cho NHIỀU logo ("làm cả hai đi", "làm catalog cho các logo trên"). Mỗi mục là một việc
+ * tạo ảnh đã chốt đủ tham số, chạy lần lượt; mỗi việc giao thành một album riêng kèm tên logo. `labels[i]` = tên logo của mục i,
+ * để lời nhận việc nói rõ từng logo. Cả lệnh chỉ kiểm hạn mức một lần và chỉ hỏi xác nhận một lần.
+ */
+export type PlanExec = SinglePlanExec | { kind: "many"; items: SinglePlanExec[]; labels: string[] };
+
 /** Việc đang chờ thuộc nhóm việc nào của bot (để kiểm vai trò của bot khi người ra lệnh đồng ý). */
 export function execCapability(exec: PlanExec): "IMAGES" | "CARE" {
   return exec.kind === "care_publish" ? "CARE" : "IMAGES";
+}
+
+/** Câu chốt của lời nhận việc: ảnh xong thì gửi lại cuộc chat này. Việc gửi sang nhóm khác thay câu này bằng tên nhóm (tools.ts). */
+export const DONE_TAIL = "Xong em gửi lại ngay đây.";
+
+/**
+ * Gộp lời nhận việc của từng logo trong một lệnh làm cho nhiều logo (D208) thành MỘT tin: một dòng mở đầu, mỗi logo một dòng, một
+ * câu chốt. `said[i]` là câu việc thứ i trả về: mở đầu bằng "Dạ em nhận rồi" khi đã bắt đầu, còn lại là lý do chưa làm được.
+ */
+export function joinStarted(said: readonly string[], labels: readonly string[]): string {
+  const lines = said.map((s, i) => {
+    const started = /^Dạ em nhận rồi/.test(s);
+    let body = s
+      .replace(/^Dạ em nhận rồi(?: ạ)?[.,]\s*/, "")
+      .replace(DONE_TAIL, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    body = body ? body[0].toUpperCase() + body.slice(1) : started ? "Em đang làm." : "Chưa làm được.";
+    const label = (labels[i] ?? "").trim();
+    // câu đã nêu tên logo thì không nhắc lại
+    if (label && !plain(body).includes(plain(label))) body = `${label}: ${started ? body : `chưa làm được. ${body}`}`;
+    return { started, body };
+  });
+  const ok = lines.filter((l) => l.started).length;
+  const list = lines.map((l) => `• ${l.body}`).join("\n");
+  if (ok === 0) return `Em chưa bắt đầu được việc nào ạ:\n${list}`;
+  const head = ok === lines.length ? `Dạ em nhận rồi ạ, em làm cho ${ok} logo:` : `Dạ em nhận ${ok} trong ${lines.length} logo ạ:`;
+  return `${head}\n${list}\nMỗi logo em gửi thành một album riêng kèm tên logo. ${DONE_TAIL}`;
 }
 
 /** Nhóm Zalo nhận kết quả thay cho cuộc chat đã ra lệnh (D151: nhắn riêng cho bot "làm ... rồi gửi vào nhóm X"). */

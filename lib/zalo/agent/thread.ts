@@ -22,8 +22,9 @@ export { THREAD_IDLE_RESET_MS } from "./protocol";
  * `quote` = bảng giá vừa tính trong mạch này (D137), để lệnh lưu báo giá chạy lại đúng các tham số đó; trống = không có.
  * `flow` = việc làm logo theo mẫu đang nhận từng phần (D164).
  * `people` = những người đã ra lệnh gần đây trong mạch chung của nhóm, `lastRun` = việc tạo ảnh vừa chạy (để không làm trùng), D199.
+ * `lostNoted` = giờ gửi (mili giây) của ảnh tải hỏng mà trợ lý ĐÃ báo cho người ra lệnh (D208), để không báo lại ở mỗi lượt sau.
  */
-export type ThreadState = RefTable & { messages: ThreadMsg[]; quote?: LastQuote | null; flow?: RefFlow | null; people?: ThreadPerson[]; lastRun?: LastRun | null };
+export type ThreadState = RefTable & { messages: ThreadMsg[]; quote?: LastQuote | null; flow?: RefFlow | null; people?: ThreadPerson[]; lastRun?: LastRun | null; lostNoted?: number };
 export type Thread = { chatId: string; staffId: string; state: ThreadState; pending: PendingPlan | null };
 
 const emptyState = (): ThreadState => ({ messages: [], refs: {}, seq: {} });
@@ -42,7 +43,8 @@ function readState(raw: unknown): ThreadState {
   const flow = readFlow(o.flow);
   const people = readPeople(o.people);
   const lastRun = readLastRun(o.lastRun);
-  return { messages, refs, seq, ...(quoteAlive(quote) ? { quote } : {}), ...(flow ? { flow } : {}), ...(people.length > 0 ? { people } : {}), ...(lastRun ? { lastRun } : {}) };
+  const lostNoted = typeof o.lostNoted === "number" && Number.isFinite(o.lostNoted) && o.lostNoted > 0 ? o.lostNoted : null;
+  return { messages, refs, seq, ...(quoteAlive(quote) ? { quote } : {}), ...(flow ? { flow } : {}), ...(people.length > 0 ? { people } : {}), ...(lastRun ? { lastRun } : {}), ...(lostNoted ? { lostNoted } : {}) };
 }
 
 export async function loadThread(chatId: string, staffId: string, now = Date.now()): Promise<Thread> {

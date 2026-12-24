@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { confirmQuestion, execCapability, FEW_TASKS,HISTORY_MAX_MATERIALS, matchGroups, needsConfirm, PENDING_MAX_AGE_MS, pendingAlive, planFromHistory, rankMaterials, whyMaterial, type MaterialSignal, type PendingPlan } from "./plan";
+import { confirmQuestion, DONE_TAIL, execCapability, FEW_TASKS, joinStarted,HISTORY_MAX_MATERIALS, matchGroups, needsConfirm, PENDING_MAX_AGE_MS, pendingAlive, planFromHistory, rankMaterials, whyMaterial, type MaterialSignal, type PendingPlan } from "./plan";
 
 const sig = (code: string, source: MaterialSignal["source"], over: Partial<MaterialSignal> = {}): MaterialSignal => ({ materialId: code.toLowerCase(), code, name: `Chất liệu ${code}`, usable: true, source, sameLogo: false, at: 1000, ...over });
 
@@ -130,4 +130,46 @@ describe("matchGroups (gửi kết quả vào nhóm theo tên người ra lệnh
     expect(matchGroups(groups, "nhóm")).toEqual([]);
     expect(matchGroups(groups, "g")).toEqual([]);
   });
+
+describe("joinStarted: lời nhận việc của một lệnh làm cho nhiều logo (D208)", () => {
+  const started = (brand: string) => `Dạ em nhận rồi ạ. Đang tạo catalog cho ${brand}: TẤT CẢ chất liệu đang bật (8 ảnh). ${DONE_TAIL}`;
+
+  it("mọi logo đều bắt đầu: một dòng mở đầu, mỗi logo một dòng, một câu chốt", () => {
+    const t = joinStarted([started("Sey Active khiên"), started("Sey.Active chữ ký")], ["Sey Active khiên", "Sey.Active chữ ký"]);
+    expect(t).toBe(
+      [
+        "Dạ em nhận rồi ạ, em làm cho 2 logo:",
+        "• Đang tạo catalog cho Sey Active khiên: TẤT CẢ chất liệu đang bật (8 ảnh).",
+        "• Đang tạo catalog cho Sey.Active chữ ký: TẤT CẢ chất liệu đang bật (8 ảnh).",
+        `Mỗi logo em gửi thành một album riêng kèm tên logo. ${DONE_TAIL}`,
+      ].join("\n"),
+    );
+    // câu chốt chỉ xuất hiện một lần (việc gửi sang nhóm khác thay đúng câu này)
+    expect(t.split(DONE_TAIL)).toHaveLength(2);
+  });
+
+  it("câu của việc không nêu tên logo thì thêm tên vào đầu dòng", () => {
+    const t = joinStarted([`Dạ em nhận rồi ạ. Đang cách điệu trên 1 chất liệu: 4 kiểu. ${DONE_TAIL}`, `Dạ em nhận rồi ạ. Đang cách điệu trên 1 chất liệu: 4 kiểu. ${DONE_TAIL}`], ["Khiên", "Chữ ký"]);
+    expect(t).toContain("• Khiên: Đang cách điệu trên 1 chất liệu: 4 kiểu.");
+    expect(t).toContain("• Chữ ký: Đang cách điệu trên 1 chất liệu: 4 kiểu.");
+  });
+
+  it("một logo không bắt đầu được: nói rõ là logo nào và vì sao, các logo khác vẫn được nhận", () => {
+    const t = joinStarted([started("Khiên"), "Logo này không còn trong hệ thống."], ["Khiên", "Chữ ký"]);
+    expect(t.split("\n")[0]).toBe("Dạ em nhận 1 trong 2 logo ạ:");
+    expect(t).toContain("• Chữ ký: chưa làm được. Logo này không còn trong hệ thống.");
+    expect(t).toContain(DONE_TAIL);
+  });
+
+  it("không logo nào bắt đầu được: không hứa gửi ảnh", () => {
+    const t = joinStarted(["Hết hạn mức hôm nay.", "Hết hạn mức hôm nay."], ["Khiên", "Chữ ký"]);
+    expect(t.split("\n")[0]).toBe("Em chưa bắt đầu được việc nào ạ:");
+    expect(t).not.toContain(DONE_TAIL);
+    expect(t).toContain("• Khiên: chưa làm được. Hết hạn mức hôm nay.");
+  });
+
+  it("việc nhiều logo cũng là việc tạo ảnh (kiểm vai trò của bot như các việc tạo ảnh khác)", () => {
+    expect(execCapability({ kind: "many", items: [{ kind: "catalog_all", logoId: "l1" }, { kind: "catalog_all", logoId: "l2" }], labels: ["A", "B"] })).toBe("IMAGES");
+  });
+});
 });

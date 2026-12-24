@@ -16,7 +16,8 @@ export async function loadGroupContext(chat: Pick<ZaloContact, "id" | "accountId
     const rows = await db.zaloMessage.findMany({
       where: { contactId: chat.id, kind: { in: ["TEXT", "IMAGE"] }, createdAt: { gte: new Date(before.getTime() - GROUP_CONTEXT_MAX_AGE_MS), lt: before } },
       orderBy: { createdAt: "desc" },
-      take: 20,
+      // một album ảnh là nhiều dòng tin nhưng chỉ thành một dòng bối cảnh (D208): lấy rộng để hai album liền nhau không che hết lời người nói
+      take: 60,
       select: { createdAt: true, direction: true, author: true, kind: true, text: true, senderName: true },
     });
     const fmt = new Intl.DateTimeFormat("vi-VN", { timeZone: getEnv().APP_TIMEZONE, hour: "2-digit", minute: "2-digit", hour12: false });

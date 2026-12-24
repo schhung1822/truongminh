@@ -25,6 +25,7 @@ import { catalogImagesOf, freshImageCount, lastCatalogTask, lastSentBatch, lates
 import { coCommanders, GROUP_THREAD_KEY, notePerson } from "../personal/commander";
 import type { Commander } from "../personal/commander-load";
 import { IMAGE_FRESH_MS, LOST_IMAGE_NOW } from "./image-note";
+import { retryLostImage } from "../personal/image-retry";
 import { loneImage } from "./ref-flow-run";
 import type { QuotedContext } from "../personal/quote-ref";
 import { loadGroupContext } from "./group-context-load";
@@ -255,6 +256,8 @@ export async function runForStaff(
     // số ảnh người ra lệnh vừa gửi (D195): model chat chỉ đọc chữ, phải được báo là họ vừa gửi một hay hai ảnh
     freshImageCount(chat, staff, IMAGE_FRESH_MS).catch(() => 0),
   ]);
+  // ảnh mới nhất tải hỏng lúc nhận: thử tải lại một lần trước khi kết luận là không có ảnh để dùng (D208)
+  if (newestImage && !newestImage.mediaPath) newestImage.mediaPath = await retryLostImage(newestImage.id).catch(() => null);
   const catalogImages = lastCatalog ? await catalogImagesOf(lastCatalog.sessionId) : [];
   // vừa có catalog của nhiều logo cùng đợt (D202): bước phân tích phải biết để "số 3" không rơi nhầm vào catalog làm sau cùng. Lỗi thì coi như chỉ có một.
   const recentCatalogBrands = lastCatalog
@@ -272,7 +275,7 @@ export async function runForStaff(
   const lostImageAt = newestImage && !newestImage.mediaPath ? newestImage.createdAt : null;
   // thư mục khách của nhóm (D171): nhóm có khách của tài khoản Zalo cá nhân. Lệnh trong nhóm chỉ làm trong thư mục này.
   const folder = isGroup && chat.accountId && !internal && chat.agentMode === "CUSTOMER" ? await loadGroupFolder({ chat, actor: user, thread }) : null;
-  const ctx: ToolCtx = { user, access, botRole: bot.role, botName: bot.name, staff, asker: shared ? asker : null, chat, isGroup, guarded: isGroup && !internal, settings: s, thread, groupName, logoMsg, lostImageAt, pinnedImage, folder: folder ? { customerId: folder.customerId, name: folder.name } : null, groupContext, lastCatalog, say, messageId: input.messageId };
+  const ctx: ToolCtx = { user, access, botRole: bot.role, botName: bot.name, staff, asker: shared ? asker : null, chat, isGroup, guarded: isGroup && !internal, settings: s, thread, groupName, logoMsg, lostImageAt, pinnedImage, folder: folder ? { customerId: folder.customerId, name: folder.name } : null, groupContext, lastCatalog, say, messageId: input.messageId, quotedBrand: input.quoted?.resultBrand ?? null };
   const client = isGroup ? null : await getChatClient(chat.chatId); // "đang soạn tin" chỉ có ở chat riêng
   const image = input.kind === "IMAGE";
   try {

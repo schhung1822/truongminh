@@ -67,4 +67,49 @@ describe("groupContextText", () => {
     expect(t.split("\n").at(-1)).toContain("9 y");
     expect(t.split("\n").length).toBeLessThan(10);
   });
+
+  it("loạt ảnh liền nhau của một người gộp thành MỘT dòng, giờ của ảnh đầu (D208)", () => {
+    const album = Array.from({ length: 8 }, (_, i) => row({ kind: "IMAGE", text: null, createdAt: new Date(at(6).getTime() + i * 1000) }));
+    const t = groupContextText([row({ createdAt: at(9), text: "gửi logo nhé" }), ...album, row({ createdAt: at(2), text: "làm cả 2 đi" })], NOW, clock);
+    expect(t).toBe("9p Minh: gửi logo nhé\n6p Minh: [gửi 8 ảnh]\n2p Minh: làm cả 2 đi");
+  });
+
+  it("ảnh của hai người, hoặc bị một tin chữ chen giữa, thì không gộp", () => {
+    const t = groupContextText(
+      [
+        row({ kind: "IMAGE", text: null, createdAt: at(9) }),
+        row({ kind: "IMAGE", text: null, createdAt: at(8), senderName: "Lan" }),
+        row({ kind: "IMAGE", text: null, createdAt: at(7), senderName: "Lan" }),
+        row({ createdAt: at(6), senderName: "Lan", text: "xem giúp" }),
+        row({ kind: "IMAGE", text: null, createdAt: at(5), senderName: "Lan" }),
+      ],
+      NOW,
+      clock,
+    );
+    expect(t).toBe("9p Minh: [gửi một ảnh]\n8p Lan: [gửi 2 ảnh]\n6p Lan: xem giúp\n5p Lan: [gửi một ảnh]");
+  });
+
+  it("album kết quả trợ lý gửi ghi rõ là kết quả của logo nào; hai album liền nhau của hai logo là hai dòng", () => {
+    const sent = (brand: string, minAgo: number) => row({ direction: "OUT", author: "BOT", kind: "IMAGE", text: `ảnh catalog chất liệu của logo "${brand}"`, senderName: null, createdAt: at(minAgo) });
+    const t = groupContextText([sent("Sey Active khiên", 9), sent("Sey Active khiên", 9), sent("Sey.Active chữ ký", 4), sent("Sey.Active chữ ký", 4), sent("Sey.Active chữ ký", 4)], NOW, clock);
+    expect(t).toBe('9p Em (trợ lý): [gửi 2 ảnh catalog chất liệu của logo "Sey Active khiên"]\n4p Em (trợ lý): [gửi 3 ảnh catalog chất liệu của logo "Sey.Active chữ ký"]');
+  });
+
+  it("ảnh trợ lý gửi kèm một câu không phải nhãn kết quả thì chỉ ghi là có ảnh; ảnh chủ tài khoản tự gửi cũng vậy", () => {
+    const t = groupContextText(
+      [
+        row({ direction: "OUT", author: "BOT", kind: "IMAGE", text: "Em lấy ảnh này làm logo, đúng không ạ?", senderName: null, createdAt: at(4) }),
+        row({ direction: "OUT", author: "HUMAN", kind: "IMAGE", text: 'ảnh catalog chất liệu của logo "Gió"', senderName: null, createdAt: at(3) }),
+      ],
+      NOW,
+      clock,
+    );
+    expect(t).toBe("4p Em (trợ lý): [gửi một ảnh]\n3p Chủ tài khoản: [gửi một ảnh]");
+  });
+
+  it("hai album 8 ảnh không còn đẩy mất lời người trong nhóm ra khỏi 10 dòng", () => {
+    const album = (minAgo: number) => Array.from({ length: 8 }, (_, i) => row({ direction: "OUT", author: "BOT", kind: "IMAGE", text: null, senderName: null, createdAt: new Date(at(minAgo).getTime() + i) }));
+    const t = groupContextText([row({ createdAt: at(12), text: "làm catalog hai logo này" }), ...album(8), ...album(5), row({ createdAt: at(1), text: "cách điệu số 50" })], NOW, clock)!;
+    expect(t.split("\n")).toEqual(["12p Minh: làm catalog hai logo này", "8p Em (trợ lý): [gửi 16 ảnh]", "1p Minh: cách điệu số 50"]);
+  });
 });

@@ -106,6 +106,11 @@ describe("tin chỉ hỏi giá (không được chạy lệnh tạo ảnh)", () 
     for (const t of ["làm catalog cho logo này rồi báo giá luôn", "thiết kế ảnh 2 số 3 làm móc khóa, báo giá sau", "tạo ảnh cho khách Minh, giá tính sau", "làm lại mẫu cũ rồi báo giá"]) expect(priceOnlyQuestion(t), t).toBe(false);
   });
 
+  it("cách điệu, biến tấu, gắn logo cũng là lời bảo tạo ảnh; nhắc tới ảnh cách điệu đã có thì vẫn là chỉ hỏi giá (D208)", () => {
+    for (const t of ["cách điệu mẫu số 1 cho cả hai, rồi báo giá 100 cái luôn", "cach dieu so 50 roi bao gia luon", "biến tấu logo theo mẫu này, giá tính sau", "gắn logo lên áo này rồi báo giá"]) expect(priceOnlyQuestion(t), t).toBe(false);
+    for (const t of ["ảnh cách điệu số 3 giá bao nhiêu?", "mẫu cách điệu 2 báo giá 100 cái", "vừa cách điệu xong, báo giá mẫu 4 giúp anh", "cách điệu xong rồi báo giá luôn, ngang 5cm"]) expect(priceOnlyQuestion(t), t).toBe(true);
+  });
+
   it("không nhắc tới giá thì không phải; gia công (không dấu) không bị nhầm thành hỏi giá", () => {
     for (const t of ["làm catalog cho logo này", "ảnh 2 số 3 làm móc khóa", "xưởng nhận gia công không", "xuong nhan gia cong ko", "xong chưa?", ""]) expect(priceOnlyQuestion(t), t).toBe(false);
   });

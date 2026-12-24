@@ -3,6 +3,7 @@ import sharp from "sharp";
 import type { ChatProvider } from "@/lib/ai/chat";
 import { getEnv } from "@/lib/env";
 import { getStorage } from "@/lib/storage";
+import { lostBesideImages } from "../image-batch";
 import { IMAGE_FRESH_MS } from "../image-note";
 import type { ThreadMsg } from "../protocol";
 import { chatImagesForAnalysis, type ToolCtx } from "../tools";
@@ -25,8 +26,12 @@ const IMAGE_SIDE = 1024;
 
 export type AnalysisUsage = { promptTokens: number; completionTokens: number; cachedTokens: number };
 export type AnalysisResult =
-  /** `imageIds` = mã tin của các ảnh đã đưa cho AI nhìn, theo thứ tự Ảnh 1, Ảnh 2... */
-  | { ok: true; decision: Decision; imageIds: string[]; usage: AnalysisUsage }
+  /**
+   * `imageIds` = mã tin của các ảnh đã đưa cho AI nhìn, theo thứ tự Ảnh 1, Ảnh 2... `lostInBatch` = có ảnh gửi cùng đợt với các ảnh
+   * đó bị tải hỏng (D208): `count` ảnh, gửi lúc `sentAt` (đã viết cho người đọc; `at` = cùng giờ đó tính bằng mili giây); nơi gọi báo
+   * cho người ra lệnh biết.
+   */
+  | { ok: true; decision: Decision; imageIds: string[]; lostInBatch: { count: number; sentAt: string; at: number } | null; usage: AnalysisUsage }
   | { ok: false; detail: string; usage: AnalysisUsage };
 
 /** Ảnh Zalo nằm ở kho riêng tư: thu nhỏ, đặt lên nền trắng, rồi gửi thẳng cho Anthropic dưới dạng data URL (không qua kho tạm nào). */
@@ -66,7 +71,21 @@ export async function analyzeImageRequest(input: {
     );
     // một ảnh không đọc được thì bỏ cả bước phân tích: "Ảnh 1", "Ảnh 2" phải khớp đúng các ảnh mà lệnh sẽ lấy
     const urls = await Promise.all(images.map((m) => toDataUrl(m.mediaPath!)));
-    const brief: BriefInput = { facts: input.facts, history: input.history, command: input.command, images: labelled, freshMinutes, lostImage: images.length === 0 && !!lostAt };
+    // ảnh hỏng gửi cùng đợt với các ảnh đang đưa cho AI (D208): AI được báo là thiếu ảnh, người ra lệnh được báo ở câu trả lời
+    const lostRows = lostBesideImages(images, found.lost);
+    const pinnedId = input.ctx.pinnedImage?.id;
+    const lostInBatch = lostRows.length > 0 ? { count: lostRows.length, sentAt: clock.format(lostRows[0].createdAt), at: lostRows[0].createdAt.getTime() } : null;
+    // ảnh hỏng mới hơn mọi ảnh tải được (và không có ảnh được reply): các lệnh chỉ lấy một ảnh sẽ từ chối, AI cần biết để không gọi chúng
+    const lostIsNewest = !!lostInBatch && !pinnedId && !images.some((m) => m.createdAt.getTime() > lostRows[0].createdAt.getTime());
+    const brief: BriefInput = {
+      facts: input.facts,
+      history: input.history,
+      command: input.command,
+      images: labelled,
+      freshMinutes,
+      lostImage: images.length === 0 && !!lostAt,
+      ...(lostInBatch ? { lostInBatch: { count: lostInBatch.count, sentAt: lostInBatch.sentAt, newest: lostIsNewest } } : {}),
+    };
 
     const r = await input.chat.complete({
       model: input.model,
@@ -85,7 +104,7 @@ export async function analyzeImageRequest(input: {
     usage.cachedTokens = r.cachedTokens ?? 0;
     const decision = readDecision(r.toolCalls ?? [], new Set(input.offered.map((t) => t.name)));
     if ("error" in decision) return { ok: false, detail: `${decision.error}${r.text ? ` AI viết: ${r.text.slice(0, 500)}` : ""}`, usage };
-    return { ok: true, decision, imageIds: images.map((m) => m.id), usage };
+    return { ok: true, decision, imageIds: images.map((m) => m.id), lostInBatch, usage };
   } catch (e) {
     return { ok: false, detail: e instanceof Error ? e.message : String(e), usage };
   }

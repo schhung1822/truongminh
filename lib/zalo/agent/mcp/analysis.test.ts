@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analysisImageCount, ANALYSIS_IMAGES_MAX, analysisNote, ANALYST_MARKER, analystMessages, analystSystemPrompt, buildBrief, imageLabel, kindsFromAnalysis, readDecision, rolesFromAnalysis, speakable, withSendOrder, type Analysis, type BriefInput } from "./analysis";
+import { analysisImageCount, ANALYSIS_IMAGES_MAX, analysisNote, ANALYST_MARKER, analystMessages, analystSystemPrompt, buildBrief, imageLabel, kindsFromAnalysis, leftoverLine, readDecision, rolesFromAnalysis, speakable, withSendOrder, type Analysis, type BriefInput } from "./analysis";
 import { ANALYSIS_KEY, ANALYSIS_SCHEMA, CONFIDENCE, IMAGE_KINDS, IMAGE_MANIFEST, OTHER_ABILITIES } from "./manifest";
 
 const offered = new Set(IMAGE_MANIFEST.map((t) => t.name));
@@ -172,6 +172,25 @@ describe("buildBrief: bản tóm tắt hội thoại đưa cho AI", () => {
     expect(buildBrief({ ...base, lostImage: true }).before).toContain("Ảnh mới nhất gửi vào nhóm bị tải hỏng");
   });
 
+  it("loạt ảnh có ảnh tải hỏng (D208): nói rõ thiếu mấy ảnh, các ảnh đính kèm vẫn dùng được, và hệ thống tự báo người ra lệnh", () => {
+    const img = { pinned: false, withCommand: false, sentAt: "11:31", minutesAgo: 1 };
+    const b = buildBrief({ ...base, images: [img, img], lostInBatch: { count: 1, sentAt: "11:31", newest: false } }).before;
+    expect(b).toContain("LƯU Ý VỀ ẢNH: họ gửi cùng đợt thêm 1 ảnh nữa (lúc 11:31) nhưng hệ thống KHÔNG TẢI ĐƯỢC");
+    expect(b).toContain("tao_catalog_tu_anh_chup dùng được các ảnh này");
+    expect(b).toContain("Hệ thống sẽ tự báo với họ");
+    expect(b).not.toContain("MỚI NHẤT của đợt");
+    // dòng lưu ý đứng TRƯỚC danh sách ảnh đính kèm
+    expect(b.indexOf("LƯU Ý VỀ ẢNH")).toBeLessThan(b.indexOf("ẢNH ĐÍNH KÈM (2 ảnh"));
+    // ảnh hỏng là ảnh mới nhất: các lệnh chỉ lấy một ảnh sẽ từ chối, AI phải biết để không gọi chúng
+    const newest = buildBrief({ ...base, images: [img], lostInBatch: { count: 2, sentAt: "11:31", newest: true } }).before;
+    expect(newest).toContain("thêm 2 ảnh nữa");
+    expect(newest).toContain("Ảnh hỏng là ảnh MỚI NHẤT của đợt");
+    expect(newest).toContain("hoi_lai");
+    // không còn ảnh nào tải được thì dùng câu cũ (không có ảnh nào), không thêm dòng lưu ý
+    expect(buildBrief({ ...base, lostImage: true, lostInBatch: { count: 1, sentAt: "11:31", newest: true } }).before).not.toContain("LƯU Ý VỀ ẢNH");
+    expect(buildBrief(base).before).not.toContain("LƯU Ý VỀ ẢNH");
+  });
+
   it("vừa có catalog của nhiều logo thì nêu tên từng logo và nhắc số mẫu đánh riêng; chỉ một logo thì không nói gì thêm (D202)", () => {
     const many = buildBrief({ ...base, facts: { ...facts, lastCatalogImages: 2, recentCatalogBrands: ["Sey Active khiên", "Sey.Active"] } }).before;
     expect(many).toContain('VỪA CÓ CATALOG CỦA 2 LOGO, mỗi logo một catalog đánh số mẫu RIÊNG: "Sey Active khiên", "Sey.Active"');
@@ -270,6 +289,48 @@ describe("readDecision: đọc quyết định AI trả về", () => {
     expect(d).toMatchObject({ kind: "call", analysis: { yeu_cau: "Làm catalog.", can_cu: "", anh: [{ so: 2, la: "LOGO" }], chac_chan: "vua" } });
     const noImages = readDecision([{ name: "tao_catalog", input: { [ANALYSIS_KEY]: { yeu_cau: "Làm catalog.", can_cu: "x", anh: "không có", chac_chan: "thap" } } }], offered);
     expect(noImages).toMatchObject({ kind: "call", analysis: { anh: [], chac_chan: "thap" } });
+  });
+});
+
+describe("việc người ra lệnh nhờ mà lời gọi không làm (D208)", () => {
+  const withLeft = (v: unknown) => readDecision([{ name: "tao_catalog", input: { [ANALYSIS_KEY]: seen({ viec_con_lai: v }) } }], offered);
+  const left = (v: unknown) => {
+    const d = withLeft(v);
+    return "error" in d ? "LỖI" : d.analysis.viec_con_lai;
+  };
+
+  it("lời dặn bảo làm ĐỦ mọi logo trong một lời gọi, và ghi việc khác loại chưa làm vào viec_con_lai", () => {
+    const prompt = analystSystemPrompt("Xưởng A");
+    expect(prompt).toContain("CÙNG MỘT VIỆC CHO NHIỀU LOGO");
+    expect(prompt).toContain("tham số logos của tao_catalog");
+    expect(prompt).toContain("tham số logos của tao_thiet_ke_tu_catalog");
+    expect(prompt).toContain("không làm riêng một logo rồi lặng lẽ bỏ các logo còn lại");
+    expect(prompt).toContain("ghi việc chưa làm vào viec_con_lai");
+    // quy tắc cũ (ghi việc còn lại vào can_cu, nơi người ra lệnh không bao giờ thấy) không còn
+    expect(prompt).not.toContain("ghi các việc còn lại vào can_cu");
+  });
+
+  it("đọc việc còn lại, bỏ dấu markdown, cắt ngắn", () => {
+    expect(left('cách điệu mẫu số 50 của logo "Sey Active khiên"')).toBe('cách điệu mẫu số 50 của logo "Sey Active khiên"');
+    expect(left("**gắn logo lên áo**")).toBe("gắn logo lên áo");
+    expect(left("x".repeat(900))!.length).toBeLessThanOrEqual(300);
+  });
+
+  it('bỏ trống, viết "không", "không có", "none" hay sai kiểu đều coi là không còn việc gì; không làm hỏng quyết định', () => {
+    for (const v of [undefined, "", "   ", "không", "Không có", "không có gì.", "Không còn việc nào", "none", "N/A", "-", 5, ["a"], null]) expect(left(v), String(v)).toBeUndefined();
+    expect(withLeft(5)).toMatchObject({ kind: "call", tool: "tao_catalog" });
+  });
+
+  it("câu nói lại với người ra lệnh: có việc còn lại thì nói rõ là CHƯA làm, không có thì không nói gì", () => {
+    const a: Analysis = { yeu_cau: "x", can_cu: "y", anh: [], chac_chan: "cao" };
+    expect(leftoverLine(a)).toBe("");
+    expect(leftoverLine({ ...a, viec_con_lai: "gắn logo lên áo" })).toBe("Còn việc này em chưa làm trong lượt này: gắn logo lên áo. Anh/chị cần thì nhắn lại em một tin riêng ạ.");
+    // câu đã có dấu chấm thì không thêm dấu nữa
+    expect(leftoverLine({ ...a, viec_con_lai: "gắn logo lên áo." })).toContain("gắn logo lên áo. Anh/chị");
+  });
+
+  it("nhật ký ghi cả việc còn lại", () => {
+    expect(analysisNote({ yeu_cau: "Làm catalog.", can_cu: "z", anh: [], chac_chan: "cao", viec_con_lai: "gắn lên áo" })).toBe("Làm catalog. | căn cứ: z | chắc chắn: cao | việc còn lại: gắn lên áo");
   });
 });
 

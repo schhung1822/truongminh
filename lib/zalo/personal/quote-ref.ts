@@ -1,5 +1,6 @@
 import type { PinnedImage } from "../agent/sender";
 import { personalMessageId } from "./classify";
+import { brandOfCaption } from "./sent-photos";
 
 /**
  * Tin mà người ra lệnh đang TRẢ LỜI (reply) trong nhóm của tài khoản Zalo cá nhân (D168). Phần thuần, có test.
@@ -90,6 +91,8 @@ export type QuotedContext = {
   text: string;
   /** ảnh khách hay đồng nghiệp gửi mà người ra lệnh đang trả lời: dùng làm ảnh chính của lệnh (mediaPath trống = tải hỏng) */
   image: PinnedImage | null;
+  /** họ trả lời vào một ẢNH KẾT QUẢ trợ lý đã gửi (ảnh catalog, ảnh cách điệu...): tên logo của kết quả đó (D208) */
+  resultBrand?: string;
 };
 
 const TEXT_MAX = 300;
@@ -111,7 +114,18 @@ export function describeQuoted(ref: QuoteRef, row: QuotedRow | null, askerUid: s
     // tin của trợ lý (em) hoặc của chủ tài khoản gõ tay
     if (row.direction === "OUT") {
       const who = row.author === "BOT" ? "tin của em (trợ lý)" : "tin của chủ tài khoản";
-      if (row.kind === "IMAGE") return { text: `${who}: một ảnh kết quả em đã gửi trước đó (đây là kết quả đã làm, không phải ảnh mới để làm logo hay mẫu)`, image: null };
+      if (row.kind === "IMAGE") {
+        // ảnh trợ lý gửi mang nhãn "ảnh catalog chất liệu của logo X" (sent-photos.ts): nói rõ là kết quả của logo nào (D208)
+        const brand = row.author === "BOT" ? brandOfCaption(row.text) : null;
+        if (brand) {
+          return {
+            text: `${who}: ${cleanQuoted(row.text ?? "", 220)}, em đã gửi trước đó. Số mẫu, "ảnh này", "mẫu này" trong lệnh là nói về kết quả của logo "${cleanQuoted(brand, 140)}" (đây là kết quả đã làm, không phải ảnh mới để làm logo hay mẫu)`,
+            image: null,
+            resultBrand: brand,
+          };
+        }
+        return { text: `${who}: một ảnh kết quả em đã gửi trước đó (đây là kết quả đã làm, không phải ảnh mới để làm logo hay mẫu)`, image: null };
+      }
       const body = bodyOf(row);
       return body ? { text: `${who}: "${body}"`, image: null } : null;
     }

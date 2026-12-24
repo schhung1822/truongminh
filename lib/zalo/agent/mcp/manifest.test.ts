@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CREATE_TOOLS } from "../../access";
 import { roleAllows, TOOL_CAPABILITY } from "../../bot-roles";
-import { ANALYSIS_KEY, CONTROL_TOOLS, describeTool, IMAGE_KINDS, IMAGE_MANIFEST, isControlTool, manifestFor, OTHER_ABILITIES, toAnalystTools, type JsonProp } from "./manifest";
+import { ANALYSIS_KEY, ANALYSIS_SCHEMA, CONTROL_TOOLS, describeTool, IMAGE_KINDS, IMAGE_MANIFEST, isControlTool, manifestFor, OTHER_ABILITIES, toAnalystTools, type JsonProp } from "./manifest";
 
 // tools.ts là file chỉ-máy-chủ (đụng CSDL) nên không import được trong test: đọc mã nguồn để đối chiếu, như bot-roles.test.ts
 const source = readFileSync(new URL("../tools.ts", import.meta.url), "utf8");
@@ -47,8 +47,8 @@ const sorted = (a: readonly string[]) => [...a].sort();
 describe("bản khai khớp với lệnh thật ở tools.ts", () => {
   it("bộ đọc mã nguồn đọc đúng tham số của lệnh viết một dòng, viết nhiều dòng và lệnh không tham số", () => {
     expect(schemaKeys("tao_theo_lich_su")).toEqual(["khach", "logo", "san_pham", "so_phuong_an", "ghi_chu"]);
-    expect(schemaKeys("tao_catalog")).toEqual(["logo", "khach", "thuong_hieu", "kieu", "trang_mau"]);
-    expect(schemaKeys("tao_thiet_ke_tu_catalog")).toEqual(["chon", "logo", "ma", "san_pham", "y_tuong", "so_phuong_an", "so_kieu", "ghi_chu"]);
+    expect(schemaKeys("tao_catalog")).toEqual(["logo", "logos", "khach", "thuong_hieu", "kieu", "trang_mau"]);
+    expect(schemaKeys("tao_thiet_ke_tu_catalog")).toEqual(["chon", "logo", "logos", "ma", "san_pham", "y_tuong", "so_phuong_an", "so_kieu", "ghi_chu"]);
     // tham số lồng nhau (từng logo trong logos) không tính là tham số cấp một
     expect(schemaKeys("tao_catalog_tu_anh_chup")).toEqual(["logos", "khach", "kieu", "trang_mau"]);
     expect(schemaKeys("xac_nhan")).toEqual([]);
@@ -315,5 +315,31 @@ describe("toAnalystTools: khai báo gửi cho AI", () => {
 
   it("lược đồ là JSON thuần (gửi được qua mạng, không có hàm hay giá trị undefined)", () => {
     expect(JSON.parse(JSON.stringify(tools))).toEqual(tools);
+  });
+});
+
+describe("một lệnh cho nhiều logo đã có (D208)", () => {
+  const tool = (name: string) => IMAGE_MANIFEST.find((t) => t.name === name)!;
+
+  it("lệnh catalog và lệnh chọn mẫu theo số đều nhận danh sách logos (mảng tên), không bắt buộc", () => {
+    for (const name of ["tao_catalog", "tao_thiet_ke_tu_catalog"]) {
+      const t = tool(name);
+      expect(t.inputSchema.properties.logos, name).toMatchObject({ type: "array", items: { type: "string" } });
+      expect(t.inputSchema.required ?? [], name).not.toContain("logos");
+      expect(t.inputSchema.properties.logos.description, name).toContain("ĐỦ");
+    }
+  });
+
+  it('có ví dụ "làm cả 2 đi" cho cả hai lệnh, và ví dụ reply vào ảnh catalog để biết logo', () => {
+    const many = (name: string) => tool(name)._meta.vi_du.filter((v) => Array.isArray(v.goi.logos) && (v.goi.logos as unknown[]).every((x) => typeof x === "string"));
+    expect(many("tao_catalog").length).toBeGreaterThan(0);
+    expect(many("tao_thiet_ke_tu_catalog").length).toBeGreaterThan(0);
+    for (const v of [...many("tao_catalog"), ...many("tao_thiet_ke_tu_catalog")]) expect((v.goi.logos as string[]).length, v.noi).toBeGreaterThan(1);
+    expect(tool("tao_thiet_ke_tu_catalog")._meta.vi_du.some((v) => /reply vào một ảnh catalog/.test(v.noi) && typeof v.goi.logo === "string")).toBe(true);
+  });
+
+  it("phần phân tích có ô viec_con_lai, không bắt buộc", () => {
+    expect(ANALYSIS_SCHEMA.properties!.viec_con_lai).toEqual({ type: "string" });
+    expect(ANALYSIS_SCHEMA.required).not.toContain("viec_con_lai");
   });
 });

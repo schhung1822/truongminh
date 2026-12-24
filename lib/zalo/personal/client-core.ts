@@ -144,7 +144,9 @@ export class PersonalChatClient implements ChatClient {
       }
     }
     const id = res.attachment?.[0]?.msgId ?? res.message?.msgId;
-    return id != null ? { message_id: personalMessageId(this.accountId, String(id)) } : {};
+    // album: mỗi ảnh là một tin riêng; trả đủ mã để nơi gọi ghi nhãn từng ảnh (D208)
+    const all = (res.attachment ?? []).flatMap((a) => (a?.msgId != null ? [personalMessageId(this.accountId, String(a.msgId))] : []));
+    return id != null ? { message_id: personalMessageId(this.accountId, String(id)), ...(all.length > 0 ? { message_ids: all } : {}) } : {};
   }
 
   async sendMessage(chatId: string, text: string, opts?: SendOptions) {

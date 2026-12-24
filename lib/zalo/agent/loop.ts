@@ -29,7 +29,8 @@ import { parseQuick, quickCall, templateAsk, templateFor, TEMPLATE_TOOL, unfille
 import { promptNotesFor, recentImageCount, runTool, SIGHT_TOOLS, TOOL_NAMES, toolSpecsFor, type ToolCtx } from "./tools";
 import { isRefStart, parseFlowNames } from "./ref-flow";
 import { addFlowImage, refFlowText, startRefFlow } from "./ref-flow-run";
-import { analysisNote, kindsFromAnalysis, rolesFromAnalysis } from "./mcp/analysis";
+import { analysisNote, kindsFromAnalysis, leftoverLine, rolesFromAnalysis } from "./mcp/analysis";
+import { lostInBatchNote, mentionsLostImage } from "./image-batch";
 import { manifestFor } from "./mcp/manifest";
 import { analyzeImageRequest } from "./mcp/run";
 
@@ -114,11 +115,21 @@ export async function runAssistantTurn(input: {
   const note = (kind: IssueKind, extra: { detail?: string | null; tool?: string; model?: string } = {}) =>
     logIssue({ kind, chatId: ctx.chat.chatId, isGroup: ctx.isGroup, chatName: ctx.groupName, staffName: ctx.user.name, command: input.text, model: stepModel, ...extra });
 
+  /** việc người ra lệnh nhờ thêm mà lời gọi của bước phân tích không làm (D208): nói lại ở cuối câu trả lời của lượt, để không việc nào lặng lẽ biến mất */
+  let leftover = "";
+  /** có ảnh gửi cùng đợt với các ảnh đang dùng bị tải hỏng (D208): báo một lần ở cuối câu trả lời; `at` = giờ gửi ảnh đó, để không báo lại ở lượt sau */
+  let lostNote: { text: string; at: number } | null = null;
+
   /**
    * Kết thúc lượt: nói với người ra lệnh (nếu có lời) và cất lượt vào trí nhớ. `byTool` = tên công cụ đã tự viết lời này
    * (ghi thành kết quả của công cụ đó); bỏ trống = lời của chính AI. `forget` = không cất lượt này (lượt hỏng).
    */
-  const finish = async (botText: string, opts: { byTool?: string; forget?: boolean } = {}) => {
+  const finish = async (said: string, opts: { byTool?: string; forget?: boolean } = {}) => {
+    // lời nói thêm của bước phân tích (D208), chỉ nói một lần: việc họ nhờ mà lượt này chưa làm, và ảnh cùng đợt tải hỏng
+    const botText = [said, leftover, lostNote && !mentionsLostImage(said) ? lostNote.text : ""].filter(Boolean).join("\n");
+    if (lostNote && !opts.forget) thread.state.lostNoted = lostNote.at;
+    leftover = "";
+    lostNote = null;
     if (!opts.forget) {
       const done = compactTurn(turn);
       if (opts.byTool) done.push({ r: "t", c: `${TOOL_RESULT_PREFIX} ${opts.byTool}] hệ thống đã ${botText ? `gửi người ra lệnh: ${clip(botText, 700)}` : "bắt đầu gửi ảnh vào cuộc chat"}` });
@@ -245,9 +256,15 @@ export async function runAssistantTurn(input: {
         const d = res.decision;
         const seen = analysisNote(d.analysis);
         console.info(`Zalo agent (model ${analyst}): phân tích → ${d.kind === "call" ? d.tool : d.kind} | ${seen.slice(0, 600)} | token ${res.usage.promptTokens} (đệm ${res.usage.cachedTokens}) + ${res.usage.completionTokens}`);
+        // loạt ảnh có ảnh tải hỏng (D208): các ảnh tải được vẫn dùng, còn người ra lệnh được báo một lần là thiếu ảnh nào
+        if (d.kind !== "pass" && res.lostInBatch && res.lostInBatch.at > (thread.state.lostNoted ?? 0)) {
+          lostNote = { text: lostInBatchNote(res.lostInBatch.count, res.lostInBatch.sentAt), at: res.lostInBatch.at };
+          await note("IMAGE_LOST", { detail: `Loạt ảnh gửi lúc ${res.lostInBatch.sentAt} có ${res.lostInBatch.count} ảnh không tải được; lệnh vẫn chạy với các ảnh còn lại.`, model: analyst });
+        }
         if (d.kind === "ask" || d.kind === "cannot") return finish(d.text);
         if (d.kind === "pass") notImageRequest = true;
         if (d.kind === "call") {
+          leftover = leftoverLine(d.analysis);
           const unsure = d.analysis.chac_chan === "thap";
           // chưa chắc mà lại định ĐỒNG Ý THAY một việc đang chờ: không chạy, nhắc lại việc đó để chính họ trả lời
           if (unsure && d.tool === "xac_nhan" && thread.pending) {

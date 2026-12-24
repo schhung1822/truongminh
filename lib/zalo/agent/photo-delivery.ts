@@ -31,7 +31,8 @@ export type DeliveryDeps = {
   stopCodes: Set<number>;
 };
 
-export type DeliveryResult = { sent: number; lastError: string | null; albums: number };
+/** `messageIds`: mã các tin ảnh đã gửi mà bộ gửi cho biết (tài khoản Zalo cá nhân), để nơi gọi ghi nhãn từng ảnh (D208). */
+export type DeliveryResult = { sent: number; lastError: string | null; albums: number; messageIds: string[] };
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 500);
 const asError = (e: unknown) => (e instanceof Error ? e : new Error(String(e)));
@@ -54,7 +55,12 @@ async function withRetry(deps: DeliveryDeps, attempt: () => Promise<unknown>): P
 const mustStop = (e: Error | undefined, deps: DeliveryDeps) => e instanceof ZaloError && deps.stopCodes.has(e.code);
 
 export async function deliverPhotos(images: DeliveryImage[], deps: DeliveryDeps): Promise<DeliveryResult> {
-  const out: DeliveryResult = { sent: 0, lastError: null, albums: 0 };
+  const out: DeliveryResult = { sent: 0, lastError: null, albums: 0, messageIds: [] };
+  const note = (r: unknown) => {
+    const m = r as { message_id?: string; message_ids?: string[] } | undefined;
+    const ids = m?.message_ids?.length ? m.message_ids : m?.message_id ? [m.message_id] : [];
+    out.messageIds.push(...ids);
+  };
   const fail = (e: Error) => {
     out.lastError = errText(e);
   };
@@ -66,7 +72,7 @@ export async function deliverPhotos(images: DeliveryImage[], deps: DeliveryDeps)
       try {
         const image = preloaded ?? (await img.load());
         // chỉ ảnh, không kèm chữ: thông tin đã nằm trong tin "Xong rồi"
-        error = await withRetry(deps, () => deps.client.sendPhoto({ chatId: deps.chatId, image, fileName: `${img.id}.jpg` }));
+        error = await withRetry(deps, async () => note(await deps.client.sendPhoto({ chatId: deps.chatId, image, fileName: `${img.id}.jpg` })));
       } catch (e) {
         error = asError(e);
       }
@@ -107,7 +113,7 @@ export async function deliverPhotos(images: DeliveryImage[], deps: DeliveryDeps)
       let error: Error | undefined;
       let delivered = 0;
       if (ready.length >= 2) {
-        error = await withRetry(deps, () => sendAlbum({ chatId: deps.chatId, images: ready.map((r) => ({ image: r.image, fileName: `${r.img.id}.jpg` })) }));
+        error = await withRetry(deps, async () => note(await sendAlbum({ chatId: deps.chatId, images: ready.map((r) => ({ image: r.image, fileName: `${r.img.id}.jpg` })) })));
         if (!error) delivered = ready.length;
       }
       await deps.sleep(deps.gapMs);

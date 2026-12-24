@@ -27,6 +27,8 @@ import sharp from "sharp";
 import { AnthropicChat, toAnthropicTools, type ChatEffort } from "../lib/ai/anthropic-chat";
 import { analysisNote, analystMessages, readDecision, withSendOrder, type BriefInput, type Decision } from "../lib/zalo/agent/mcp/analysis";
 import { IMAGE_MANIFEST, toAnalystTools } from "../lib/zalo/agent/mcp/manifest";
+import { describeQuoted } from "../lib/zalo/personal/quote-ref";
+import { resultCaption } from "../lib/zalo/personal/sent-photos";
 
 const DEFAULT_MODEL = "claude-opus-5-6";
 const WORKSHOP = "Xưởng Mẫu";
@@ -119,6 +121,8 @@ type Scenario = {
   history?: BriefInput["history"];
   /** các ảnh theo thứ tự hệ thống sẽ lấy: Ảnh 1, Ảnh 2... */
   images?: Sent[];
+  /** có ảnh CÙNG ĐỢT bị tải hỏng (D208): số ảnh hỏng, và ảnh hỏng có phải ảnh mới nhất của đợt không */
+  lost?: { count: number; newest: boolean };
   command: string;
   /** trả về null khi quyết định đúng ý, hoặc một câu nói rõ sai ở đâu */
   expect: (d: Decision) => string | null;
@@ -152,7 +156,85 @@ const centreX = (l: PhotoLogo) => (Array.isArray(l.vung) && l.vung.length === 4 
 /** Không nhờ chọn giúp thì catalog phải là TOÀN BỘ chất liệu (D206): bỏ trống kieu cũng được vì máy chủ mặc định toàn bộ. */
 const notAiPick = (d: Decision) => (args(d).kieu === "ai_chon" ? 'kieu = "ai_chon" dù họ không nhờ chọn giúp chất liệu (mặc định phải là toàn bộ)' : null);
 
+/** Hai logo đã có trong thư mục khách của nhóm, vừa làm catalog cho cả hai (bối cảnh của các tình huống D208). */
+const TWO_LOGOS: Partial<Facts> = {
+  groupName: "Nhóm khách Sey Active",
+  folder: { name: "Sey Active", lines: ["Logo: Sey Active nhãn chữ nhật (L1)", "Logo: Sey.Active chữ ký (L2)"] },
+  knownRefs: ["L1 = logo Sey Active nhãn chữ nhật", "L2 = logo Sey.Active chữ ký"],
+  lastCatalogImages: 8,
+  lastCatalogSamples: { ranges: "1-8, 9-16, 17-24, 25-32, 33-40, 41-48, 49-56, 57-64", count: 64 },
+  recentCatalogBrands: ["Sey Active nhãn chữ nhật", "Sey.Active chữ ký"],
+  lastBatch: "catalog chất liệu, mẫu số 1 đến 64",
+};
+const logoNames = (d: Decision): string[] => {
+  const a = args(d);
+  return [...(Array.isArray(a.logos) ? a.logos : []), ...(a.logo ? [a.logo] : [])].map(fold);
+};
+/** lời gọi phải làm cho CẢ HAI logo: đủ hai tên (hoặc mã L1, L2) trong logos */
+const bothLogos = (d: Decision) => {
+  const names = logoNames(d);
+  const label = names.some((n) => /chu nhat|nhan|^l1$/.test(n));
+  const script = names.some((n) => /chu ky|sey\.active|^l2$/.test(n));
+  return label && script ? null : `logos = ${JSON.stringify(args(d).logos)}, logo = ${JSON.stringify(args(d).logo)}: cần đủ cả hai logo`;
+};
+const pickCells = (d: Decision) => {
+  const chon = args(d).chon;
+  return Array.isArray(chon) ? chon.flatMap((c) => ((c as { o?: unknown }).o as unknown[]) ?? []) : [];
+};
+/** tin đang trả lời = một ảnh catalog trợ lý đã gửi, mang nhãn logo (đúng câu máy chủ viết, D208) */
+const replyToCatalogOf = (brand: string) =>
+  describeQuoted(
+    { msgId: "1", ts: null, ownerId: null, fromName: "", text: "", hasAttach: true },
+    { id: "m1", direction: "OUT", author: "BOT", kind: "IMAGE", text: resultCaption("catalog chất liệu", brand), mediaPath: null, senderId: null, senderName: null, createdAt: new Date(0), zaloMessageId: null },
+    "u1",
+  )?.text ?? null;
+
 const SCENARIOS: Scenario[] = [
+  {
+    id: "lam-ca-hai-catalog",
+    about: "Hai logo đã có, nhờ làm catalog toàn bộ chất liệu cho cả hai: MỘT lời gọi với đủ hai logo, không làm riêng một logo (D208)",
+    facts: { ...TWO_LOGOS, lastCatalogImages: 2, lastCatalogSamples: { ranges: "1-8, 9-16", count: 16 }, lastBatch: "catalog chất liệu, mẫu số 1 đến 16" },
+    command: "làm đủ hết các chất liệu cho cả 2 logo đi em",
+    expect: all(mustBe("tao_catalog"), bothLogos, (d) => (args(d).kieu === "ai_chon" ? 'kieu = "ai_chon" dù họ muốn đủ hết chất liệu' : null)),
+  },
+  {
+    id: "lam-ca-hai-sau-khi-hoi",
+    about: 'Trợ lý vừa hỏi "mẫu số 50 của logo nào", họ đáp "làm cả 2 đi": cách điệu số 50 cho CẢ HAI catalog trong một lời gọi (D208)',
+    facts: TWO_LOGOS,
+    history: [
+      { r: "u", c: "cách điệu vài mẫu số 50 đi" },
+      { r: "a", c: '{"say":"Dạ mẫu số 50 anh/chị muốn lấy của logo nào ạ: Sey Active nhãn chữ nhật hay Sey.Active chữ ký?"}' },
+    ],
+    command: "làm cả 2 đi",
+    expect: all(mustBe("tao_thiet_ke_tu_catalog"), bothLogos, (d) => (sameNumbers(pickCells(d), [50]) ? null : `chon = ${JSON.stringify(args(d).chon)}, cần số 50`)),
+  },
+  {
+    id: "reply-anh-catalog",
+    about: "Reply vào một ảnh catalog trợ lý đã gửi rồi nhắn số: ảnh đó thuộc logo nào đã có trong lời dặn, không hỏi lại (D208)",
+    facts: { ...TWO_LOGOS, replyTo: replyToCatalogOf("Sey.Active chữ ký") },
+    command: "cách điệu vài mẫu số 50 đi",
+    expect: all(
+      mustBe("tao_thiet_ke_tu_catalog"),
+      (d) => (sameNumbers(pickCells(d), [50]) ? null : `chon = ${JSON.stringify(args(d).chon)}, cần số 50`),
+      // bỏ trống logo cũng đúng (máy chủ lấy logo của ảnh đang reply); điền thì phải là logo chữ ký, và không được làm cả hai
+      (d) => (logoNames(d).length === 0 || (logoNames(d).length === 1 && /chu ky|sey\.active|^l2$/.test(logoNames(d)[0])) ? null : `logo = ${JSON.stringify(args(d).logo)}, logos = ${JSON.stringify(args(d).logos)}: cần đúng logo "Sey.Active chữ ký"`),
+    ),
+  },
+  {
+    id: "loat-anh-mot-hong",
+    about: "Gửi ba ảnh logo một lượt, một ảnh tải hỏng: vẫn làm catalog cho các logo ở hai ảnh tải được, không dừng lại hỏi (D208)",
+    images: [{ is: "chunhat" }, { is: "khien" }],
+    lost: { count: 1, newest: false },
+    command: "làm catalog các chất liệu cho mấy logo anh vừa gửi",
+    expect: all(mustBe("tao_catalog_tu_anh_chup"), (d) => (photoLogos(d).length === 2 ? null : `ghi ${photoLogos(d).length} logo, cần 2 (hai ảnh tải được)`), notAiPick),
+  },
+  {
+    id: "hai-viec-khac-loai",
+    about: "Một tin nhờ hai việc khác loại (catalog rồi báo giá): làm việc tạo ảnh, ghi việc còn lại vào viec_con_lai để trợ lý nói rõ (D208)",
+    images: [{ is: "logo", withCommand: true }],
+    command: "làm catalog cho logo này, xong báo giá 200 cái ngang 5cm luôn nha",
+    expect: all(mustBe("tao_catalog"), (d) => (d.kind === "call" && /gia/.test(fold(d.analysis.viec_con_lai)) ? null : `viec_con_lai = ${JSON.stringify(d.kind === "call" ? d.analysis.viec_con_lai : null)}, cần nhắc việc báo giá chưa làm`)),
+  },
   {
     id: "decal-toi-co",
     about: 'Ca chủ dự án báo: gửi ảnh chụp nhãn và chữ ký rồi nhắn "tạo lại các mẫu này trên các loại decal mà tôi có": toàn bộ chất liệu cho từng logo, không để AI chọn (D206)',
@@ -432,6 +514,7 @@ async function requestOf(s: Scenario) {
       FRESH_MINUTES,
     ),
     freshMinutes: FRESH_MINUTES,
+    ...(s.lost ? { lostInBatch: { count: s.lost.count, sentAt: "14:10", newest: s.lost.newest } } : {}),
   };
   const urls = await Promise.all(sent.map((i) => pictureUrl(i.is)));
   return analystMessages(WORKSHOP, brief, urls);

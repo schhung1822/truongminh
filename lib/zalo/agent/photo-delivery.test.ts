@@ -6,7 +6,7 @@ import { deliverPhotos, type DeliveryDeps, type DeliveryImage } from "./photo-de
 type Sent = { kind: "photo"; ids: string[] } | { kind: "album"; ids: string[] };
 
 /** Bộ gửi giả: ghi lại từng lượt gửi; `failAlbum`/`failPhoto` quyết định lượt nào lỗi. */
-function harness(opts: { album?: boolean; failAlbum?: (n: number) => Error | undefined; failPhoto?: (id: string, n: number) => Error | undefined } = {}) {
+function harness(opts: { album?: boolean; ids?: boolean; failAlbum?: (n: number) => Error | undefined; failPhoto?: (id: string, n: number) => Error | undefined } = {}) {
   const sent: Sent[] = [];
   const slept: number[] = [];
   let gates = 0;
@@ -21,7 +21,7 @@ function harness(opts: { album?: boolean; failAlbum?: (n: number) => Error | und
       const e = opts.failPhoto?.(id, n);
       if (e) throw e;
       sent.push({ kind: "photo", ids: [id] });
-      return {};
+      return opts.ids ? { message_id: `m-${id}` } : {};
     },
     ...(opts.album === false
       ? {}
@@ -29,8 +29,9 @@ function harness(opts: { album?: boolean; failAlbum?: (n: number) => Error | und
           sendPhotos: async (i) => {
             const e = opts.failAlbum?.(++albumCalls);
             if (e) throw e;
-            sent.push({ kind: "album", ids: i.images.map((x) => idOf(x.fileName)) });
-            return {};
+            const ids = i.images.map((x) => idOf(x.fileName));
+            sent.push({ kind: "album", ids });
+            return opts.ids ? { message_id: `m-${ids[0]}`, message_ids: ids.map((x) => `m-${x}`) } : {};
           },
         }),
   };
@@ -69,7 +70,17 @@ describe("deliverPhotos: album", () => {
     const r = await deliverPhotos(imgs(4), h.deps);
     expect(h.sent).toEqual([{ kind: "album", ids: ["i1", "i2", "i3", "i4"] }]);
     expect(h.gates()).toBe(1);
-    expect(r).toEqual({ sent: 4, lastError: null, albums: 1 });
+    expect(r).toEqual({ sent: 4, lastError: null, albums: 1, messageIds: [] });
+  });
+
+  it("trả về mã tin của mọi ảnh đã gửi, cả ảnh trong album lẫn ảnh gửi lẻ (D208)", async () => {
+    const album = harness({ ids: true });
+    expect((await deliverPhotos(imgs(3), album.deps)).messageIds).toEqual(["m-i1", "m-i2", "m-i3"]);
+    const single = harness({ ids: true, album: false });
+    expect((await deliverPhotos(imgs(2), single.deps)).messageIds).toEqual(["m-i1", "m-i2"]);
+    // album hỏng rồi gửi lẻ: vẫn đủ mã của từng ảnh, không trùng
+    const fallback = harness({ ids: true, failAlbum: () => new ZaloError("Zalo cá nhân không gửi được: quá số ảnh", 0, false) });
+    expect((await deliverPhotos(imgs(2), fallback.deps)).messageIds).toEqual(["m-i1", "m-i2"]);
   });
 
   it("loạt dài hơn mức tối đa được chia thành nhiều album, giữ thứ tự", async () => {
@@ -85,7 +96,7 @@ describe("deliverPhotos: album", () => {
     const h = harness();
     const r = await deliverPhotos(imgs(1), h.deps);
     expect(h.sent).toEqual([{ kind: "photo", ids: ["i1"] }]);
-    expect(r).toEqual({ sent: 1, lastError: null, albums: 0 });
+    expect(r).toEqual({ sent: 1, lastError: null, albums: 0, messageIds: [] });
   });
 
   it("album lỗi thường: gửi lẻ từng ảnh của album đó, người nhận vẫn có đủ ảnh", async () => {
@@ -155,7 +166,7 @@ describe("deliverPhotos: gửi lẻ (bot Zalo, không có album)", () => {
     expect(h.sent.map((s) => s.ids[0])).toEqual(["i1", "i2", "i3"]);
     expect(h.sent.every((s) => s.kind === "photo")).toBe(true);
     expect(h.gates()).toBe(3);
-    expect(r).toEqual({ sent: 3, lastError: null, albums: 0 });
+    expect(r).toEqual({ sent: 3, lastError: null, albums: 0, messageIds: [] });
   });
 
   it("lỗi tạm thời thì chờ rồi thử lại, hết lượt thử thì ghi lỗi và đi tiếp ảnh sau", async () => {
