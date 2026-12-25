@@ -432,6 +432,22 @@ export function BotInGroup({ n }: { n: number }) {
           ],
           ["Làm catalog cho khách đã có", <Cmd key="c">@Bot làm catalog cho Cà phê Gió</Cmd>],
           [
+            <>
+              <B>Lưu logo</B> khách gửi để dùng sau, chưa làm catalog
+            </>,
+            <>
+              Gửi ảnh logo vào nhóm kèm <Cmd>@Bot lưu lại các logo này</Cmd> <span className="text-neutral-500">(trong nhóm khách của Zalo cá nhân, trợ lý nhìn ảnh nên gửi nhiều ảnh, hoặc một ảnh có nhiều logo, đều được tách riêng: mỗi logo lưu thành một thương hiệu trong thư mục khách, tối đa 8 logo một lần; logo nằm trong ảnh chụp được vẽ lại sạch, tốn một lượt mỗi logo, còn tệp logo sạch thì lưu nguyên, không tốn lượt. Nhắn riêng cho bot thì bot lưu nguyên ảnh vừa gửi thành một logo: nói kèm tên khách và thương hiệu. Sau đó: &quot;làm catalog cho các logo vừa lưu&quot;)</span>
+            </>,
+          ],
+          [
+            <>
+              <B>Hỏi mẫu trong ảnh đã làm chưa</B>, không tốn lượt tạo ảnh
+            </>,
+            <>
+              Gửi ảnh mẫu kèm <Cmd>@Bot mẫu này có catalog chưa?</Cmd> <span className="text-neutral-500">(bot so ảnh với tối đa 36 logo mới nhất trong thư mục khách rồi báo logo nào trùng, đã có catalog hay chưa, làm ngày nào; có rồi thì nhắn &quot;gửi lại catalog&quot; kèm tên logo để nhận lại ảnh cũ. Nhắn riêng cho bot thì nói kèm tên khách)</span>
+            </>,
+          ],
+          [
             "Cách điệu logo theo chất liệu khách chọn",
             <>
               <Cmd>@Bot số 3 và 14</Cmd> <span className="text-neutral-500">(số in trên ảnh catalog, đánh liên tục qua mọi ảnh; mỗi mẫu ra một ảnh gồm 4 kiểu khắc / cắt khác nhau của chính logo đó, bot nhắc lại mã và tên mẫu; nói thêm &quot;làm 12 mẫu&quot; để có nhiều hơn; mặc định thiết kế cho ngành thời trang may mặc, ngành khác thì nói thêm)</span>

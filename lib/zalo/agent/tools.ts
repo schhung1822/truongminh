@@ -60,7 +60,7 @@ import { readImageRoles } from "./image-roles-run";
 import { matchFolderLogos } from "./folder-match";
 import { loadCustomerHistory, type CustomerHistory } from "./history";
 import { isContinuous, resolvePicks, type CatalogImageCells } from "./parse";
-import { imageWhen, isStaleImage, lostImageText } from "./image-note";
+import { imageWhen, isStaleImage, lostImageText, sentAtText } from "./image-note";
 import { pickUsableImages } from "./image-batch";
 import { catalogTemplate, type Template } from "./quick";
 import { askerImageFilter, withPinnedImage, type PinnedImage, type SenderRef } from "./sender";
@@ -68,7 +68,7 @@ import { ASK_NAMES, checkCaption, newFlow, SAMPLE_TAKEN, sentTogether, startText
 import { isCommandPair, namedInWords, swapFromKinds } from "./ref-pair";
 import type { ImageKind } from "./mcp/manifest";
 import { addCarePost, approveCare, editCarePost, planCare, preparePublish, showCare, skipCarePosts } from "./care-tools";
-import { confirmQuestion, DONE_TAIL, execCapability, HISTORY_AI_MATERIALS, joinStarted, matchGroups, needsConfirm, planFromHistory, rankMaterials, whyMaterial, type DeliveryTarget, type PendingPlan, type PlanExec, type SinglePlanExec } from "./plan";
+import { confirmQuestion, DONE_TAIL, execCapability, HISTORY_AI_MATERIALS, joinStarted, matchGroups, needsConfirm, planFromHistory, rankMaterials, whyMaterial, type DeliveryTarget, type PendingPlan, type PhotoLogoItem, type PlanExec, type SinglePlanExec } from "./plan";
 import { clip, refFor, resolveRef, type RefType, type ToolSpec } from "./protocol";
 import {
   cmToMm,
@@ -88,8 +88,10 @@ import {
 import { linkTaskPhoto, logoPhotoOf, rememberLogoPhoto } from "../personal/photo-quote";
 import { retryLostImage } from "../personal/image-retry";
 import { logIssue } from "./issues";
-import { catalogBatch, distinctNames, PHOTO_LOGOS_MAX } from "./photo-logos";
-import { sayToChat, startTaskWatch } from "./tasks";
+import { MATCH_FAILED, MATCH_LOGOS_MAX, MATCH_SAMPLES_MAX, matchText, noLogosText, type MatchedLogo } from "./logo-match";
+import { matchLogos } from "./logo-match-run";
+import { catalogBatch, catalogHint, distinctNames, PHOTO_LOGOS_MAX, savedLogosText, saveLogosStarted, saveLogosSummary, saveTarget, skippedLogosText } from "./photo-logos";
+import { reportSavedLogos, sayToChat, startTaskWatch } from "./tasks";
 import { duplicateOf, duplicateQuestion, guestQuotaError, planFingerprint } from "../personal/commander";
 import { guestImagesToday } from "./guest-quota";
 import type { Thread } from "./thread";
@@ -734,7 +736,7 @@ async function guessBrand(ctx: ToolCtx, mediaPath: string | null | undefined): P
 }
 
 /** Tên gọi ngắn của một phiên trong lịch sử: catalog, thiết kế, logo theo mẫu (D146), gắn logo lên sản phẩm (D146). */
-const sessionKindLabel = (s: CustomerHistory["sessions"][number]) =>
+const sessionKindLabel = (s: Pick<CustomerHistory["sessions"][number], "type" | "mode">) =>
   s.type === "CATALOG" ? "catalog" : s.mode === "refLogo" ? "logo theo mẫu" : s.mode === "onProduct" ? "gắn logo lên sản phẩm" : "thiết kế";
 
 function describeHistory(ctx: ToolCtx, h: CustomerHistory) {
@@ -780,6 +782,109 @@ const xemLichSu: ToolDef<{ khach?: string; logo?: string }> = {
     const h = await loadCustomerHistory(who.customerId, who.logoId);
     if (!h) return { error: "Khách này không còn trong hệ thống." };
     return { data: describeHistory(ctx, h) };
+  },
+};
+
+/* ---------- Mẫu trong ảnh đã có trong thư mục khách chưa (D210) ---------- */
+
+type MatchArgs = { logos: { anh: number; ten: string; vung?: unknown }[]; khach?: string };
+
+/** Các logo của khách kèm mọi lượt ảnh đã làm, mới nhất trước. */
+function logosWithWork(customerId: string) {
+  return db.logo.findMany({
+    where: { brand: { customerId }, normalizedPath: { not: "pending" } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: MATCH_LOGOS_MAX,
+    select: {
+      id: true,
+      normalizedPath: true,
+      brand: { select: { name: true } },
+      sessions: {
+        orderBy: { createdAt: "desc" },
+        take: 20,
+        select: { id: true, type: true, createdAt: true, aiAnalysis: true, images: { where: { retries: { none: {} } }, select: { status: true } } },
+      },
+    },
+  });
+}
+
+/** Logo khớp với mẫu, kèm việc đã làm cho nó; cấp mã L và mã P để câu "gửi lại catalog ..." ở tin sau chạy được ngay. */
+async function describeMatch(ctx: ToolCtx, logo: Awaited<ReturnType<typeof logosWithWork>>[number], level: MatchedLogo["level"]): Promise<MatchedLogo> {
+  // phiên AI còn đang chọn chất liệu thì chưa có ảnh nào: chỉ việc của bot cho biết nó đang chạy
+  const busy = new Set((await db.zaloBotTask.findMany({ where: { sessionId: { in: logo.sessions.map((s) => s.id) }, status: "RUNNING" }, select: { sessionId: true } })).map((t) => t.sessionId));
+  const rows = logo.sessions.map((s) => {
+    const mode = readSessionMode(s.aiAnalysis)?.kind ?? null;
+    const running = s.images.some((i) => i.status === "PENDING" || i.status === "PROCESSING") || (s.images.length === 0 && busy.has(s.id));
+    return {
+      id: s.id,
+      label: `${sessionKindLabel({ type: s.type, mode })} ${logo.brand.name} ${day(s.createdAt)}`,
+      kind: mode === "stylize" ? "cách điệu" : sessionKindLabel({ type: s.type, mode }),
+      catalog: s.type === "CATALOG",
+      day: day(s.createdAt),
+      // lượt đang tạo dở thì chưa tính là đã có: gửi lại lúc này là gửi thiếu ảnh
+      images: running ? 0 : s.images.filter((i) => i.status === "SUCCESS").length,
+      running,
+    };
+  });
+  ref(ctx, "L", logo.id, `logo ${logo.brand.name}`);
+  const done = rows.filter((r) => r.images > 0);
+  // cấp mã cho catalog SAU CÙNG: mã mới dùng nhất nằm cuối bảng mã, không bị cắt khỏi lời dặn
+  for (const r of [done.find((x) => !x.catalog), done.find((x) => x.catalog)]) if (r) ref(ctx, "P", r.id, r.label);
+  return { brandName: logo.brand.name, level, sessions: rows.map(({ kind, catalog, day: at, images, running }) => ({ kind, catalog, day: at, images, running })) };
+}
+
+const timLogoGiong: ToolDef<MatchArgs> = {
+  name: "tim_logo_giong",
+  usage: 'khach: mã K hoặc tên, logos[{"anh","ten","vung"[4 số]}] (logos CHỈ điền khi đã NHÌN ảnh ở chính lượt này; không nhìn được ảnh thì bỏ trống)',
+  description:
+    'SO ẢNH vừa gửi (hoặc ảnh được reply) với các logo ĐÃ CÓ của khách để trả lời "mẫu này có catalog chưa", "logo này làm chưa", "mẫu này mình có chưa". Hệ thống tự nhìn ảnh, báo logo nào trùng, đã làm catalog hay ảnh gì, ngày nào. Không tạo ảnh, không tốn lượt. Nhóm có thư mục khách thì bỏ trống khach. Lệnh tự trả lời.',
+  schema: z.object({
+    logos: list(z.object({ anh: z.coerce.number().int().min(1).max(20), ten: text(150).min(1), vung: z.unknown().optional() }), MATCH_SAMPLES_MAX),
+    khach: opt(NAME_ARG_MAX),
+  }),
+  async run(ctx, args) {
+    if (args.logos.length > 0 && !ctx.seenImages?.length) return { error: "Tham số logos chỉ dùng được khi bước phân tích đã NHÌN ảnh ở chính lượt này. Gọi lại tim_logo_giong KHÔNG kèm logos: hệ thống tự nhìn ảnh vừa gửi." };
+
+    // tìm ở đâu: thư mục khách của nhóm, không thì khách họ nêu, rồi tới tên nhóm
+    const folder = folderOf(ctx);
+    const khach = clean(args.khach) ?? (folder ? null : groupCustomer(ctx));
+    if (!folder && !khach) return { error: "Tìm trong các logo của khách nào? Hỏi người ra lệnh tên khách rồi gọi lại tim_logo_giong kèm khach." };
+    const who = await resolveCustomer(ctx, khach ? { khach } : {});
+    if ("error" in who) return who;
+
+    // mẫu cần tìm: từng logo bước phân tích đã chỉ ra, hoặc nguyên tấm ảnh vừa gửi
+    let samples: { imageId: string; name: string | null; region: ReturnType<typeof readRegion> }[];
+    if (args.logos.length > 0) {
+      const seen = ctx.seenImages ?? [];
+      if (args.logos.some((l) => !seen[l.anh - 1])) return { error: `Số ảnh trong logos không đúng: lượt này chỉ có ${seen.length} ảnh đính kèm (Ảnh 1 đến Ảnh ${seen.length}).` };
+      const names = distinctNames(args.logos.map((l) => l.ten));
+      samples = args.logos.map((l, i) => ({ imageId: seen[l.anh - 1], name: names[i], region: readRegion(l.vung) }));
+    } else {
+      if (!ctx.logoMsg?.mediaPath) {
+        if (ctx.lostImageAt) return { final: lostImageText(ctx.lostImageAt) };
+        return { error: `Chưa có ảnh nào để so: cuộc chat không có ảnh nào gửi lên trong 24 giờ qua. Nhờ người ra lệnh gửi ảnh mẫu, hoặc hỏi tên thương hiệu rồi ra lệnh xem_lich_su.${untaggedImageHint(ctx)}` };
+      }
+      samples = [{ imageId: ctx.logoMsg.id, name: null, region: null }];
+    }
+    const photos = await db.zaloMessage.findMany({ where: { id: { in: samples.map((s) => s.imageId) } }, select: { id: true, mediaPath: true, createdAt: true } });
+    const byId = new Map(photos.map((p) => [p.id, p]));
+    if (samples.some((s) => !byId.get(s.imageId)?.mediaPath)) return { final: "Em không còn thấy tấm ảnh đó. Anh/chị gửi lại ảnh mẫu rồi tag em giúp ạ." };
+
+    const where = folder ? "trong thư mục khách" : `của khách ${(await db.customer.findUnique({ where: { id: who.customerId }, select: { name: true } }))?.name ?? khach}`;
+    const [logos, total] = await Promise.all([logosWithWork(who.customerId), db.logo.count({ where: { brand: { customerId: who.customerId }, normalizedPath: { not: "pending" } } })]);
+    if (logos.length === 0) return { final: noLogosText(where) };
+
+    const r = await matchLogos({
+      samples: samples.map((s) => ({ mediaPath: byId.get(s.imageId)!.mediaPath!, region: s.region })),
+      logos: logos.map((l) => ({ id: l.id, path: l.normalizedPath })),
+      model: ctx.settings.chatModel,
+    });
+    if (!r) return { final: MATCH_FAILED };
+    const answers = await Promise.all(
+      r.matches.map(async (found, i) => ({ name: samples[i].name, logos: await Promise.all(found.map((m) => describeMatch(ctx, logos.find((l) => l.id === m.logoId)!, m.level))) })),
+    );
+    const oldest = new Date(Math.min(...photos.map((p) => p.createdAt.getTime())));
+    return { final: matchText({ answers, where, searched: r.searched, total, when: isStaleImage(oldest) ? sentAtText(oldest) : null }) };
   },
 };
 
@@ -1132,26 +1237,80 @@ const PHOTO_LOGOS_PARALLEL = 2;
 type PhotoLogoArg = { anh: number; ten: string; mo_ta: string; bo_qua?: string; vung?: unknown; dang_nhan?: boolean; anh_sach?: boolean };
 type PhotoCatalogArgs = { logos: PhotoLogoArg[]; khach?: string; kieu?: CatalogKind; trang_mau: string[] };
 
+/** Một logo bước phân tích NHÌN THẤY trong ảnh đính kèm: khuôn chung của tao_catalog_tu_anh_chup (D202) và luu_logo (D209). */
+const photoLogoArg = z.object({
+  anh: z.coerce.number().int().min(1).max(20),
+  ten: text(150).min(1),
+  mo_ta: text(600).min(1),
+  bo_qua: opt(600),
+  vung: z.unknown().optional(),
+  dang_nhan: flag,
+  anh_sach: flag,
+});
+
+type PhotoLogoOwner = { folder: { customerId: string; name: string } | null; customerName: string; /** khách đã có trong hệ thống: mã của khách đó; null = sẽ lập khi lưu */ customerId: string | null };
+
+/**
+ * Khách của các logo trong ảnh (D202, D209): thư mục khách của nhóm (D171), không thì tên người ra lệnh nêu, rồi tới tên nhóm. Trả lỗi
+ * cho AI khi lệnh nhắc khách khác thư mục, chưa biết khách nào, hoặc khách đó do người khác phụ trách.
+ */
+async function photoLogoOwner(ctx: ToolCtx, khach: string | undefined): Promise<PhotoLogoOwner | { error: string }> {
+  const folder = folderOf(ctx);
+  const asked = clean(khach);
+  if (folder && asked && squash(asked) !== squash(folder.name)) return { error: outsideFolder(folder) };
+  const customerName = folder?.name ?? asked ?? groupCustomer(ctx);
+  if (!customerName) return { error: "Các logo này của khách hàng nào? Hỏi người ra lệnh tên khách rồi gọi lại kèm khach." };
+  const existing = folder ? null : await db.customer.findFirst({ where: { name: customerName }, include: { owner: { select: { name: true } } } });
+  if (existing && !canEditCustomer(ctx.user, existing)) return { error: `Khách "${existing.name}" do ${existing.owner.name} phụ trách nên ${ctx.user.name} không thêm logo vào được. Báo người ra lệnh nhờ ${existing.owner.name} hoặc quản trị viên làm.` };
+  return { folder, customerName, customerId: folder?.customerId ?? existing?.id ?? null };
+}
+
+/**
+ * Đổi các logo bước phân tích đã liệt kê thành mục việc (D202): tra đúng tin ảnh theo số "Ảnh N" nó được đưa, đặt tên không trùng
+ * nhau, đọc vùng của từng logo. `sentAt` = giờ gửi của từng tin ảnh. Số ảnh sai, hoặc ảnh không còn trong kho, thì không đoán.
+ */
+async function photoLogoItems(ctx: ToolCtx, logos: readonly PhotoLogoArg[]): Promise<{ items: PhotoLogoItem[]; sentAt: Map<string, Date> } | { error: string } | { final: string }> {
+  const seen = ctx.seenImages ?? [];
+  const ids = [...new Set(logos.map((l) => seen[l.anh - 1]))];
+  if (ids.some((id) => !id)) return { error: `Số ảnh trong logos không đúng: lượt này chỉ có ${seen.length} ảnh đính kèm (Ảnh 1 đến Ảnh ${seen.length}).` };
+  const rows = await db.zaloMessage.findMany({ where: { id: { in: ids }, contactId: ctx.chat.id, kind: "IMAGE" }, select: { id: true, mediaPath: true, createdAt: true } });
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  if (ids.some((id) => !byId.get(id)?.mediaPath)) return { final: "Em không còn thấy một ảnh vừa gửi trong nhóm. Anh/chị gửi lại ảnh logo rồi tag em giúp ạ." };
+
+  const names = distinctNames(logos.map((l) => l.ten));
+  const items: PhotoLogoItem[] = logos.map((l, i) => ({
+    imageMessageId: seen[l.anh - 1],
+    brandName: names[i],
+    describe: l.mo_ta,
+    ignore: l.bo_qua ?? "",
+    region: readRegion(l.vung) as [number, number, number, number] | null,
+    badge: l.dang_nhan === true,
+    clean: l.anh_sach === true,
+  }));
+  // ảnh đã là tệp logo sạch thì dùng nguyên, chỉ khi cả tấm ảnh là của riêng một logo: hai logo chung một ảnh thì vẫn phải tách
+  const perImage = new Map<string, number>();
+  for (const it of items) perImage.set(it.imageMessageId, (perImage.get(it.imageMessageId) ?? 0) + 1);
+  for (const it of items) if (it.clean && (perImage.get(it.imageMessageId) ?? 0) > 1) it.clean = false;
+  return { items, sentAt: new Map(rows.map((r) => [r.id, r.createdAt])) };
+}
+
+/** Giờ gửi của tấm ảnh cũ nhất trong các logo sắp làm (ảnh gửi đã lâu thì hỏi lại trước khi làm, D158). */
+function oldestPhoto(items: readonly PhotoLogoItem[], sentAt: ReadonlyMap<string, Date>): Date {
+  let oldest = new Date();
+  for (const it of items) {
+    const at = sentAt.get(it.imageMessageId);
+    if (at && at < oldest) oldest = at;
+  }
+  return oldest;
+}
+
 const taoCatalogTuAnhChup: ToolDef<PhotoCatalogArgs> = {
   name: "tao_catalog_tu_anh_chup",
   usage: 'logos*[{"anh","ten","mo_ta","bo_qua","vung"[4 số],"dang_nhan","anh_sach"}], khach, kieu, trang_mau[tên]',
   description:
     "Làm catalog cho MỘT hoặc NHIỀU logo nằm trong ẢNH CHỤP (ảnh chụp tấm logo thật có vật thừa, nhiều ảnh gửi một lúc, nhiều logo trong một ảnh). Hệ thống cắt từng logo khỏi ảnh, vẽ lại sạch rồi làm mỗi logo một catalog. Chỉ bước phân tích ảnh mới gọi được lệnh này (phải NHÌN ảnh mới điền được logos); không nhìn được ảnh thì dùng tao_catalog.",
   schema: z.object({
-    logos: z
-      .array(
-        z.object({
-          anh: z.coerce.number().int().min(1).max(20),
-          ten: text(150).min(1),
-          mo_ta: text(600).min(1),
-          bo_qua: opt(600),
-          vung: z.unknown().optional(),
-          dang_nhan: flag,
-          anh_sach: flag,
-        }),
-      )
-      .min(1)
-      .max(PHOTO_LOGOS_MAX),
+    logos: z.array(photoLogoArg).min(1).max(PHOTO_LOGOS_MAX),
     khach: opt(150),
     kieu: z.enum(["ai_chon", "bo_mac_dinh", "trang_mau", "tat_ca"]).optional(),
     trang_mau: list(text(100), 10),
@@ -1163,39 +1322,18 @@ const taoCatalogTuAnhChup: ToolDef<PhotoCatalogArgs> = {
     const { mode, sheetIds, what } = choice;
 
     // khách: thư mục khách của nhóm (D171), không thì tên họ nêu, rồi tới tên nhóm
-    const folder = folderOf(ctx);
-    const asked = clean(args.khach);
-    if (folder && asked && squash(asked) !== squash(folder.name)) return { error: outsideFolder(folder) };
-    const customerName = folder?.name ?? asked ?? groupCustomer(ctx);
-    if (!customerName) return { error: "Các logo này của khách hàng nào? Hỏi người ra lệnh tên khách rồi gọi lại kèm khach." };
-    const existing = folder ? null : await db.customer.findFirst({ where: { name: customerName }, include: { owner: { select: { name: true } } } });
-    if (existing && !canEditCustomer(ctx.user, existing)) return { error: `Khách "${existing.name}" do ${existing.owner.name} phụ trách nên ${ctx.user.name} không thêm logo vào được. Báo người ra lệnh nhờ ${existing.owner.name} hoặc quản trị viên làm.` };
+    const owner = await photoLogoOwner(ctx, args.khach);
+    if ("error" in owner) return owner;
+    const { folder, customerName } = owner;
 
-    // từng logo trỏ tới một ảnh bước phân tích đã nhìn: số ảnh sai, hoặc ảnh không còn trong kho, thì không đoán
-    const ids = [...new Set(args.logos.map((l) => ctx.seenImages![l.anh - 1]))];
-    if (ids.some((id) => !id)) return { error: `Số ảnh trong logos không đúng: lượt này chỉ có ${ctx.seenImages.length} ảnh đính kèm (Ảnh 1 đến Ảnh ${ctx.seenImages.length}).` };
-    const rows = await db.zaloMessage.findMany({ where: { id: { in: ids }, contactId: ctx.chat.id, kind: "IMAGE" }, select: { id: true, mediaPath: true, createdAt: true } });
-    const byId = new Map(rows.map((r) => [r.id, r]));
-    if (ids.some((id) => !byId.get(id)?.mediaPath)) return { final: "Em không còn thấy một ảnh vừa gửi trong nhóm. Anh/chị gửi lại ảnh logo rồi tag em giúp ạ." };
-
-    const names = distinctNames(args.logos.map((l) => l.ten));
-    const items = args.logos.map((l, i) => ({
-      imageMessageId: ctx.seenImages![l.anh - 1],
-      brandName: names[i],
-      describe: l.mo_ta,
-      ignore: l.bo_qua ?? "",
-      region: readRegion(l.vung) as [number, number, number, number] | null,
-      badge: l.dang_nhan === true,
-      clean: l.anh_sach === true,
-    }));
-    // ảnh đã là tệp logo sạch thì dùng nguyên, chỉ khi cả tấm ảnh là của riêng một logo: hai logo chung một ảnh thì vẫn phải tách
-    const perImage = new Map<string, number>();
-    for (const it of items) perImage.set(it.imageMessageId, (perImage.get(it.imageMessageId) ?? 0) + 1);
-    for (const it of items) if (it.clean && (perImage.get(it.imageMessageId) ?? 0) > 1) it.clean = false;
+    // từng logo trỏ tới một ảnh bước phân tích đã nhìn
+    const found = await photoLogoItems(ctx, args.logos);
+    if (!("items" in found)) return found;
+    const { items } = found;
     const redraws = items.filter((it) => !it.clean).length;
     const n = items.length;
-    const oldest = rows.reduce((a, r) => (r.createdAt < a ? r.createdAt : a), rows[0].createdAt);
-    const list = names.map((x) => `"${x}"`).join(", ");
+    const oldest = oldestPhoto(items, found.sentAt);
+    const list = items.map((it) => `"${it.brandName}"`).join(", ");
     return planOrRun(
       ctx,
       {
@@ -1212,6 +1350,41 @@ const taoCatalogTuAnhChup: ToolDef<PhotoCatalogArgs> = {
   },
 };
 
+type PhotoLogoSaved =
+  | { ok: true; logoId: string; /** bản vẽ lại sạch của logo; null = lưu nguyên ảnh gốc */ png: Buffer | null }
+  | { ok: false; why: "no_photo" | "extract"; detail: string };
+
+/**
+ * Lưu MỘT logo nằm trong ảnh gửi ở cuộc chat (D202, D209): logo trong ảnh chụp thì cắt và vẽ lại sạch (một lượt tạo ảnh), tệp logo
+ * sạch thì lưu nguyên; thành logo của thương hiệu mang tên logo đó. Ảnh không còn, hoặc không tách được logo, thì trả lý do; lỗi khác
+ * (kho ảnh, file không dùng làm logo được) thì ném ra cho nơi gọi.
+ */
+async function savePhotoLogo(ctx: ToolCtx, item: PhotoLogoItem, customer: { id: string }): Promise<PhotoLogoSaved> {
+  const { user } = ctx;
+  const msg = await db.zaloMessage.findUnique({ where: { id: item.imageMessageId }, select: { mediaPath: true } });
+  if (!msg?.mediaPath) return { ok: false, why: "no_photo", detail: "ảnh không còn trong kho" };
+  const photo = await getStorage().get(msg.mediaPath);
+  let file = photo;
+  // ảnh đã là tệp logo sạch của riêng logo này: dùng nguyên, không vẽ lại (không tốn lượt, không có nguy cơ vẽ lệch)
+  if (!item.clean) {
+    try {
+      file = (await extractLogoFromPhoto({ photo, region: item.region, describe: item.describe, ignore: item.ignore, badge: item.badge, userId: user.id })).png;
+    } catch (e) {
+      return { ok: false, why: "extract", detail: e instanceof Error ? e.message : String(e) };
+    }
+  }
+  const brand =
+    (await db.brand.findFirst({ where: { customerId: customer.id, name: item.brandName } })) ??
+    (await db.brand.create({ data: { customerId: customer.id, name: item.brandName, createdById: user.id } }));
+  const { logo } = await createLogoFromBuffer({ userId: user.id, brandId: brand.id, file, note: ZALO_LOGO_NOTE, isBadge: item.badge });
+  // bước phân tích đã nhìn ảnh và chốt logo có phải dạng nhãn không: ghi luôn là đã xét, khỏi nhờ AI xét lại trên bản vẽ sạch (D191).
+  // Ảnh không model nào nhìn (unseen, D209) thì để AI xét ở lần tạo ảnh đầu tiên.
+  if (!item.unseen) await db.logo.update({ where: { id: logo.id }, data: { badgeCheckedAt: new Date() } });
+  // nhớ logo này lấy từ tấm ảnh nào: tin báo xong của mọi việc sau cho logo này trả lời đúng ảnh đó (startTask)
+  rememberLogoPhoto(ctx.chat.chatId, logo.id, item.imageMessageId);
+  return { ok: true, logoId: logo.id, png: item.clean ? null : file };
+}
+
 /**
  * Chạy nền việc "catalog từ ảnh chụp" (D202) sau khi đã nhận lời: từng logo được vẽ lại sạch, lưu thành logo của thương hiệu mang
  * tên logo đó, rồi lên một catalog riêng (một việc, một album, có câu báo xong riêng). Logo nào hỏng thì báo riêng logo đó vào cuộc
@@ -1227,34 +1400,24 @@ async function runPhotoLogos(ctx: ToolCtx, exec: Extract<PlanExec, { kind: "cata
   };
   const one = async (item: (typeof exec.items)[number]) => {
     try {
-      const msg = await db.zaloMessage.findUnique({ where: { id: item.imageMessageId }, select: { mediaPath: true } });
-      if (!msg?.mediaPath) return await fail(item.brandName, `Dạ, em không còn thấy ảnh chụp của logo "${item.brandName}". Anh/chị gửi lại ảnh đó rồi tag em giúp ạ.`, "ảnh không còn trong kho");
-      const photo = await getStorage().get(msg.mediaPath);
-      let clean: Buffer;
-      try {
-        // ảnh đã là tệp logo sạch của riêng logo này: dùng nguyên, không vẽ lại (không tốn lượt, không có nguy cơ vẽ lệch)
-        clean = item.clean ? photo : (await extractLogoFromPhoto({ photo, region: item.region, describe: item.describe, ignore: item.ignore, badge: item.badge, userId: user.id })).png;
-      } catch (e) {
-        const detail = e instanceof Error ? e.message : String(e);
-        return await fail(item.brandName, `Dạ, logo "${item.brandName}" em chưa tách được khỏi ảnh chụp nên chưa làm catalog cho logo này. Anh/chị chụp lại riêng logo đó, thẳng góc, trên nền trơn rồi gửi giúp em ạ.`, detail);
+      const saved = await savePhotoLogo(ctx, item, customer);
+      if (!saved.ok) {
+        const said =
+          saved.why === "no_photo"
+            ? `Dạ, em không còn thấy ảnh chụp của logo "${item.brandName}". Anh/chị gửi lại ảnh đó rồi tag em giúp ạ.`
+            : `Dạ, logo "${item.brandName}" em chưa tách được khỏi ảnh chụp nên chưa làm catalog cho logo này. Anh/chị chụp lại riêng logo đó, thẳng góc, trên nền trơn rồi gửi giúp em ạ.`;
+        return await fail(item.brandName, said, saved.detail);
       }
-      const brand =
-        (await db.brand.findFirst({ where: { customerId: customer.id, name: item.brandName } })) ??
-        (await db.brand.create({ data: { customerId: customer.id, name: item.brandName, createdById: user.id } }));
-      // bước phân tích đã nhìn ảnh và chốt logo có phải dạng nhãn không: ghi luôn là đã xét, khỏi nhờ AI xét lại trên bản vẽ sạch (D191)
-      const { logo } = await createLogoFromBuffer({ userId: user.id, brandId: brand.id, file: clean, note: ZALO_LOGO_NOTE, isBadge: item.badge });
-      await db.logo.update({ where: { id: logo.id }, data: { badgeCheckedAt: new Date() } });
+      const logoId = saved.logoId;
       const r =
         exec.mode === "ai"
-          ? await startAutoCatalogSession(user, { logoId: logo.id, decideBadge: false })
+          ? await startAutoCatalogSession(user, { logoId, decideBadge: false })
           : exec.mode === "all"
-            ? await createAllMaterialsSession(user, { logoId: logo.id })
-            : await createCatalogSession(user, { logoId: logo.id, sheetIds: exec.sheetIds });
+            ? await createAllMaterialsSession(user, { logoId })
+            : await createCatalogSession(user, { logoId, sheetIds: exec.sheetIds });
       if (!r.sessionId) return await fail(item.brandName, `Dạ, em đã lưu logo "${item.brandName}" nhưng chưa tạo được catalog cho logo này: ${r.error ?? "không rõ lý do"}`, r.error ?? "không tạo được phiên catalog");
       // không ghi imageMessageId: một ảnh chụp có thể chứa nhiều logo, lệnh sau không được coi ảnh đó là "logo đã lưu" của riêng logo nào
-      // nhớ logo này lấy từ tấm ảnh nào: tin báo xong của catalog này, và của mọi việc sau cho logo này, trả lời đúng ảnh đó (startTask)
-      rememberLogoPhoto(ctx.chat.chatId, logo.id, item.imageMessageId);
-      await startTask(ctx, "CATALOG", r.sessionId, { logoId: logo.id });
+      await startTask(ctx, "CATALOG", r.sessionId, { logoId });
       if (exec.mode === "ai") void runAutoCatalogAnalysis(r.sessionId);
     } catch (e) {
       console.error(`Zalo agent: catalog từ ảnh chụp, logo "${item.brandName}" lỗi:`, e);
@@ -1262,6 +1425,205 @@ async function runPhotoLogos(ctx: ToolCtx, exec: Extract<PlanExec, { kind: "cata
     }
   };
   await mapLimit(exec.items, PHOTO_LOGOS_PARALLEL, one).catch((e) => console.error("Zalo agent: catalog từ ảnh chụp lỗi:", e));
+}
+
+/* ---------- Lưu logo vào thư mục khách, không tạo catalog (D209) ---------- */
+
+type SaveLogoArgs = { logos: PhotoLogoArg[]; khach?: string; thuong_hieu?: string };
+
+/**
+ * Các logo đang được lưu dở ở việc chạy nền (vẽ lại sạch mất vài phút): nhắc lại lệnh trong lúc đó thì không vẽ lại lần nữa. Chỉ nằm
+ * trong bộ nhớ của tiến trình; mục quá lâu (việc chết giữa chừng) thì coi như không còn.
+ */
+const SAVING_MAX_MS = 15 * 60_000;
+const savingMap = () => ((globalThis as unknown as { __zaloSavingLogos?: Map<string, number> }).__zaloSavingLogos ??= new Map<string, number>());
+const savingKey = (chatId: string, it: PhotoLogoItem) => `${chatId}|${it.imageMessageId}|${squash(it.brandName)}`;
+const savingNow = (chatId: string, it: PhotoLogoItem) => Date.now() - (savingMap().get(savingKey(chatId, it)) ?? 0) <= SAVING_MAX_MS;
+
+/**
+ * Các logo lệnh luu_logo vừa lưu ở từng cuộc chat (D209). Việc lưu logo không có dòng việc (ZaloBotTask) nào, nên sua_thuong_hieu
+ * dựa vào đây để sửa đúng logo vừa lưu thay vì logo của lượt ảnh làm trước đó. Chỉ nằm trong bộ nhớ của tiến trình.
+ */
+type SavedBatch = { at: number; logos: { id: string; name: string }[] };
+const savedBatches = () => ((globalThis as unknown as { __zaloSavedLogos?: Map<string, SavedBatch> }).__zaloSavedLogos ??= new Map<string, SavedBatch>());
+
+/**
+ * Trong các logo sắp lưu, logo nào ĐÃ được lưu từ đúng tấm ảnh đó ở một lệnh trước (D209): thương hiệu cùng tên của khách này có một
+ * logo do trợ lý lưu (ghi chú "Nhận từ Zalo") SAU lúc tấm ảnh được gửi, và trợ lý không nhớ logo ấy lấy từ một tấm ảnh khác. Nhờ vậy
+ * nhắc lại "lưu logo này", hoặc hai người cùng nhờ, không vẽ lại và không lưu trùng. Ảnh gửi lại sau đó là ảnh mới: vẫn được lưu.
+ */
+async function savedFromPhotos(chatId: string, customerId: string, items: readonly PhotoLogoItem[], sentAt: ReadonlyMap<string, Date>): Promise<Set<PhotoLogoItem>> {
+  const brands = await db.brand.findMany({
+    where: { customerId, name: { in: items.map((it) => it.brandName) } },
+    select: { name: true, logos: { where: { note: ZALO_LOGO_NOTE }, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, createdAt: true } } },
+  });
+  const out = new Set<PhotoLogoItem>();
+  for (const item of items) {
+    const at = sentAt.get(item.imageMessageId);
+    if (!at) continue;
+    const logos = brands.filter((b) => squash(b.name) === squash(item.brandName)).flatMap((b) => b.logos);
+    if (logos.some((l) => l.createdAt >= at && (logoPhotoOf(chatId, l.id) ?? item.imageMessageId) === item.imageMessageId)) out.add(item);
+  }
+  return out;
+}
+
+/**
+ * Lập việc lưu các logo đã chốt (D209). Logo đã lưu từ đúng tấm ảnh đó, hoặc đang lưu dở, thì bỏ ra và nói rõ; không còn logo nào để
+ * lưu thì trả lời luôn. Mỗi logo phải vẽ lại là một lượt tạo ảnh; lưu nguyên tệp logo thì không tốn lượt. `notice` = điều báo kèm
+ * (tên thương hiệu trợ lý tự đọc từ ảnh); `summary` = câu tả việc thay cho câu mặc định.
+ */
+async function planSaveLogos(ctx: ToolCtx, owner: PhotoLogoOwner, items: PhotoLogoItem[], sentAt: ReadonlyMap<string, Date>, opts: { notice?: string; summary?: string } = {}): Promise<ToolOutcome> {
+  const chatId = ctx.chat.chatId;
+  const into = saveTarget(owner.customerName, !!owner.folder);
+  const saved = owner.customerId ? await savedFromPhotos(chatId, owner.customerId, items, sentAt) : new Set<PhotoLogoItem>();
+  const busy = items.filter((it) => !saved.has(it) && savingNow(chatId, it));
+  const todo = items.filter((it) => !saved.has(it) && !busy.includes(it));
+  const savedNames = items.filter((it) => saved.has(it)).map((it) => it.brandName);
+  const skipped = skippedLogosText(savedNames, busy.map((it) => it.brandName), into);
+  if (todo.length === 0) return { final: `Dạ, ${skipped[0].toLowerCase()}${skipped.slice(1)}${savedNames.length > 0 ? ` ${catalogHint(savedNames)}` : ""}` };
+  const redraws = todo.filter((it) => !it.clean).length;
+  const lead = [opts.notice, skipped].filter(Boolean).join(" ");
+  const summary = opts.summary ?? saveLogosSummary(todo.map((it) => it.brandName), redraws, into);
+  return planOrRun(
+    ctx,
+    {
+      exec: { kind: "save_logos", items: todo, customerName: owner.customerName, ...(owner.folder ? { customerId: owner.folder.customerId } : {}) },
+      // chỉ logo nằm trong ảnh chụp mới tốn lượt (một lượt vẽ lại sạch); lưu nguyên tệp logo thì không
+      tasks: redraws,
+      summary: [lead, summary].filter(Boolean).join(" "),
+    },
+    // ảnh gửi từ lâu thì chắc gì là ảnh họ đang nói tới: hỏi lại trước khi lưu (D158)
+    { inferred: false, oldImage: isStaleImage(oldestPhoto(todo, sentAt)), notice: lead || undefined },
+  );
+}
+
+const luuLogo: ToolDef<SaveLogoArgs> = {
+  name: "luu_logo",
+  usage: 'khach: tên, thuong_hieu: tên, logos[{"anh","ten","mo_ta","bo_qua","vung"[4 số],"dang_nhan","anh_sach"}] (logos CHỈ điền khi đã NHÌN ảnh ở chính lượt này; không nhìn được ảnh thì bỏ trống)',
+  description:
+    'LƯU logo trong ảnh vừa gửi vào thư mục khách để dùng sau, KHÔNG tạo catalog hay ảnh nào ("lưu lại logo này", "lưu logo này cho khách Minh, thương hiệu Gió", "đây là logo của khách, em lưu lại"). Bỏ trống logos: hệ thống lưu NGUYÊN ảnh vừa gửi (hoặc ảnh được reply) thành MỘT logo, không tốn lượt; kèm khach và thuong_hieu nếu họ nêu (trong nhóm, khach bỏ trống = tên nhóm; nhóm có thư mục khách thì bỏ trống khach, bỏ trống thuong_hieu thì hệ thống tự đọc tên từ ảnh). Họ nhờ LÀM catalog hay ảnh thiết kế thì dùng lệnh tạo ảnh tương ứng: các lệnh đó tự lưu logo, không cần lưu trước. Lệnh tự trả lời.',
+  schema: z.object({
+    logos: list(photoLogoArg, PHOTO_LOGOS_MAX),
+    khach: opt(150),
+    thuong_hieu: opt(150),
+  }),
+  async run(ctx, args) {
+    // bước phân tích đã NHÌN ảnh và liệt kê từng logo: nhiều ảnh, nhiều logo trong một ảnh, logo trong ảnh chụp được vẽ lại sạch
+    if (args.logos.length > 0) {
+      if (!ctx.seenImages?.length) return { error: "Tham số logos chỉ dùng được khi bước phân tích đã NHÌN ảnh ở chính lượt này. Gọi lại luu_logo KHÔNG kèm logos (kèm thuong_hieu nếu họ nêu tên): hệ thống lưu nguyên ảnh vừa gửi thành một logo." };
+      const owner = await photoLogoOwner(ctx, args.khach);
+      if ("error" in owner) return owner;
+      const found = await photoLogoItems(ctx, args.logos);
+      if (!("items" in found)) return found;
+      return planSaveLogos(ctx, owner, found.items, found.sentAt);
+    }
+
+    // không ai nhìn ảnh (chat riêng với bot, bot thường): lưu NGUYÊN ảnh vừa gửi thành một logo
+    if (!ctx.logoMsg?.mediaPath) {
+      if (ctx.lostImageAt) return { final: lostImageText(ctx.lostImageAt) };
+      return { error: `Chưa có ảnh logo nào để lưu: cuộc chat không có ảnh nào gửi lên trong 24 giờ qua. Nhờ người ra lệnh gửi ảnh logo${ctx.isGroup ? " (kèm tag bot nếu ở trong nhóm)" : ""} rồi nhắn lại.${untaggedImageHint(ctx)}` };
+    }
+    // ảnh này đã được lưu thành logo khi làm catalog trước đó: không lưu thêm một bản nữa
+    const made = await scopedLogoMadeFrom(ctx, ctx.logoMsg.id);
+    if (made) return { final: `Dạ, ảnh này em đã lưu thành logo của ${await brandOf(made)} rồi ạ. Khi cần xem logo này trên các chất liệu, anh/chị nhắn "làm catalog" kèm tên thương hiệu.` };
+    const folder = folderOf(ctx);
+    let customerName: string | null;
+    let brandName: string | null;
+    let guess = "";
+    if (folder) {
+      // nhóm có thư mục khách (D171): khách là thư mục này; thương hiệu do người ra lệnh nói, hoặc bot tự đọc từ ảnh và tin nhắn nhóm
+      const asked = clean(args.khach);
+      if (asked && squash(asked) !== squash(folder.name)) return { error: `${outsideFolder(folder)} Nếu "${asked}" là tên thương hiệu thì đưa vào "thuong_hieu" và bỏ trống "khach".` };
+      customerName = folder.name;
+      brandName = clean(args.thuong_hieu);
+      if (!brandName) {
+        brandName = await guessBrand(ctx, ctx.logoMsg.mediaPath);
+        if (!brandName) return { final: ASK_BRAND };
+        guess = brandGuessNotice(brandName);
+      }
+    } else {
+      customerName = clean(args.khach) ?? groupCustomer(ctx) ?? clean(args.thuong_hieu);
+      brandName = clean(args.thuong_hieu) ?? customerName;
+      if (!customerName || !brandName) return { error: "Logo này của khách hàng và thương hiệu nào? Hỏi người ra lệnh tên khách và tên thương hiệu rồi gọi lại luu_logo kèm khach, thuong_hieu." };
+    }
+    const existing = folder ? null : await db.customer.findFirst({ where: { name: customerName }, include: { owner: { select: { name: true } } } });
+    if (existing && !canEditCustomer(ctx.user, existing)) return { error: `Khách "${existing.name}" do ${existing.owner.name} phụ trách nên ${ctx.user.name} không thêm logo vào được. Báo người ra lệnh nhờ ${existing.owner.name} hoặc quản trị viên làm.` };
+    const owner: PhotoLogoOwner = { folder, customerName, customerId: folder?.customerId ?? existing?.id ?? null };
+    const item: PhotoLogoItem = { imageMessageId: ctx.logoMsg.id, brandName, describe: "", ignore: "", region: null, badge: false, clean: true, unseen: true };
+    return planSaveLogos(ctx, owner, [item], new Map([[ctx.logoMsg.id, ctx.logoMsg.createdAt ?? new Date()]]), {
+      notice: guess,
+      // câu hỏi xác nhận (khi ảnh gửi đã lâu) ghi rõ giờ gửi của tấm ảnh sẽ lưu (D158)
+      summary: `Em sẽ lưu ảnh ${imageWhen(ctx.logoMsg.createdAt)} làm logo "${brandName}" ${saveTarget(customerName, !!folder)}. Em không tạo catalog.`,
+    });
+  },
+};
+
+type SaveLogoResult = { item: PhotoLogoItem; logoId: string; png: Buffer | null } | { item: PhotoLogoItem; why: string };
+
+/**
+ * Lưu từng logo của việc "lưu logo" (D209), vài logo cùng lúc. Không ném lỗi: logo nào hỏng thì thành một dòng kèm lý do viết cho
+ * người ra lệnh (không có dấu chấm cuối), các logo khác vẫn lưu tiếp.
+ */
+async function saveLogoItems(ctx: ToolCtx, items: PhotoLogoItem[], customer: { id: string }): Promise<SaveLogoResult[]> {
+  const failed = async (item: PhotoLogoItem, why: string, detail: string): Promise<SaveLogoResult> => {
+    await logIssue({ kind: "TASK_FAILED", chatId: ctx.chat.chatId, isGroup: ctx.isGroup, chatName: ctx.groupName, staffName: ctx.user.name, detail: `Lưu logo "${item.brandName}": ${detail}` });
+    return { item, why };
+  };
+  const results = await mapLimit(items, PHOTO_LOGOS_PARALLEL, async (item): Promise<SaveLogoResult> => {
+    try {
+      const saved = await savePhotoLogo(ctx, item, customer);
+      if (saved.ok) return { item, logoId: saved.logoId, png: saved.png };
+      if (saved.why === "no_photo") return await failed(item, "em không còn thấy ảnh của logo này, anh/chị gửi lại ảnh giúp em", saved.detail);
+      return await failed(item, "em chưa tách được logo này khỏi ảnh chụp, anh/chị chụp lại riêng logo đó, thẳng góc, trên nền trơn rồi gửi giúp em", saved.detail);
+    } catch (e) {
+      console.error(`Zalo agent: lưu logo "${item.brandName}" lỗi:`, e);
+      const detail = e instanceof Error ? e.message : String(e);
+      if (e instanceof LogoError && e.userFault) return failed(item, `ảnh này em không dùng làm logo được (${e.message.replace(/[.\s]+$/, "")})`, detail);
+      return failed(item, "em gặp lỗi khi lưu, anh/chị nhắn lại sau ít phút giúp em", detail);
+    } finally {
+      savingMap().delete(savingKey(ctx.chat.chatId, item));
+    }
+  });
+  // nhớ các logo vừa lưu: họ nói trợ lý đặt sai tên thì sua_thuong_hieu sửa đúng logo này
+  const logos = results.flatMap((r) => ("logoId" in r ? [{ id: r.logoId, name: r.item.brandName }] : []));
+  if (logos.length > 0) savedBatches().set(ctx.chat.chatId, { at: Date.now(), logos });
+  return results;
+}
+
+/** Kết quả lưu từng logo, tách thành hai danh sách cho lời báo (savedLogosText). */
+function saveLogoLines(results: readonly SaveLogoResult[]) {
+  return {
+    saved: results.flatMap((r) => ("logoId" in r ? [{ name: r.item.brandName, redrawn: !!r.png }] : [])),
+    failed: results.flatMap((r) => ("why" in r ? [{ name: r.item.brandName, why: r.why }] : [])),
+  };
+}
+
+/**
+ * Chạy nền việc "lưu logo" (D209) khi có logo phải vẽ lại: lưu từng logo, rồi báo MỘT tin gồm danh sách đã lưu và các logo chưa lưu
+ * được, kèm ảnh các logo vừa vẽ lại để người ra lệnh kiểm (mỗi ảnh mang nhãn tên logo của nó). Không bao giờ ném lỗi.
+ */
+async function runSaveLogos(ctx: ToolCtx, items: PhotoLogoItem[], customer: { id: string }, into: string): Promise<void> {
+  const chatId = ctx.chat.chatId;
+  const tag = ctx.asker ? { mention: { uid: ctx.asker.uid, name: ctx.asker.name } } : { mentionUserId: ctx.user.id };
+  try {
+    const results = await saveLogoItems(ctx, items, customer);
+    // mọi logo lấy từ cùng một tấm ảnh thì tin báo trả lời (trích dẫn) đúng ảnh đó
+    const photos = new Set(items.map((it) => it.imageMessageId));
+    await reportSavedLogos({
+      chatId,
+      isGroup: ctx.isGroup,
+      staffName: ctx.user.name,
+      text: savedLogosText({ ...saveLogoLines(results), into, background: true }),
+      tag,
+      quoteMessageId: photos.size === 1 ? items[0].imageMessageId : null,
+      photos: results.flatMap((r) => ("logoId" in r && r.png ? [{ id: r.logoId, brandName: r.item.brandName, image: r.png }] : [])),
+    });
+  } catch (e) {
+    console.error("Zalo agent: lưu logo lỗi:", e);
+    await sayToChat(chatId, "Dạ, em gặp lỗi khi lưu logo. Anh/chị thử nhắn lại sau ít phút giúp em ạ.", undefined, tag).catch(() => {});
+  } finally {
+    for (const it of items) savingMap().delete(savingKey(chatId, it));
+  }
 }
 
 const taoCatalog: ToolDef<CatalogArgs> = {
@@ -1649,6 +2011,26 @@ async function runPlan(ctx: ToolCtx, exec: PlanExec): Promise<string> {
         ? `Dạ em nhận rồi ạ. ${doing} ${names}${redraws ? " từ ảnh chụp (bỏ nền và vật thừa)" : ""}, xong em tạo catalog cho logo này (${customer.name}), khoảng vài phút. ${DONE_TAIL}`
         : `Dạ em nhận rồi ạ. ${doing}: ${names}. Logo nào xong em tạo catalog cho logo đó (${customer.name}) và gửi thành một album riêng kèm tên logo, mỗi logo khoảng vài phút.`;
     }
+    case "save_logos": {
+      // khách phải có trước khi lưu, để lỗi về khách (không có quyền, không tìm thấy thư mục) được nói ngay trong lời đáp này
+      let customer = exec.customerId ? await db.customer.findUnique({ where: { id: exec.customerId } }) : await db.customer.findFirst({ where: { name: exec.customerName } });
+      if (exec.customerId && !customer) return "Em không còn thấy thư mục khách của nhóm này. Anh/chị nhờ quản trị viên kiểm tra giúp em.";
+      if (customer && !canEditCustomer(user, customer)) return `Khách "${customer.name}" do người khác phụ trách nên ${user.name} chưa thêm logo vào được.`;
+      customer ??= await db.customer.create({ data: { name: exec.customerName, ownerId: user.id, createdById: user.id } });
+      const into = saveTarget(customer.name, !!exec.customerId);
+      const redraws = exec.items.filter((i) => !i.clean).length;
+      // đánh dấu đang lưu: ai nhắc lại lệnh trong lúc này thì không vẽ lại và không lưu trùng (planSaveLogos)
+      for (const it of exec.items) savingMap().set(savingKey(ctx.chat.chatId, it), Date.now());
+      if (redraws === 0) {
+        // không logo nào phải vẽ lại: lưu xong ngay trong lượt này, báo luôn kết quả
+        const results = await saveLogoItems(ctx, exec.items, customer);
+        for (const r of results) if ("logoId" in r) refFor(ctx.thread.state, "L", r.logoId, `logo ${r.item.brandName}`); // để lệnh sau trong mạch gọi được logo vừa lưu
+        return savedLogosText({ ...saveLogoLines(results), into, background: false });
+      }
+      // bản sao của bối cảnh lượt này: việc chạy nền kéo dài quá lượt, không dùng chung đối tượng với các lệnh sau
+      void runSaveLogos({ ...ctx }, exec.items, { id: customer.id }, into);
+      return saveLogosStarted(exec.items.map((i) => i.brandName), redraws, into);
+    }
     case "design_catalog": {
       if (exec.stylize) {
         const r = await createStylizeSession(user, { parentSessionId: exec.parentSessionId, materialIds: exec.materialIds, count: exec.stylize, note: exec.note });
@@ -1745,24 +2127,38 @@ async function runPlan(ctx: ToolCtx, exec: PlanExec): Promise<string> {
 /** Sáu giờ gần đây là khoảng một việc làm ảnh còn đang chạy hoặc vừa xong: sửa tên thì vẽ lại khung ảnh của các việc này. */
 const RECENT_TASK_MS = 6 * 3_600_000;
 
-const suaThuongHieu: ToolDef<{ ten_moi: string }> = {
+const suaThuongHieu: ToolDef<{ ten_moi: string; logo?: string }> = {
   name: "sua_thuong_hieu",
-  usage: "ten_moi*",
+  usage: "ten_moi*, logo: tên hiện tại của logo cần sửa (chỉ khi bot vừa lưu NHIỀU logo một lúc)",
   description:
     'Sửa tên THƯƠNG HIỆU của logo mà bot vừa lưu từ ảnh trong cuộc chat này, khi người ra lệnh nói bot đọc SAI tên (thường họ trả lời vào tin báo "Em đọc tên thương hiệu từ ảnh... là ..." của bot: "tên đúng là X", "thương hiệu là X", "sửa lại thành X"). ten_moi = tên đúng họ nói. Không tạo lại ảnh và không tốn lượt: ảnh đang làm sẽ mang tên mới, ảnh đã xong được vẽ lại. Chỉ dùng khi họ sửa TÊN thương hiệu của việc vừa làm; muốn làm cho logo hay khách khác thì ra lệnh tạo ảnh.',
-  schema: z.object({ ten_moi: text(100) }),
+  schema: z.object({ ten_moi: text(100), logo: opt(NAME_ARG_MAX) }),
   async run(ctx, args) {
     const name = clean(args.ten_moi, 100);
     if (!name) return { error: "Thiếu tên thương hiệu đúng. Hỏi người ra lệnh tên đúng là gì." };
     // logo của việc làm ảnh gần nhất trong cuộc chat này
-    const last = await db.zaloBotTask.findFirst({ where: { ...tasksOf(ctx.chat.chatId), logoId: { not: null } }, orderBy: { createdAt: "desc" }, select: { logoId: true } });
-    const logo = last?.logoId ? await db.logo.findUnique({ where: { id: last.logoId }, select: { id: true, note: true } }) : null;
+    const last = await db.zaloBotTask.findFirst({ where: { ...tasksOf(ctx.chat.chatId), logoId: { not: null } }, orderBy: { createdAt: "desc" }, select: { logoId: true, createdAt: true } });
+    let logoId = last?.logoId ?? null;
+    // lệnh luu_logo vừa lưu logo SAU việc làm ảnh đó (D209): tên họ đang sửa là của logo vừa lưu, không phải của lượt ảnh trước
+    const batch = savedBatches().get(ctx.chat.chatId);
+    if (batch && Date.now() - batch.at <= RECENT_TASK_MS && (!last || batch.at > last.createdAt.getTime())) {
+      const want = clean(args.logo, NAME_ARG_MAX);
+      const pool = want ? batch.logos.filter((l) => squash(l.name) === squash(want)) : batch.logos;
+      if (pool.length !== 1) {
+        return { error: `Em vừa lưu ${batch.logos.length} logo: ${batch.logos.map((l) => `"${l.name}"`).join(", ")}. Cần biết sửa tên của logo nào: hỏi người ra lệnh (nếu họ chưa nói), rồi gọi lại sua_thuong_hieu kèm "logo" = đúng một tên trong danh sách này.` };
+      }
+      logoId = pool[0].id;
+    }
+    const logo = logoId ? await db.logo.findUnique({ where: { id: logoId }, select: { id: true, note: true } }) : null;
     if (!logo) return { final: "Em chưa làm việc nào cho logo trong cuộc chat này nên chưa có tên thương hiệu nào để sửa ạ." };
     // chỉ sửa thương hiệu bot tự đặt từ ảnh: logo có sẵn của khách do người khác nhập, không tự đổi tên qua chat
     if (logo.note !== ZALO_LOGO_NOTE) return { final: "Việc gần nhất em làm cho logo có sẵn trong hệ thống (không phải logo em tự lưu từ ảnh) nên em không tự đổi tên thương hiệu được ạ. Anh/chị sửa ở trang khách hàng giúp em." };
     const r = await changeLogoBrand(logo.id, name, ctx.user.id);
     if ("error" in r) return { final: r.error };
     if (r.kind === "none") return { final: `Tên thương hiệu đã là "${r.brandName}" rồi ạ.` };
+    // logo vừa lưu bằng luu_logo: các lần sửa sau gọi nó theo tên mới
+    const renamed = batch?.logos.find((l) => l.id === logo.id);
+    if (renamed) renamed.name = r.brandName;
     // ảnh đã xong trước lúc sửa còn mang tên cũ: vẽ lại khung từ ảnh gốc (không gọi AI). Ảnh còn đang làm lấy tên mới lúc hoàn thiện,
     // và việc đang chạy tự vẽ lại một lượt nữa trước khi giao (tasks.ts) để không sót ảnh vừa chạy qua bước hoàn thiện.
     const since = new Date(Date.now() - RECENT_TASK_MS);
@@ -2774,7 +3170,7 @@ const duyetBai: ToolDef<{ bai?: string[]; nhom?: string; bo_duyet?: boolean }> =
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mỗi công cụ có kiểu tham số riêng; kiểu được kiểm bằng schema lúc chạy
-const TOOLS: ToolDef<any>[] = [timKhach, xemLichSu, taoTheoLichSu, taoThietKe, taoCatalog, taoCatalogTuAnhChup, taoThietKeTuCatalog, taoLogoTheoMau, ganLogoLenSanPham, suaThuongHieu, xacNhan, huy, tinhGia, luuBaoGia, luuYeuThich, xemKichBan, lenKichBan, suaBai, themBai, boBai, duyetBai, dangBai, guiLaiAnh, guiMauPinterest, tienDo, hanMuc, xemChatLieu, hoiKienThuc];
+const TOOLS: ToolDef<any>[] = [timKhach, xemLichSu, timLogoGiong, taoTheoLichSu, taoThietKe, taoCatalog, taoCatalogTuAnhChup, luuLogo, taoThietKeTuCatalog, taoLogoTheoMau, ganLogoLenSanPham, suaThuongHieu, xacNhan, huy, tinhGia, luuBaoGia, luuYeuThich, xemKichBan, lenKichBan, suaBai, themBai, boBai, duyetBai, dangBai, guiLaiAnh, guiMauPinterest, tienDo, hanMuc, xemChatLieu, hoiKienThuc];
 
 /** Các lệnh chỉ model NHÌN ĐƯỢC ẢNH (bước phân tích, D200) mới điền nổi tham số (D202): không đưa vào lời dặn của model chỉ đọc chữ. */
 export const SIGHT_TOOLS: ReadonlySet<string> = new Set(["tao_catalog_tu_anh_chup"]);
@@ -2851,7 +3247,7 @@ export async function runTool(ctx: ToolCtx, name: string, rawArgs: Record<string
   if (!roleAllows(role, name, pendingCap)) return { final: roleRefusal(ctx.botName ?? null, role, name) };
   // Quyền "Chỉ tra cứu" (D133): máy chủ tự từ chối và tự trả lời, không để AI quyết định hay nói sai lý do
   if (!toolAllowed(ctx.access ?? "FULL", name)) {
-    const what = CARE_WRITE_TOOLS.has(name) ? "sửa hay đăng kịch bản chăm sóc" : "tạo ảnh";
+    const what = CARE_WRITE_TOOLS.has(name) ? "sửa hay đăng kịch bản chăm sóc" : name === "luu_logo" ? "lưu logo mới" : "tạo ảnh";
     if (ctx.asker?.guest) return { final: `Việc ${what} trong nhóm này em chỉ nhận từ nhân viên của xưởng đã ghép nối với em. Anh/chị nhờ nhân viên phụ trách tag em giúp ạ.` };
     return { final: `Tài khoản của ${ctx.user.name} đang ở quyền "${BOT_ACCESS_LABELS.LOOKUP}" nên em chưa ${what} qua Zalo được. Nhờ quản trị viên đổi ở Kết nối > Zalo > Nhân viên và quyền.` };
   }

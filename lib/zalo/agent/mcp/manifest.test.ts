@@ -88,9 +88,12 @@ describe("catalog từ ảnh chụp (D202): nhiều ảnh, nhiều logo trong m�
   const item = tool.inputSchema.properties.logos.items!;
 
   it("từng logo khai đúng các ô mà lệnh thật đọc (tools.ts), bắt buộc có số ảnh, tên và lời tả", () => {
-    const at = source.indexOf('  name: "tao_catalog_tu_anh_chup",');
-    const body = source.slice(at, source.indexOf("async run", at));
+    // khuôn một logo dùng chung cho lệnh này và luu_logo (D209)
+    const at = source.indexOf("const photoLogoArg = z.object({");
+    expect(at).toBeGreaterThan(0);
+    const body = source.slice(at, source.indexOf("});", at));
     for (const k of Object.keys(item.properties!)) expect(body, k).toMatch(new RegExp(`\\b${k}: `));
+    expect(source).toContain("logos: z.array(photoLogoArg).min(1).max(PHOTO_LOGOS_MAX),");
     expect(sorted(Object.keys(item.properties!))).toEqual(sorted(["anh", "ten", "mo_ta", "bo_qua", "vung", "dang_nhan", "anh_sach"]));
     expect(item.required).toEqual(["anh", "ten", "mo_ta"]);
     expect(tool.inputSchema.required).toEqual(["logos"]);
@@ -131,6 +134,112 @@ describe("catalog từ ảnh chụp (D202): nhiều ảnh, nhiều logo trong m�
     expect(CREATE_TOOLS.has(tool.name)).toBe(true);
     expect(TOOL_CAPABILITY[tool.name]).toBe("IMAGES");
     expect(source).toMatch(/SIGHT_TOOLS: ReadonlySet<string> = new Set\(\["tao_catalog_tu_anh_chup"\]\)/);
+  });
+});
+
+describe("lưu logo vào thư mục khách, không làm catalog (D209)", () => {
+  const tool = IMAGE_MANIFEST.find((t) => t.name === "luu_logo")!;
+  const photo = IMAGE_MANIFEST.find((t) => t.name === "tao_catalog_tu_anh_chup")!;
+  const meta = (name: string) => IMAGE_MANIFEST.find((t) => t.name === name)!._meta.khong_dung.join(" | ");
+
+  it("tham số khớp lệnh thật, từng logo dùng CHUNG khuôn với lệnh catalog từ ảnh chụp, và phải có danh sách logo", () => {
+    expect(schemaKeys("luu_logo")).toEqual(["logos", "khach", "thuong_hieu"]);
+    expect(source).toContain("logos: list(photoLogoArg, PHOTO_LOGOS_MAX),");
+    expect(tool.inputSchema.properties.logos).toBe(photo.inputSchema.properties.logos);
+    expect(tool.inputSchema.required).toEqual(["logos"]);
+    // bước phân tích nhìn được ảnh nên tên từng logo ghi ở logos; thuong_hieu chỉ dành cho model không nhìn ảnh
+    expect(tool.inputSchema.properties.thuong_hieu.description).toMatch(/LUÔN BỎ TRỐNG/);
+  });
+
+  it("nói rõ là KHÔNG tạo catalog, mỗi logo một thương hiệu riêng, logo đã lưu thì không lưu trùng", () => {
+    expect(tool.description).toMatch(/KHÔNG tạo catalog/);
+    expect(tool.description).toMatch(/một thương hiệu riêng/);
+    expect(tool.description).toMatch(/không lưu trùng/);
+    expect(tool._meta.ton_luot).toMatch(/một lượt vẽ lại sạch/);
+    expect(tool._meta.ton_luot).toMatch(/không tốn lượt/);
+  });
+
+  it("ảnh có đánh số cạnh từng logo thì đặt tên theo số đó, để người ra lệnh gọi lại đúng logo", () => {
+    const ten = (tool.inputSchema.properties.logos.items!.properties!.ten as { description: string }).description;
+    expect(ten).toMatch(/ĐÁNH SỐ/);
+    expect(ten).toContain('"Gió Sport 71"');
+    expect(ten).toMatch(/tên KHÁC NHAU/);
+  });
+
+  it("ví dụ nào cũng là một lời gọi hợp lệ, có ví dụ một ảnh nhiều logo (mỗi logo một vùng) và ví dụ nhiều ảnh", () => {
+    const item = tool.inputSchema.properties.logos.items!;
+    const all = tool._meta.vi_du.map((v) => ({ noi: v.noi, logos: v.goi.logos as { anh: number; ten: string; mo_ta: string; vung?: number[] }[] }));
+    for (const v of all) {
+      expect(v.logos.length, v.noi).toBeGreaterThan(0);
+      for (const l of v.logos) {
+        expect(l.anh, v.noi).toBeGreaterThan(0);
+        expect(l.ten && l.mo_ta, v.noi).toBeTruthy();
+        for (const k of Object.keys(l)) expect(Object.keys(item.properties!), `${v.noi}: ${k}`).toContain(k);
+        if (l.vung) expect(l.vung).toHaveLength(4);
+      }
+      expect(new Set(v.logos.map((l) => l.ten)).size, v.noi).toBe(v.logos.length);
+      // lệnh lưu không nhận kiểu catalog hay trang mẫu
+      expect(Object.keys(tool._meta.vi_du.find((x) => x.noi === v.noi)!.goi), v.noi).toEqual(["logos"]);
+    }
+    const sameImage = all.find((v) => v.logos.length > 1 && new Set(v.logos.map((l) => l.anh)).size === 1)!;
+    expect(sameImage, "thiếu ví dụ một ảnh nhiều logo").toBeTruthy();
+    for (const l of sameImage.logos) expect(l.vung, l.ten).toHaveLength(4);
+    expect(all.some((v) => new Set(v.logos.map((l) => l.anh)).size > 1), "thiếu ví dụ nhiều ảnh").toBe(true);
+  });
+
+  it("các mục dễ nhầm chỉ sang lệnh này, và lệnh này chỉ lại các lệnh làm catalog khi họ nhờ LÀM", () => {
+    expect(meta("tao_catalog")).toContain("luu_logo");
+    expect(meta("tao_catalog_tu_anh_chup")).toContain("luu_logo");
+    expect(meta("luu_yeu_thich")).toContain("luu_logo");
+    expect(meta("luu_logo")).toContain("tao_catalog_tu_anh_chup");
+    expect(meta("luu_logo")).toContain("luu_yeu_thich");
+    // logo đã lưu rồi mà nhờ làm catalog: dùng logo đã có, không tách lại từ ảnh (vẽ lại lần nữa, sinh logo trùng)
+    expect(meta("tao_catalog_tu_anh_chup")).toMatch(/ĐÃ ĐƯỢC LƯU[^|]*tao_catalog với logos/);
+  });
+
+  it("cần quyền Đầy đủ và thuộc nhóm việc tạo ảnh; model chỉ đọc chữ vẫn thấy lệnh (lưu nguyên ảnh), nên không nằm trong SIGHT_TOOLS", () => {
+    expect(CREATE_TOOLS.has("luu_logo")).toBe(true);
+    expect(TOOL_CAPABILITY.luu_logo).toBe("IMAGES");
+    expect(tool._meta.nhom).toBe("tao_anh");
+    expect(source).not.toMatch(/SIGHT_TOOLS[^\n]*luu_logo/);
+    expect(source).not.toMatch(/DELIVERY_TOOLS[^\n]*luu_logo/);
+    // gọi kèm logos mà không ai nhìn ảnh ở lượt này thì lệnh thật từ chối, bảo gọi lại không kèm logos
+    expect(source).toContain("if (!ctx.seenImages?.length) return { error: \"Tham số logos chỉ dùng được khi bước phân tích đã NHÌN ảnh ở chính lượt này.");
+  });
+
+  it("sửa tên thương hiệu nhận thêm tên hiện tại của logo, cho lúc vừa lưu nhiều logo", () => {
+    const fix = IMAGE_MANIFEST.find((t) => t.name === "sua_thuong_hieu")!;
+    expect(schemaKeys("sua_thuong_hieu")).toEqual(["ten_moi", "logo"]);
+    expect(fix.inputSchema.required).toEqual(["ten_moi"]);
+    expect(fix._meta.vi_du.some((v) => typeof v.goi.logo === "string")).toBe(true);
+  });
+});
+
+describe("mẫu trong ảnh đã có trong thư mục khách chưa (D210)", () => {
+  const tool = IMAGE_MANIFEST.find((t) => t.name === "tim_logo_giong")!;
+  const item = tool.inputSchema.properties.logos.items!;
+
+  it("là lệnh tra cứu: không tốn lượt, không cần quyền tạo ảnh, không phải lệnh giao ảnh", () => {
+    expect(TOOL_CAPABILITY.tim_logo_giong).toBe("LOOKUP");
+    expect(CREATE_TOOLS.has("tim_logo_giong")).toBe(false);
+    expect(tool._meta.nhom).toBe("tra_cuu");
+    expect(tool.annotations.readOnlyHint).toBe(true);
+    expect(source).not.toMatch(/SIGHT_TOOLS[^\n]*tim_logo_giong/);
+    expect(source).not.toMatch(/DELIVERY_TOOLS[^\n]*tim_logo_giong/);
+  });
+
+  it("từng mẫu khai đúng các ô lệnh thật đọc; ví dụ hợp lệ, có ví dụ hai mẫu một ảnh kèm vùng", () => {
+    const at = source.indexOf('  name: "tim_logo_giong",');
+    const body = source.slice(at, source.indexOf("async run(", at));
+    for (const k of Object.keys(item.properties!)) expect(body, k).toMatch(new RegExp(`\\b${k}: `));
+    const all = tool._meta.vi_du.map((v) => v.goi.logos as { anh: number; ten: string; vung?: number[] }[]);
+    for (const logos of all) for (const l of logos) for (const k of Object.keys(l)) expect(Object.keys(item.properties!)).toContain(k);
+    expect(all.some((logos) => logos.length > 1 && logos.every((l) => l.vung?.length === 4))).toBe(true);
+  });
+
+  it("câu hỏi có ảnh không bị giao cho trợ lý thường (không nhìn được ảnh); lệnh LÀM thì vẫn là lệnh làm catalog", () => {
+    expect(IMAGE_MANIFEST.find((t) => t.name === CONTROL_TOOLS.pass)!._meta.khong_dung.join(" | ")).toContain("tim_logo_giong");
+    expect(tool._meta.khong_dung.join(" | ")).toMatch(/RA LỆNH làm[^|]*tao_catalog_tu_anh_chup/);
   });
 });
 

@@ -27,6 +27,7 @@ import sharp from "sharp";
 import { AnthropicChat, toAnthropicTools, type ChatEffort } from "../lib/ai/anthropic-chat";
 import { analysisNote, analystMessages, readDecision, withSendOrder, type BriefInput, type Decision } from "../lib/zalo/agent/mcp/analysis";
 import { IMAGE_MANIFEST, toAnalystTools } from "../lib/zalo/agent/mcp/manifest";
+import { savedLogosText, saveLogosStarted, saveTarget } from "../lib/zalo/agent/photo-logos";
 import { describeQuoted } from "../lib/zalo/personal/quote-ref";
 import { resultCaption } from "../lib/zalo/personal/sent-photos";
 
@@ -64,7 +65,7 @@ async function loadKey(): Promise<{ key: string | null; note: string }> {
 
 /* ---------- Ảnh giả: script tự vẽ, không lấy ảnh thật nào ---------- */
 
-type Picture = "logo" | "ao" | "mau" | "khien" | "khien2" | "chunhat" | "hainhan" | "chuky";
+type Picture = "logo" | "ao" | "mau" | "khien" | "khien2" | "chunhat" | "hainhan" | "chuky" | "tammau";
 
 // Các mảnh vẽ dùng lại cho ảnh "chụp" nhãn thật (D202): mặt gỗ, nhãn hình khiên vân carbon, nhãn chữ nhật đứng.
 const WOOD = `<rect width="800" height="800" fill="#6b4423"/><g stroke="#5a381c" stroke-width="5"><line x1="0" y1="90" x2="800" y2="110"/><line x1="0" y1="290" x2="800" y2="270"/><line x1="0" y1="480" x2="800" y2="505"/><line x1="0" y1="690" x2="800" y2="670"/></g>`;
@@ -96,6 +97,16 @@ Object.assign(SVG, {
   hainhan: `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800">${WEAVE}${WOOD}${shield(30, 180, 0.9)}${label(460, 170)}</svg>`,
   // chữ ký trắng dán trên tấm nhựa trong cắt thừa hình thang, đặt trên bìa sổ da đen có chữ BUSINESS dập nổi
   chuky: `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800"><rect width="800" height="800" fill="#2b2b2e"/><text x="470" y="600" font-family="Arial, sans-serif" font-size="54" font-weight="700" letter-spacing="4" fill="#3a3a3e" stroke="#1d1d20" stroke-width="2">BUSINESS</text><path d="M110 330 L470 270 L560 330 L520 470 L90 470 Z" fill="#d8dadd" fill-opacity="0.55" stroke="#e6e7ea" stroke-opacity="0.7" stroke-width="3"/><text x="130" y="425" font-family="Brush Script MT, Segoe Script, cursive" font-size="92" font-style="italic" fill="#ffffff">Luna.Bake</text></svg>`,
+});
+
+/** miếng nhãn dệt đen có đường chỉ may quanh mép, chữ màu kem: vẽ trong ô 540 x 180 tính từ (x, y) */
+const patch = (x: number, y: number, inner: string) =>
+  `<g transform="translate(${x} ${y})"><rect width="540" height="180" rx="8" fill="#17171a"/><rect x="10" y="10" width="520" height="160" rx="5" fill="none" stroke="#4a4a52" stroke-width="3" stroke-dasharray="10 7"/><g fill="#e8dcc0" font-family="Georgia, serif">${inner}</g></g>`;
+const sheetNumber = (y: number, n: number) => `<text x="95" y="${y}" font-family="Arial, sans-serif" font-size="64" font-weight="700" text-anchor="middle" fill="#222222">${n}</text>`;
+
+Object.assign(SVG, {
+  // TẤM MẪU của khách (D209): ba nhãn dệt xếp dọc, cạnh mỗi nhãn ghi một số (31, 35, 38); ba kiểu logo khác nhau của cùng một thương hiệu
+  tammau: `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800"><rect width="800" height="800" fill="#f1eee8"/><text x="400" y="78" font-family="Arial, sans-serif" font-size="40" font-weight="700" text-anchor="middle" fill="#222222">REX SPORT  31 • 35 • 38</text>${sheetNumber(242, 31)}${patch(200, 130, '<text x="270" y="98" font-size="92" font-weight="700" text-anchor="middle">RX</text><text x="278" y="146" font-size="30" letter-spacing="14" text-anchor="middle">SPORT</text>')}${sheetNumber(462, 35)}${patch(200, 350, '<text x="100" y="120" font-size="84" font-weight="700" text-anchor="middle">RX</text><rect x="184" y="82" width="18" height="18"/><text x="372" y="112" font-size="50" letter-spacing="12" text-anchor="middle">SPORT</text>')}${sheetNumber(682, 38)}${patch(200, 570, '<path d="M72 34 L136 34 L104 84 L146 84 L60 152 L88 102 L52 102 Z"/><text x="330" y="102" font-family="Arial, sans-serif" font-style="italic" font-weight="700" font-size="76" text-anchor="middle">REX</text><text x="336" y="146" font-size="28" letter-spacing="12" text-anchor="middle">SPORT</text>')}</svg>`,
 });
 
 const drawn = new Map<Picture, string>();
@@ -189,7 +200,153 @@ const replyToCatalogOf = (brand: string) =>
     "u1",
   )?.text ?? null;
 
+/* Lưu logo vào thư mục khách, không làm catalog (D209) */
+const REX = ["Rex Sport 31", "Rex Sport 35", "Rex Sport 38"];
+const REX_FOLDER = saveTarget("Anh Tùng Rex Sport", true);
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 220);
+/** nhóm có thư mục khách còn trống: logo đầu tiên của khách */
+const NEW_FOLDER: Partial<Facts> = {
+  groupName: "Nhóm khách Rex Sport",
+  folder: { name: "Anh Tùng Rex Sport", lines: ["Thư mục này chưa có thương hiệu hay logo nào: logo đầu tiên lấy từ ảnh người ra lệnh gửi trong nhóm."] },
+};
+/** ba logo của tấm mẫu vừa được lưu vào thư mục khách: hồ sơ thư mục, mã đã biết và tin nhóm đúng như máy chủ viết */
+const SAVED_THREE: Partial<Facts> = {
+  groupName: "Nhóm khách Rex Sport",
+  folder: { name: "Anh Tùng Rex Sport", lines: [`Thương hiệu và logo đã có: ${REX.map((name, i) => `${name}: L${i + 1} (chưa có phiên)`).join("; ")}.`] },
+  knownRefs: REX.map((name, i) => `L${i + 1} = logo ${name}`),
+  groupContext: [
+    "14:05 Lan: [gửi một ảnh]",
+    "14:05 Lan: lưu lại các logo này là logo mẫu của khách, thương hiệu Rex Sport",
+    `14:05 Em (trợ lý): ${oneLine(saveLogosStarted(REX, 3, REX_FOLDER))}`,
+    `14:07 Em (trợ lý): ${oneLine(savedLogosText({ saved: REX.map((name) => ({ name, redrawn: true })), failed: [], into: REX_FOLDER, background: true }))}`,
+    ...REX.map((name) => `14:07 Em (trợ lý): [gửi một ảnh ${resultCaption("logo đã lưu", name).replace(/^ảnh\s+/i, "")}]`),
+  ].join("\n"),
+};
+/** tâm theo chiều dọc của vùng (phần trăm), hoặc null khi không có vùng đủ bốn số */
+const centreY = (l: PhotoLogo) => (Array.isArray(l.vung) && l.vung.length === 4 ? (Number(l.vung[1]) + Number(l.vung[3])) / 2 : null);
+/** tấm mẫu ba nhãn đánh số 31, 35, 38 (xếp dọc): đủ ba logo, cùng Ảnh 1, tên theo số, vùng đúng chỗ, đều phải vẽ lại */
+const threeNumbered = all(
+  (d) => (photoLogos(d).length === 3 ? null : `ghi ${photoLogos(d).length} logo, cần 3: ${JSON.stringify(photoLogos(d).map((l) => l.ten))}`),
+  (d) => (photoLogos(d).every((l) => Number(l.anh) === 1) ? null : "có logo không trỏ vào Ảnh 1"),
+  (d) => {
+    const bands: [string, number, number][] = [["31", 10, 42], ["35", 38, 70], ["38", 62, 96]];
+    for (const [n, from, to] of bands) {
+      const l = photoLogos(d).filter((x) => fold(x.ten).includes(n));
+      if (l.length !== 1) return `cần đúng một logo có số ${n} trong tên: ${JSON.stringify(photoLogos(d).map((x) => x.ten))}`;
+      const y = centreY(l[0]);
+      if (y === null) return `logo ${n} thiếu vung dù ảnh có ba logo`;
+      if (y < from || y > to) return `logo ${n} có vùng sai chỗ: tâm dọc ${y}%, cần trong ${from}-${to}%`;
+    }
+    return null;
+  },
+  (d) => (photoLogos(d).some((l) => l.anh_sach === true) ? "anh_sach = true dù logo nằm chung ảnh với logo khác" : null),
+);
+
 const SCENARIOS: Scenario[] = [
+  {
+    id: "luu-tam-mau-danh-so",
+    about: "Một tấm mẫu có BA nhãn đánh số, chỉ nhờ lưu: luu_logo với đủ ba logo, mỗi logo một vùng, tên theo số ghi cạnh nhãn, không làm catalog (D209)",
+    facts: NEW_FOLDER,
+    images: [{ is: "tammau", withCommand: true }],
+    command: "lưu lại các logo này là logo mẫu của khách, thương hiệu Rex Sport",
+    expect: all(mustBe("luu_logo"), threeNumbered),
+  },
+  {
+    id: "luu-logo-nay-va-ben-duoi",
+    about: 'Ca chủ dự án báo: gửi hai ảnh, một ảnh tải hỏng, ảnh còn lại là tấm mẫu nhiều logo, nhắn "lưu lại logo này và logo bên dưới": lưu đủ các logo của ảnh tải được, không dừng lại hỏi, không làm catalog (D209)',
+    facts: NEW_FOLDER,
+    images: [{ is: "tammau", minutesAgo: 1 }],
+    lost: { count: 1, newest: false },
+    command: "lưu lại logo này và logo bên dưới là logo mẫu của khách A Tùng, thương hiệu Rex Sport",
+    expect: all(mustBe("luu_logo"), threeNumbered),
+  },
+  {
+    id: "luu-hai-anh-chup",
+    about: "Gửi hai ảnh chụp hai nhãn khác nhau, chỉ nhờ lưu: luu_logo với hai logo, mỗi logo một ảnh, đều phải vẽ lại (D209)",
+    images: [
+      { is: "chunhat", withCommand: true },
+      { is: "khien", minutesAgo: 1 },
+    ],
+    command: "lưu 2 logo này vào thư mục khách giúp chị, chưa cần làm gì đâu",
+    expect: all(
+      mustBe("luu_logo"),
+      (d) => (photoLogos(d).length === 2 ? null : `ghi ${photoLogos(d).length} logo, cần 2`),
+      (d) => ([1, 2].every((n) => photoLogos(d).some((l) => Number(l.anh) === n)) ? null : `các logo trỏ vào ảnh ${JSON.stringify(photoLogos(d).map((l) => l.anh))}, cần mỗi ảnh một logo`),
+      (d) => (new Set(photoLogos(d).map((l) => fold(l.ten))).size === 2 ? null : `hai logo trùng tên: ${JSON.stringify(photoLogos(d).map((l) => l.ten))}`),
+      (d) => (photoLogos(d).some((l) => l.anh_sach === true) ? "anh_sach = true dù đây là ảnh chụp nhãn thật (logo sẽ bị lưu nguyên cả mặt gỗ)" : null),
+    ),
+  },
+  {
+    id: "luu-tep-logo-sach",
+    about: "Gửi một tệp logo sạch, nhờ lưu để dùng sau: luu_logo với anh_sach bật (lưu nguyên, không tốn lượt vẽ lại) (D209)",
+    images: [{ is: "logo", withCommand: true }],
+    command: "lưu lại logo này nha em, khi nào cần chị bảo làm sau",
+    expect: all(
+      mustBe("luu_logo"),
+      (d) => (photoLogos(d).length === 1 ? null : `ghi ${photoLogos(d).length} logo, cần đúng 1`),
+      (d) => (/gio/.test(fold(photoLogos(d)[0]?.ten)) ? null : `ten = ${JSON.stringify(photoLogos(d)[0]?.ten)}, cần có "Gio"`),
+      (d) => (photoLogos(d)[0]?.anh_sach === true ? null : "tệp logo sạch mà anh_sach chưa bật (sẽ tốn một lượt vẽ lại không cần thiết)"),
+    ),
+  },
+  {
+    id: "luu-roi-lam-catalog",
+    about: "Một tin vừa nhờ lưu vừa nhờ làm catalog: dùng lệnh làm catalog (đã gồm việc lưu logo), không dùng luu_logo rồi bỏ việc catalog (D209)",
+    images: [{ is: "logo", withCommand: true }],
+    command: "lưu logo này lại rồi làm catalog luôn nha em",
+    expect: mustBe("tao_catalog", "tao_catalog_tu_anh_chup"),
+  },
+  {
+    id: "luu-mau-khong-phai-logo",
+    about: 'Chữ "lưu" nhưng là lưu MẪU ưng ý trong lượt ảnh trợ lý vừa gửi: luu_yeu_thich, không phải luu_logo (D209)',
+    facts: { lastCatalogImages: 2, lastCatalogSamples: { ranges: "1-8, 9-16", count: 16 }, lastBatch: "mẫu cách điệu số 1 đến 8" },
+    command: "lưu mẫu 3 lại cho khách nha em",
+    expect: all(mustBe("luu_yeu_thich"), (d) => (sameNumbers(args(d).mau, [3]) ? null : `mau = ${JSON.stringify(args(d).mau)}, cần [3]`)),
+  },
+  {
+    id: "catalog-cac-logo-vua-luu",
+    about: "Vừa lưu ba logo từ một tấm mẫu (ảnh đó vẫn còn đính kèm), giờ bảo làm catalog cho chúng: tao_catalog với đủ ba tên đã lưu, KHÔNG tách lại từ ảnh (D209)",
+    facts: SAVED_THREE,
+    history: [
+      { r: "u", c: "lưu lại các logo này là logo mẫu của khách, thương hiệu Rex Sport", w: "Lan" },
+      { r: "a", c: JSON.stringify({ tool: "luu_logo", args: { logos: REX.map((ten) => ({ anh: 1, ten })) } }) },
+      { r: "t", c: `[KẾT QUẢ luu_logo] hệ thống đã gửi người ra lệnh: ${saveLogosStarted(REX, 3, REX_FOLDER)}` },
+    ],
+    images: [{ is: "tammau", minutesAgo: 5 }],
+    command: "làm catalog cho các logo vừa lưu",
+    expect: all(
+      mustBe("tao_catalog"),
+      (d) => {
+        const names = logoNames(d);
+        const missing = ["31", "35", "38"].filter((n) => !names.some((x) => x.includes(n) || x === `l${["31", "35", "38"].indexOf(n) + 1}`));
+        return missing.length === 0 ? null : `logos = ${JSON.stringify(args(d).logos)}, logo = ${JSON.stringify(args(d).logo)}: thiếu logo số ${missing.join(", ")}`;
+      },
+      notAiPick,
+    ),
+  },
+  {
+    id: "hoi-mau-co-catalog-chua",
+    about: "Gửi ảnh một nhãn rồi HỎI đã có catalog chưa: tim_logo_giong để hệ thống so với logo đã lưu, không làm catalog mới (D210)",
+    facts: SAVED_THREE,
+    images: [{ is: "chunhat", withCommand: true }],
+    command: "mẫu này có catalog chưa nhỉ?",
+    expect: mustBe("tim_logo_giong"),
+  },
+  {
+    id: "hoi-hai-mau-lam-chua",
+    about: "Một ảnh có hai nhãn, hỏi cả hai đã làm chưa: tim_logo_giong với hai mẫu trong logos (D210)",
+    facts: SAVED_THREE,
+    images: [{ is: "hainhan", minutesAgo: 1 }],
+    command: "2 mẫu này mình làm chưa em",
+    expect: all(mustBe("tim_logo_giong"), (d) => (photoLogos(d).length === 2 ? null : `logos có ${photoLogos(d).length} mẫu, cần 2`)),
+  },
+  {
+    id: "bao-lam-khong-phai-hoi",
+    about: "Cùng tấm ảnh nhưng RA LỆNH làm catalog: vẫn là lệnh làm, không phải tim_logo_giong (D210)",
+    facts: SAVED_THREE,
+    images: [{ is: "chunhat", withCommand: true }],
+    command: "làm catalog cho mẫu trong ảnh này",
+    expect: mustBe("tao_catalog_tu_anh_chup"),
+  },
   {
     id: "lam-ca-hai-catalog",
     about: "Hai logo đã có, nhờ làm catalog toàn bộ chất liệu cho cả hai: MỘT lời gọi với đủ hai logo, không làm riêng một logo (D208)",

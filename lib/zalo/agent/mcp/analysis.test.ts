@@ -81,7 +81,7 @@ describe("imageLabel: nhãn đứng trước từng ảnh", () => {
     expect(imageLabel(0, img({ pinned: true }), 10)).toBe("Ảnh 1 (ảnh người ra lệnh đang TRẢ LỜI (reply) vào; hệ thống lấy ảnh này trước):");
     expect(imageLabel(0, img({ withCommand: true }), 10)).toBe("Ảnh 1 (gửi KÈM chính lệnh này; hệ thống lấy ảnh này trước):");
     expect(imageLabel(1, img(), 10)).toBe("Ảnh 2 (gửi lúc 14:05, 3 phút trước; hệ thống lấy khi lệnh cần hai ảnh):");
-    expect(imageLabel(2, img({ minutesAgo: 0.2 }), 10)).toBe("Ảnh 3 (gửi lúc 14:05, vừa xong; các lệnh không tự lấy ảnh này, trừ tao_catalog_tu_anh_chup):");
+    expect(imageLabel(2, img({ minutesAgo: 0.2 }), 10)).toBe("Ảnh 3 (gửi lúc 14:05, vừa xong; các lệnh không tự lấy ảnh này, trừ tao_catalog_tu_anh_chup, luu_logo và tim_logo_giong):");
   });
 
   it("ảnh gửi đã quá 10 phút: ghi rõ là không tự được lấy làm ảnh sản phẩm (trừ ảnh được reply hoặc gửi kèm lệnh)", () => {
@@ -176,7 +176,7 @@ describe("buildBrief: bản tóm tắt hội thoại đưa cho AI", () => {
     const img = { pinned: false, withCommand: false, sentAt: "11:31", minutesAgo: 1 };
     const b = buildBrief({ ...base, images: [img, img], lostInBatch: { count: 1, sentAt: "11:31", newest: false } }).before;
     expect(b).toContain("LƯU Ý VỀ ẢNH: họ gửi cùng đợt thêm 1 ảnh nữa (lúc 11:31) nhưng hệ thống KHÔNG TẢI ĐƯỢC");
-    expect(b).toContain("tao_catalog_tu_anh_chup dùng được các ảnh này");
+    expect(b).toContain("tao_catalog_tu_anh_chup và luu_logo dùng được các ảnh này");
     expect(b).toContain("Hệ thống sẽ tự báo với họ");
     expect(b).not.toContain("MỚI NHẤT của đợt");
     // dòng lưu ý đứng TRƯỚC danh sách ảnh đính kèm

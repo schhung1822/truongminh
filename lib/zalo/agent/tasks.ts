@@ -16,7 +16,7 @@ import { publicSessionUrl } from "../caption";
 import { ZaloError } from "../client";
 import { parsePersonalChatId } from "../personal/classify";
 import { withReplyTo } from "../personal/client-core";
-import { takeTaskPhotoQuote } from "../personal/photo-quote";
+import { photoQuoteOf, takeTaskPhotoQuote } from "../personal/photo-quote";
 import { noteSentPhotos, resultCaption } from "../personal/sent-photos";
 import { getChatClient } from "../index";
 import { deliverImage } from "../send";
@@ -150,6 +150,46 @@ async function labelSentPhotos(ids: string[], caption: string): Promise<void> {
   await fix();
   // dòng tin dội lại có thể được tạo đúng lúc này: sửa thêm một lần sau ít giây
   setTimeout(() => void fix(), 5_000).unref?.();
+}
+
+/**
+ * Báo kết quả của việc "lưu logo" (D209) vào cuộc chat: MỘT tin chữ (trả lời đúng tấm ảnh gốc khi mọi logo lấy từ cùng một ảnh và
+ * trợ lý còn nhớ ảnh đó), rồi ảnh các logo vừa vẽ lại để người ra lệnh kiểm. Mỗi ảnh mang nhãn "ảnh logo đã lưu của logo X", để ai
+ * trả lời vào ảnh đó thì trợ lý biết là logo nào (D208). Chờ tới lượt giao của cuộc chat, để tin và ảnh không xen vào album của việc
+ * khác. Không bao giờ ném lỗi.
+ */
+export function reportSavedLogos(input: {
+  chatId: string;
+  isGroup: boolean;
+  staffName: string;
+  text: string;
+  tag: { mentionUserId?: string; mention?: { uid: string; name: string } | null };
+  /** mã dòng tin (ZaloMessage.id) của tấm ảnh gốc cần trích dẫn; null = gửi như tin thường */
+  quoteMessageId: string | null;
+  /** ảnh PNG của các logo vừa vẽ lại, đúng thứ tự đã nêu trong tin chữ */
+  photos: { id: string; brandName: string; image: Buffer }[];
+}): Promise<void> {
+  return inChatTurn(input.chatId, async () => {
+    const source = input.quoteMessageId ? photoQuoteOf(input.quoteMessageId) : null;
+    const say = () => sayToChat(input.chatId, input.text, undefined, input.tag);
+    await (source ? withReplyTo(source, say) : say());
+    if (input.photos.length === 0) return;
+    const client = await getChatClient(input.chatId);
+    if (!client) return; // tin chữ ở trên đã ghi sự cố "chưa kết nối"
+    const settings = await getZaloSettings();
+    const r = await deliverPhotos(
+      input.photos.map((p) => ({ id: p.id, load: () => toJpeg(p.image) })),
+      { client, chatId: input.chatId, gate: shared().zaloSend, sleep, gapMs: settings.sendGapMs, retryDelaysMs: RETRY_DELAYS_MS, stopCodes: STOP_CODES },
+    );
+    // gửi đủ thì mã tin xếp đúng thứ tự ảnh: ghi nhãn tên logo cho từng ảnh. Gửi thiếu thì không biết mã nào của ảnh nào, không ghi.
+    if (r.sent === input.photos.length && r.messageIds.length === input.photos.length) {
+      for (const [i, p] of input.photos.entries()) await labelSentPhotos([r.messageIds[i]], resultCaption("logo đã lưu", p.brandName));
+    }
+    if (r.sent < input.photos.length) {
+      await sayToChat(input.chatId, `Em gửi được ${r.sent}/${input.photos.length} ảnh logo vừa vẽ lại${r.lastError ? ` (${r.lastError.slice(0, 200)})` : ""}. Các logo vẫn đã được lưu, anh/chị xem ở trang khách hàng giúp em.`, undefined, input.tag);
+      await logIssue({ kind: "TASK_FAILED", chatId: input.chatId, isGroup: input.isGroup, staffName: input.staffName, detail: `Lưu logo: chỉ gửi được ${r.sent}/${input.photos.length} ảnh logo vừa vẽ lại vào cuộc chat: ${r.lastError ?? "không rõ lý do"}` });
+    }
+  }).catch((e) => console.error("Zalo agent: báo kết quả lưu logo lỗi:", errText(e)));
 }
 
 /** Người giao việc trong nhóm của tài khoản Zalo cá nhân: mã Zalo thật và tên của họ. Nhóm của bot, hoặc không tìm ra: không gắn tag. */

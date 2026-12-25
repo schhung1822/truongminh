@@ -276,6 +276,8 @@ export default async function ZaloGuidePage() {
                   firstBold={false}
                   rows={[
                     ["Làm catalog cho khách đã có", <Cmd key="c">@Bot làm catalog cho Cà phê Gió</Cmd>],
+                    ["Lưu logo khách gửi để dùng sau (chưa làm catalog)", <Cmd key="c">@Bot lưu lại các logo này</Cmd>],
+                    ["Hỏi mẫu trong ảnh đã làm chưa (không tốn lượt)", <Cmd key="c">@Bot mẫu này có catalog chưa?</Cmd>],
                     ["Thiết kế theo mã chất liệu", <Cmd key="c">@Bot làm bảng tên cho Cà phê Gió bằng ZY-12 và SU-BAC</Cmd>],
                     ["Gửi lại mẫu cũ (không tốn lượt)", <Cmd key="c">@Bot gửi lại mẫu thiết kế lần trước của Cà phê Gió</Cmd>],
                     ["Xem khách từng làm gì", <Cmd key="c">@Bot khách Cà phê Gió từng làm gì?</Cmd>],

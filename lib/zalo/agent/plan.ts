@@ -54,6 +54,23 @@ export const HISTORY_AI_MATERIALS = 3;
 export const FEW_TASKS = 4;
 
 /**
+ * Một logo nằm trong ảnh gửi ở cuộc chat (D202, D209), đã chốt lúc lập việc: ảnh nào, vùng nào của ảnh (phần trăm), tên sẽ lưu, lời
+ * tả để vẽ lại và các thứ phải bỏ. `clean` = ảnh đã là tệp logo sạch của riêng logo này, lưu nguyên không vẽ lại. `unseen` = KHÔNG
+ * model nào nhìn ảnh này (lệnh luu_logo do model chỉ đọc chữ gọi, D209): lưu nguyên ảnh, và logo có phải dạng nhãn hay không thì để
+ * AI xét ở lần tạo ảnh đầu tiên (D191) thay vì coi `badge` là đã chốt.
+ */
+export type PhotoLogoItem = {
+  imageMessageId: string;
+  brandName: string;
+  describe: string;
+  ignore: string;
+  region: [number, number, number, number] | null;
+  badge: boolean;
+  clean: boolean;
+  unseen?: boolean;
+};
+
+/**
  * Việc tạo ảnh đã chốt đủ tham số, lưu được vào CSDL để chờ xác nhận rồi chạy đúng như vậy (AI không phải nhắc lại tham số,
  * nên không thể "nhớ nhầm" giữa lúc hỏi và lúc làm).
  */
@@ -70,12 +87,19 @@ export type SinglePlanExec =
    */
   | {
       kind: "catalog_photo_logos";
-      items: { imageMessageId: string; brandName: string; describe: string; ignore: string; region: [number, number, number, number] | null; badge: boolean; clean: boolean }[];
+      items: PhotoLogoItem[];
       customerName: string;
       customerId?: string;
       mode: "ai" | "sheets" | "all";
       sheetIds: string[];
     }
+  /**
+   * LƯU các logo nằm trong ảnh gửi ở cuộc chat vào thư mục khách mà KHÔNG tạo ảnh catalog nào (D209: "lưu lại các logo này"). Từng
+   * logo được tách như ở catalog_photo_logos (logo trong ảnh chụp thì cắt và vẽ lại sạch, tệp logo sạch thì lưu nguyên), lưu thành
+   * logo của thương hiệu `brandName`. Xong thì báo lại danh sách đã lưu, kèm ảnh các logo vừa vẽ lại để người ra lệnh kiểm. Không
+   * logo nào phải vẽ lại thì lưu xong ngay trong lượt, không chạy nền.
+   */
+  | { kind: "save_logos"; items: PhotoLogoItem[]; customerName: string; customerId?: string }
   /**
    * `productIdeas` (D153): người ra lệnh xin ý tưởng thay vì nêu sản phẩm. Khóa là id chất liệu, giá trị là các sản phẩm AI
    * đề xuất cho chất liệu đó, mỗi sản phẩm một ảnh (thay cho các phương án của cùng một sản phẩm). Chốt sẵn ở đây để lúc người

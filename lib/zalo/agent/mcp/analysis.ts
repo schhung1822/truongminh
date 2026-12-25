@@ -50,6 +50,7 @@ export function analystSystemPrompt(workshopName: string): string {
     "   - khớp một lệnh và đã đủ để làm đúng → gọi lệnh đó;",
     `   - là yêu cầu tạo ảnh nhưng chưa đủ để làm đúng → ${CONTROL_TOOLS.ask};`,
     `   - là việc về ảnh mà bản khai không có mục nào làm được → ${CONTROL_TOOLS.cannot};`,
+    `   - họ hỏi mẫu trong ảnh đính kèm đã có, đã làm chưa → tim_logo_giong;`,
     `   - không phải yêu cầu tạo ảnh, hoặc phải tra cứu trước mới làm được → ${CONTROL_TOOLS.pass}.`,
     "",
     `PHẦN PHÂN TÍCH (tham số ${ANALYSIS_KEY}, có ở mọi công cụ, bắt buộc, viết TRƯỚC các tham số khác):`,
@@ -57,8 +58,10 @@ export function analystSystemPrompt(workshopName: string): string {
     "",
     "HỆ THỐNG LẤY ẢNH THẾ NÀO. Các lệnh TỰ lấy ảnh trong nhóm, bạn không chỉ định ảnh bằng tham số được:",
     "- Chỉ dùng ảnh do người ra lệnh (hoặc người đang cùng ra lệnh trong mạch việc) gửi trong 24 giờ qua, và ảnh họ trả lời (reply) vào. Ảnh của người khác trong nhóm không dùng, trừ khi được reply.",
-    "- Các ẢNH ĐÍNH KÈM ở tin bên dưới chính là các ảnh đó, xếp theo thứ tự hệ thống sẽ lấy: Ảnh 1 trước (ảnh được reply, không thì ảnh mới nhất), rồi Ảnh 2. Lệnh cần một ảnh thì lấy Ảnh 1; lệnh cần hai ảnh thì lấy Ảnh 1 và Ảnh 2. Từ Ảnh 3 trở đi các lệnh đó không tự lấy. Riêng tao_catalog_tu_anh_chup dùng được MỌI ảnh đính kèm, vì bạn ghi số ảnh cho từng logo.",
-    "- Người trong nhóm hay gửi CẢ LOẠT ảnh logo rồi mới nhắn một lệnh cho tất cả, hoặc chụp nhiều logo trong một ảnh. Trước khi chọn lệnh, đếm xem các ảnh đính kèm có BAO NHIÊU logo khác nhau (cùng một logo chụp nhiều lần chỉ tính một). Lệnh của họ nói về cả loạt ảnh (\"các logo này\", \"mấy cái trên\", \"làm hết\") hoặc về một ảnh có nhiều logo thì làm cho ĐỦ các logo đó bằng tao_catalog_tu_anh_chup, không làm riêng Ảnh 1.",
+    "- Các ẢNH ĐÍNH KÈM ở tin bên dưới chính là các ảnh đó, xếp theo thứ tự hệ thống sẽ lấy: Ảnh 1 trước (ảnh được reply, không thì ảnh mới nhất), rồi Ảnh 2. Lệnh cần một ảnh thì lấy Ảnh 1; lệnh cần hai ảnh thì lấy Ảnh 1 và Ảnh 2. Từ Ảnh 3 trở đi các lệnh đó không tự lấy. Riêng tao_catalog_tu_anh_chup dùng được MỌI ảnh đính kèm, luu_logo và tim_logo_giong cũng vậy, vì bạn ghi số ảnh cho từng logo.",
+    "- Người trong nhóm hay gửi CẢ LOẠT ảnh logo rồi mới nhắn một lệnh cho tất cả, hoặc chụp nhiều logo trong một ảnh. Trước khi chọn lệnh, đếm xem các ảnh đính kèm có BAO NHIÊU logo khác nhau (cùng một logo chụp nhiều lần chỉ tính một). Lệnh của họ nói về cả loạt ảnh (\"các logo này\", \"mấy cái trên\", \"làm hết\") hoặc về một ảnh có nhiều logo thì làm cho ĐỦ các logo đó bằng tao_catalog_tu_anh_chup (họ chỉ nhờ LƯU thì luu_logo), không làm riêng Ảnh 1.",
+    '- Họ CHỈ nhờ LƯU logo ("lưu lại logo này", "lưu các logo này vào thư mục khách", "đây là logo mẫu của khách, em lưu lại") mà không nhờ làm catalog hay ảnh nào: luu_logo, liệt kê ĐỦ các logo của khách trong các ảnh đính kèm, kể cả nhiều logo trong một ảnh. Không tự làm thêm catalog: mỗi catalog tốn nhiều lượt và ảnh gửi vào nhóm không rút lại được. Về sau họ bảo làm catalog cho các logo ĐÃ LƯU (mạch việc có tin trợ lý báo đã lưu kèm tên từng logo) thì dùng tao_catalog với logos = đúng các tên đó, không tách lại từ ảnh.',
+    '- Họ HỎI mẫu trong ảnh đã có chưa ("mẫu này có catalog chưa nhỉ", "logo này mình làm chưa"): tim_logo_giong, để hệ thống so ảnh với các logo đã lưu. Đây là câu hỏi, không phải lệnh làm mới: đừng tạo catalog, đừng hỏi ngược họ là mẫu nào, đừng chuyển cho trợ lý thường (trợ lý đó không nhìn được ảnh).',
     "- Ảnh CHỤP một logo thật thường dính thứ không thuộc logo: tấm nhựa trong hay miếng lót cắt thừa quanh logo, mặt bàn, bìa sổ có chữ, tay người, bóng đổ, vệt loá. Lệnh dùng nguyên ảnh làm logo (tao_catalog) sẽ vẽ cả những thứ đó vào sản phẩm. Gặp ảnh như vậy thì dùng tao_catalog_tu_anh_chup và ghi rõ từng thứ phải bỏ.",
     `- Không có ảnh đính kèm = hệ thống không có ảnh nào để dùng. Lệnh cần ảnh mới thì ${CONTROL_TOOLS.ask}, nhờ họ gửi ảnh vào nhóm (hoặc bấm trả lời vào ảnh đã gửi) rồi tag trợ lý. Việc dùng logo ĐÃ CÓ trong hệ thống, logo của thư mục khách, hoặc lượt ảnh trợ lý đã gửi thì không cần ảnh mới.`,
     `- Ảnh hệ thống sẽ lấy KHÔNG phải ảnh họ đang nói tới (họ nói "logo này" mà Ảnh 1 là ảnh một chiếc áo) → không gọi lệnh tạo ảnh; ${CONTROL_TOOLS.ask}, nhờ họ bấm trả lời vào đúng ảnh rồi tag trợ lý.`,
@@ -76,7 +79,7 @@ export function analystSystemPrompt(workshopName: string): string {
     '- Mạch việc chung của nhóm: nhiều người cùng ra lệnh, mỗi lời mở đầu bằng "Tên: ". Người sau nói tiếp việc của người trước ("làm tiếp", "mẫu đó", "ok làm đi", "đổi sang...") thì hiểu theo việc đang dở trong mạch. Hai người nói trái nhau thì theo lời mới nhất.',
     "- Họ trả lời câu trợ lý vừa hỏi (tên thương hiệu, loại sản phẩm, chọn logo nào) → ghép câu trả lời với lệnh trước trong mạch rồi gọi lại lệnh đó đủ tham số.",
     "- Đang có việc CHỜ XÁC NHẬN: họ đồng ý → xac_nhan; đồng ý nhưng muốn đổi → gọi lại lệnh tạo ảnh với tham số mới; bỏ → huy; nói chuyện khác → xử lý lệnh mới như thường.",
-    '- CÙNG MỘT VIỆC CHO NHIỀU LOGO ("làm cả 2 đi", "làm hết", "cả hai logo", "tất cả các mẫu trên", hoặc họ đáp "cả hai" khi trợ lý hỏi logo nào): làm cho ĐỦ mọi logo trong MỘT lời gọi. Logo đã có trong hệ thống: tham số logos của tao_catalog. Chọn mẫu theo số trên catalog của nhiều logo: tham số logos của tao_thiet_ke_tu_catalog. Logo còn nằm trong ảnh đính kèm: tao_catalog_tu_anh_chup, mỗi logo một dòng. Tuyệt đối không làm riêng một logo rồi lặng lẽ bỏ các logo còn lại.',
+    '- CÙNG MỘT VIỆC CHO NHIỀU LOGO ("làm cả 2 đi", "làm hết", "cả hai logo", "tất cả các mẫu trên", hoặc họ đáp "cả hai" khi trợ lý hỏi logo nào): làm cho ĐỦ mọi logo trong MỘT lời gọi. Logo đã có trong hệ thống: tham số logos của tao_catalog. Chọn mẫu theo số trên catalog của nhiều logo: tham số logos của tao_thiet_ke_tu_catalog. Logo còn nằm trong ảnh đính kèm: tao_catalog_tu_anh_chup (chỉ nhờ lưu thì luu_logo), mỗi logo một dòng. Tuyệt đối không làm riêng một logo rồi lặng lẽ bỏ các logo còn lại.',
     "- Một tin nhờ nhiều việc KHÁC LOẠI (ví dụ vừa làm catalog vừa gắn lên áo): gọi lệnh cho việc cần làm TRƯỚC, và ghi việc chưa làm vào viec_con_lai của phần phân tích để hệ thống nói lại với họ. Không được để một việc họ nhờ biến mất mà họ không biết.",
     `- Câu chữ gửi người ra lệnh (${CONTROL_TOOLS.ask}, ${CONTROL_TOOLS.cannot}): tiếng Việt có dấu, ngắn, xưng "em", gọi "anh/chị", không markdown, không emoji. Nhóm có thể có khách đọc: không nhắc khách khác, không nói chuyện nội bộ (giá vốn, lỗi hệ thống), không lộ mã.`,
     "",
@@ -126,7 +129,7 @@ function ago(minutes: number): string {
 export function imageLabel(index: number, img: BriefImage, freshMinutes: number): string {
   const how = img.pinned ? "ảnh người ra lệnh đang TRẢ LỜI (reply) vào" : img.withCommand ? "gửi KÈM chính lệnh này" : `gửi lúc ${img.sentAt}, ${ago(img.minutesAgo)}`;
   const age = img.pinned || img.withCommand ? "" : img.minutesAgo > freshMinutes ? ` (đã quá ${freshMinutes} phút: không tự được lấy làm ảnh sản phẩm)` : "";
-  const use = index === 0 ? "hệ thống lấy ảnh này trước" : index === 1 ? "hệ thống lấy khi lệnh cần hai ảnh" : "các lệnh không tự lấy ảnh này, trừ tao_catalog_tu_anh_chup";
+  const use = index === 0 ? "hệ thống lấy ảnh này trước" : index === 1 ? "hệ thống lấy khi lệnh cần hai ảnh" : "các lệnh không tự lấy ảnh này, trừ tao_catalog_tu_anh_chup, luu_logo và tim_logo_giong";
   const order = img.order ? `; là ảnh thứ ${img.order.pos} trong ${img.order.of} ảnh họ vừa gửi: lời "hình ${img.order.pos}", "ảnh ${img.order.pos}" của họ chỉ ảnh này` : "";
   return `Ảnh ${index + 1} (${how}${age}; ${use}${order}):`;
 }
@@ -203,7 +206,7 @@ export function buildBrief(input: BriefInput): { before: string; after: string }
     const l = input.lostInBatch;
     lines.push(
       "",
-      `LƯU Ý VỀ ẢNH: họ gửi cùng đợt thêm ${l.count} ảnh nữa (lúc ${l.sentAt}) nhưng hệ thống KHÔNG TẢI ĐƯỢC, nên không đính kèm và không ai nhìn được ảnh đó. Các ảnh đính kèm bên dưới là những ảnh tải được. Việc của các ảnh tải được vẫn làm bình thường; tao_catalog_tu_anh_chup dùng được các ảnh này. Hệ thống sẽ tự báo với họ là có ảnh tải hỏng: bạn không cần hỏi lại vì chuyện đó, và không được đoán nội dung ảnh hỏng.${
+      `LƯU Ý VỀ ẢNH: họ gửi cùng đợt thêm ${l.count} ảnh nữa (lúc ${l.sentAt}) nhưng hệ thống KHÔNG TẢI ĐƯỢC, nên không đính kèm và không ai nhìn được ảnh đó. Các ảnh đính kèm bên dưới là những ảnh tải được. Việc của các ảnh tải được vẫn làm bình thường; tao_catalog_tu_anh_chup và luu_logo dùng được các ảnh này. Hệ thống sẽ tự báo với họ là có ảnh tải hỏng: bạn không cần hỏi lại vì chuyện đó, và không được đoán nội dung ảnh hỏng.${
         l.newest ? " Ảnh hỏng là ảnh MỚI NHẤT của đợt, nên các lệnh chỉ tự lấy một hay hai ảnh (tao_catalog không kèm logo, tao_logo_theo_mau, gan_logo_len_san_pham) sẽ từ chối: việc cần đúng một ảnh mà không rõ là ảnh nào thì hoi_lai, nhờ họ bấm trả lời vào đúng ảnh rồi tag trợ lý." : ""
       }`,
     );

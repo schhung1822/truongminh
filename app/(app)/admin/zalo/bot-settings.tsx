@@ -18,7 +18,7 @@ import { testChatAction } from "./feature-actions";
 import { MasterOffNotice, More, numberChange, SaveButton, SwitchRow, useZaloSettings } from "./settings-kit";
 
 /** Một mục của bản khai năng lực tạo ảnh (lib/zalo/agent/mcp/manifest.ts), rút gọn để hiện cho quản trị viên đọc. */
-export type AbilityRow = { name: string; title: string; group: "tao_anh" | "sau_tao_anh" | "dieu_khien"; cost: string };
+export type AbilityRow = { name: string; title: string; group: "tao_anh" | "sau_tao_anh" | "tra_cuu" | "dieu_khien"; cost: string };
 
 /** Tình trạng AI lúc mở trang (D207): có gọi thẳng được Claude không, và nhà cung cấp nào đang ngưng vì hết hạn mức hay sai khóa. */
 export type AiStatus = {
@@ -30,6 +30,7 @@ export type AiStatus = {
 const ABILITY_GROUPS: { key: AbilityRow["group"]; label: string }[] = [
   { key: "tao_anh", label: "Tạo ảnh mới (tốn lượt)" },
   { key: "sau_tao_anh", label: "Việc đi sau một lượt ảnh (không tốn lượt)" },
+  { key: "tra_cuu", label: "Tìm việc đã làm (không tốn lượt)" },
   { key: "dieu_khien", label: "Khi chưa làm được ngay" },
 ];
 

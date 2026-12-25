@@ -27,8 +27,8 @@ export type JsonProp = {
 
 export type JsonObjectSchema = { type: "object"; properties: Record<string, JsonProp>; required?: string[]; additionalProperties: false };
 
-/** Nhóm việc của một mục: tạo ảnh mới (tốn lượt), việc đi sau một lượt ảnh (không tạo ảnh mới), hay lối ra của bước phân tích. */
-export type McpGroup = "tao_anh" | "sau_tao_anh" | "dieu_khien";
+/** Nhóm việc của một mục: tạo ảnh mới (tốn lượt), việc đi sau một lượt ảnh (không tạo ảnh mới), tra cứu bằng ảnh (D210), hay lối ra của bước phân tích. */
+export type McpGroup = "tao_anh" | "sau_tao_anh" | "tra_cuu" | "dieu_khien";
 
 export type McpTool = {
   name: string;
@@ -73,6 +73,38 @@ const Y_TUONG = bool("true CHỈ khi họ xin gợi ý SẢN PHẨM phù hợp v
 const SO_KIEU = int('Cách điệu: số kiểu cho MỖI chất liệu, 2 đến 12, mặc định 4 ("10 mẫu", "12 kiểu" thì điền số đó).');
 const GHI_CHU_THIET_KE = str('Ý về kiểu dáng hoặc ngành hàng họ nói thêm ("sang trọng", "tối giản", "hãng cà phê", "có khung tròn").');
 
+/** Các logo bước phân tích NHÌN THẤY trong ảnh đính kèm: khuôn chung của tao_catalog_tu_anh_chup (D202) và luu_logo (D209). */
+const PHOTO_LOGOS: JsonProp = {
+  type: "array",
+  description:
+    "Mỗi logo KHÁC NHAU một dòng, tối đa 8 dòng. Cùng một logo xuất hiện ở nhiều ảnh (chụp lại, góc khác, bản to bản nhỏ, màu khác) chỉ ghi MỘT dòng, chọn ảnh rõ nhất, thẳng nhất, ít bị che nhất. Hai logo khác nhau trong cùng một ảnh thì HAI dòng cùng số ảnh, mỗi dòng một vùng. Không liệt kê thứ không phải logo cần làm (chữ của cuốn sổ, bao bì, mặt bàn lọt vào ảnh).",
+  items: {
+    type: "object",
+    properties: {
+      anh: int("Số của ảnh đính kèm có logo này (Ảnh 1 thì điền 1)."),
+      ten: str(
+        'Tên gọi của logo; sẽ thành tên thương hiệu của logo trong thư mục khách (và tên album gửi vào nhóm khi làm catalog). Lấy chữ đọc được trên logo ("Sey Active"); người ra lệnh nêu tên thì dùng tên họ nêu. Các logo trong cùng một lệnh phải có tên KHÁC NHAU: nhiều logo cùng chữ thì thêm vài chữ phân biệt. Ảnh có ĐÁNH SỐ hay ghi mã cạnh từng logo (71, 75, A1) thì dùng chính số hay mã đó ("Gió Sport 71", "Gió Sport 75"), để người ra lệnh gọi lại đúng logo theo số họ thấy trên ảnh; không có thì theo hình dáng ("Sey Active khiên", "Sey Active chữ ký", "Sey Active nhãn chữ nhật"). Logo không có chữ thì tả ngắn hình ("Logo chữ S lồng A").',
+      ),
+      mo_ta: str("Tả CHÍNH logo này để máy vẽ lại cho đúng: chữ trên logo chép nguyên văn từng dòng (đúng hoa thường, dấu chấm, dấu gạch), hình hay biểu tượng, bố cục (trên dưới, trái phải), kiểu chữ (viết tay liền nét, in đậm, có chân), khung hay đường viền nếu là một phần của logo, màu của logo."),
+      bo_qua: str(
+        "Những thứ nằm trong vùng ảnh đó nhưng KHÔNG thuộc logo, máy phải bỏ đi. Nêu cụ thể thứ bạn thấy: tấm nhựa trong hay miếng lót cắt thừa quanh logo, giấy đế, nền (mặt bàn, vải, da, bìa sổ), chữ hay hoa văn của vật nằm dưới, logo khác nằm cạnh, tay người, băng dính, bóng đổ, vệt loá.",
+      ),
+      vung: {
+        type: "array",
+        items: { type: "integer" },
+        description:
+          "Khung bao quanh logo này trong ảnh, theo PHẦN TRĂM kích thước ảnh: [trái, trên, phải, dưới], mỗi số từ 0 đến 100, góc trên bên trái của ảnh là 0, 0. Lấy rộng ra một chút: thà thừa nền còn hơn cắt mất nét. Logo chiếm gần hết ảnh thì bỏ trống. PHẢI điền khi ảnh có từ hai logo trở lên.",
+      },
+      dang_nhan: bool(
+        "true khi logo là một NHÃN / HUY HIỆU có hình dáng riêng (khiên, tròn, chữ nhật bo góc, có viền bao) và hình dáng, đường viền ấy là một phần của thiết kế. Bỏ trống khi logo chỉ là chữ hay hình rời, còn tấm phía sau chỉ là vật mang (nhựa trong, miếng lót cắt thừa, đề can chưa bóc).",
+      ),
+      anh_sach: bool("true CHỈ khi ảnh đó đã là một TỆP LOGO sạch (bản vẽ, ảnh xuất từ máy, nền trơn một màu; không phải ảnh chụp vật thật) và cả ảnh chỉ có đúng logo này: hệ thống dùng nguyên ảnh, không vẽ lại, không tốn thêm lượt. Ảnh chụp vật thật thì bỏ trống."),
+    },
+    required: ["anh", "ten", "mo_ta"],
+    additionalProperties: false,
+  },
+};
+
 export const IMAGE_MANIFEST: readonly McpTool[] = [
   {
     name: "tao_catalog",
@@ -95,6 +127,7 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
       khi_dung: ['Gửi ảnh logo kèm "làm catalog", "lên mẫu chất liệu", "xem logo này trên các chất liệu", "làm mẫu cho logo này"', "Khách mới, logo mới, chưa có gì để chọn", 'Logo đã có mà muốn xem lại trên bộ chất liệu khác ("làm catalog logo Gió với trang mẫu Da")', 'Trợ lý vừa nêu hay vừa làm NHIỀU logo đã có và họ bảo làm cho tất cả ("làm cả 2 đi", "đúng rồi làm đi" sau khi trợ lý nêu hai logo, "làm hết"): MỘT lời gọi với logos = đủ tên các logo đó'],
       khong_dung: [
         "Ảnh là ảnh CHỤP một logo / nhãn thật có nền, tấm lót hay vật thừa; hoặc họ gửi NHIỀU ảnh logo; hoặc một ảnh có NHIỀU logo: tao_catalog_tu_anh_chup (lệnh này chỉ lấy đúng một ảnh và dùng nguyên cả ảnh đó làm logo)",
+        'Họ CHỈ nhờ lưu logo ("lưu lại logo này", "lưu các logo này vào thư mục khách"), không nhờ làm catalog hay ảnh nào: luu_logo',
         "Đã có catalog và họ chọn số mẫu để thiết kế: tao_thiet_ke_tu_catalog",
         "Có ảnh mẫu tham chiếu (tấm logo thành phẩm của nơi khác) và họ muốn làm theo kiểu đó: tao_logo_theo_mau",
         "Họ muốn thấy logo trên một sản phẩm (áo, túi, mũ): gan_logo_len_san_pham",
@@ -117,36 +150,7 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
       "Làm catalog chất liệu cho TỪNG logo bạn NHÌN THẤY trong các ảnh đính kèm: mỗi logo một catalog riêng, gửi về nhóm thành một album riêng kèm tên logo đó. Với từng logo, hệ thống cắt vùng ảnh có logo, nhờ AI VẼ LẠI thành một bản logo phẳng và sạch (bỏ nền, bỏ tấm nhựa hay miếng lót cắt thừa phía sau, bỏ vật thừa, bóng đổ, vệt loá), lưu thành logo của khách dưới tên bạn đặt, rồi đặt lên các mẫu chất liệu. Lệnh này dùng được MỌI ảnh đính kèm, không chỉ Ảnh 1. Hệ thống không tự nhìn lại ảnh: logo nào bạn không liệt kê thì không được làm, thứ gì bạn không dặn bỏ thì có thể bị vẽ vào logo.",
     inputSchema: obj(
       {
-        logos: {
-          type: "array",
-          description:
-            "Mỗi logo KHÁC NHAU một dòng, tối đa 8 dòng. Cùng một logo xuất hiện ở nhiều ảnh (chụp lại, góc khác, bản to bản nhỏ, màu khác) chỉ ghi MỘT dòng, chọn ảnh rõ nhất, thẳng nhất, ít bị che nhất. Hai logo khác nhau trong cùng một ảnh thì HAI dòng cùng số ảnh, mỗi dòng một vùng. Không liệt kê thứ không phải logo cần làm (chữ của cuốn sổ, bao bì, mặt bàn lọt vào ảnh).",
-          items: {
-            type: "object",
-            properties: {
-              anh: int("Số của ảnh đính kèm có logo này (Ảnh 1 thì điền 1)."),
-              ten: str(
-                'Tên gọi của logo; sẽ thành tên thương hiệu và tên album gửi vào nhóm. Lấy chữ đọc được trên logo ("Sey Active"); người ra lệnh nêu tên thì dùng tên họ nêu. Các logo trong cùng một lệnh phải có tên KHÁC NHAU: nhiều logo cùng chữ thì thêm vài chữ phân biệt theo hình dáng ("Sey Active khiên", "Sey Active chữ ký", "Sey Active nhãn chữ nhật"). Logo không có chữ thì tả ngắn hình ("Logo chữ S lồng A").',
-              ),
-              mo_ta: str("Tả CHÍNH logo này để máy vẽ lại cho đúng: chữ trên logo chép nguyên văn từng dòng (đúng hoa thường, dấu chấm, dấu gạch), hình hay biểu tượng, bố cục (trên dưới, trái phải), kiểu chữ (viết tay liền nét, in đậm, có chân), khung hay đường viền nếu là một phần của logo, màu của logo."),
-              bo_qua: str(
-                "Những thứ nằm trong vùng ảnh đó nhưng KHÔNG thuộc logo, máy phải bỏ đi. Nêu cụ thể thứ bạn thấy: tấm nhựa trong hay miếng lót cắt thừa quanh logo, giấy đế, nền (mặt bàn, vải, da, bìa sổ), chữ hay hoa văn của vật nằm dưới, logo khác nằm cạnh, tay người, băng dính, bóng đổ, vệt loá.",
-              ),
-              vung: {
-                type: "array",
-                items: { type: "integer" },
-                description:
-                  "Khung bao quanh logo này trong ảnh, theo PHẦN TRĂM kích thước ảnh: [trái, trên, phải, dưới], mỗi số từ 0 đến 100, góc trên bên trái của ảnh là 0, 0. Lấy rộng ra một chút: thà thừa nền còn hơn cắt mất nét. Logo chiếm gần hết ảnh thì bỏ trống. PHẢI điền khi ảnh có từ hai logo trở lên.",
-              },
-              dang_nhan: bool(
-                "true khi logo là một NHÃN / HUY HIỆU có hình dáng riêng (khiên, tròn, chữ nhật bo góc, có viền bao) và hình dáng, đường viền ấy là một phần của thiết kế. Bỏ trống khi logo chỉ là chữ hay hình rời, còn tấm phía sau chỉ là vật mang (nhựa trong, miếng lót cắt thừa, đề can chưa bóc).",
-              ),
-              anh_sach: bool("true CHỈ khi ảnh đó đã là một TỆP LOGO sạch (bản vẽ, ảnh xuất từ máy, nền trơn một màu; không phải ảnh chụp vật thật) và cả ảnh chỉ có đúng logo này: hệ thống dùng nguyên ảnh, không vẽ lại, không tốn thêm lượt. Ảnh chụp vật thật thì bỏ trống."),
-            },
-            required: ["anh", "ten", "mo_ta"],
-            additionalProperties: false,
-          },
-        },
+        logos: PHOTO_LOGOS,
         khach: str("Tên khách của các logo. Trong nhóm: bỏ trống (hệ thống lấy theo nhóm / thư mục khách)."),
         kieu: { type: "string", enum: ["ai_chon", "bo_mac_dinh", "trang_mau", "tat_ca"], description: 'Chọn chất liệu nào cho MỖI logo: "tat_ca" (MẶC ĐỊNH: toàn bộ chất liệu của xưởng. Xưởng gần như luôn muốn xem logo trên MỌI chất liệu, nên dùng kiểu này khi họ nói "làm catalog", "lên mẫu chất liệu", "tạo trên các loại decal / chất liệu mà tôi có", "toàn bộ", hoặc không nói gì về việc chọn chất liệu), "ai_chon" (CHỈ khi họ nhờ CHỌN GIÚP: "AI chọn chất liệu", "chọn giúp vài chất liệu hợp logo", "gợi ý chất liệu phù hợp"; khi đó AI chỉ lấy vài chất liệu hợp nhất), "bo_mac_dinh" (họ nói "bộ mặc định"), "trang_mau" (họ nêu tên trang mẫu, điền ở trang_mau).' },
         trang_mau: strList("Tên các trang mẫu họ nêu. Có thì kieu là trang_mau."),
@@ -167,6 +171,8 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
       khong_dung: [
         "Chỉ MỘT ảnh, là tệp logo sạch (nền trơn, không phải ảnh chụp vật thật), một logo: tao_catalog (dùng nguyên tệp, không tốn lượt vẽ lại)",
         "Logo đã có trong hệ thống (họ nêu tên thương hiệu, hoặc hồ sơ thư mục khách có logo đó) và họ không gửi ảnh mới: tao_catalog kèm tham số logo",
+        'Các logo trong ảnh ĐÃ ĐƯỢC LƯU ở lượt trước (mạch việc có tin trợ lý báo "đã lưu ... logo" kèm tên từng logo) và giờ họ bảo làm catalog cho chúng ("làm catalog cho các logo vừa lưu", "làm catalog logo Gió Sport 71"): tao_catalog với logos (hoặc logo) = đúng các tên đã lưu. Không tách lại từ ảnh: tách lại là vẽ lại lần nữa, tốn lượt và sinh logo trùng',
+        'Họ CHỈ nhờ lưu logo ("lưu lại logo này", "lưu các logo này vào thư mục khách"), không nhờ làm catalog hay ảnh nào: luu_logo',
         "Có ảnh LOGO của khách và một ảnh MẪU của nơi khác, họ muốn làm logo ấy THEO KIỂU của mẫu: tao_logo_theo_mau",
         "Ảnh là sản phẩm (áo, túi, mũ) để gắn logo lên: gan_logo_len_san_pham",
         "Logo trong ảnh quá mờ, bị che gần hết, không đọc nổi chữ: hoi_lai, nhờ chụp lại riêng logo đó, thẳng góc, trên nền trơn",
@@ -190,6 +196,108 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
           noi: "(gửi 5 ảnh chụp, Ảnh 2 và Ảnh 5 là cùng một logo) tạo lại các mẫu này trên các loại decal mà tôi có",
           goi: { kieu: "tat_ca", logos: [{ anh: 1, ten: "Gió Coffee", mo_ta: "...", bo_qua: "..." }, { anh: 2, ten: "Gió Bakery", mo_ta: "...", bo_qua: "..." }, { anh: 3, ten: "Gió Tea", mo_ta: "...", bo_qua: "..." }, { anh: 4, ten: "Gió House", mo_ta: "...", bo_qua: "..." }] },
         },
+      ],
+    },
+  },
+  {
+    name: "luu_logo",
+    title: "Lưu logo vào thư mục khách, không làm catalog",
+    description:
+      "LƯU từng logo bạn NHÌN THẤY trong các ảnh đính kèm thành logo của khách để dùng về sau; KHÔNG tạo catalog hay ảnh thiết kế nào. Mỗi logo được lưu thành một thương hiệu riêng dưới tên bạn đặt, để về sau người ra lệnh gọi đúng từng logo theo tên đó. Logo nằm trong ảnh chụp, hoặc nằm chung một ảnh với logo khác, được cắt ra rồi nhờ AI VẼ LẠI thành một bản phẳng và sạch (bỏ nền, miếng lót, vật thừa, bóng đổ); ảnh đã là tệp logo sạch của riêng một logo thì lưu nguyên. Xong, trợ lý báo danh sách đã lưu kèm ảnh các logo vừa vẽ lại để người ra lệnh kiểm. Logo đã lưu từ đúng tấm ảnh đó ở lượt trước thì hệ thống tự bỏ qua, không lưu trùng. Lệnh này dùng được MỌI ảnh đính kèm, không chỉ Ảnh 1. Hệ thống không tự nhìn lại ảnh: logo nào bạn không liệt kê thì không được lưu, thứ gì bạn không dặn bỏ thì có thể bị vẽ vào logo.",
+    inputSchema: obj(
+      {
+        logos: PHOTO_LOGOS,
+        khach: str("Tên khách của các logo. Trong nhóm: bỏ trống (hệ thống lấy theo nhóm / thư mục khách)."),
+        thuong_hieu: str("LUÔN BỎ TRỐNG ở bước này: tên của từng logo ghi ở ô ten trong logos. Tham số này dành cho nơi trợ lý không nhìn được ảnh."),
+      },
+      ["logos"],
+    ),
+    annotations: CREATES,
+    _meta: {
+      nhom: "tao_anh",
+      ton_luot:
+        "Mỗi logo nằm trong ảnh chụp, hoặc nằm chung ảnh với logo khác: một lượt vẽ lại sạch. Tệp logo sạch của riêng một logo: không tốn lượt. Không có ảnh catalog nào. Hệ thống nêu lại tên từng logo vào nhóm rồi lưu luôn, không hỏi lại: chưa chắc về danh sách logo (logo nào là của khách, hai ảnh có cùng một logo không) thì ghi chac_chan là thap để hệ thống hỏi xác nhận trước.",
+      can_anh: "Mọi ảnh đính kèm của lượt này (tối đa 8 ảnh); bạn ghi số ảnh cho từng logo. Không có ảnh đính kèm thì không gọi được lệnh này.",
+      khi_dung: [
+        'Họ gửi ảnh logo (một hay nhiều ảnh, hoặc một ảnh có nhiều logo) và CHỈ nhờ lưu: "lưu lại logo này", "lưu các logo này vào thư mục khách", "đây là logo mẫu của khách, em lưu lại", "lưu logo này và logo bên dưới, thương hiệu Gió Sport"',
+        'Họ gửi logo để dùng SAU ("lưu trước, khi nào cần anh bảo làm"), chưa muốn tốn lượt làm catalog',
+      ],
+      khong_dung: [
+        "Họ nhờ LÀM catalog, lên chất liệu, thiết kế hay gắn lên sản phẩm: dùng lệnh tạo ảnh tương ứng (tao_catalog, tao_catalog_tu_anh_chup, tao_logo_theo_mau, gan_logo_len_san_pham). Các lệnh đó tự lưu logo, không cần lưu trước",
+        'Một tin vừa nhờ lưu vừa nhờ làm catalog ("lưu lại rồi làm catalog luôn"): tao_catalog_tu_anh_chup hoặc tao_catalog, vì làm catalog đã gồm việc lưu logo',
+        'Họ nhờ lưu MẪU ƯNG Ý trong lượt ảnh trợ lý đã gửi ("lưu mẫu 3", "thêm vào yêu thích"): luu_yeu_thich',
+        "Ảnh không phải logo của khách (ảnh sản phẩm, ảnh chụp màn hình, ảnh catalog trợ lý đã gửi): hoi_lai, nhờ họ bấm trả lời vào đúng ảnh logo rồi tag trợ lý",
+        "Logo trong ảnh quá mờ, bị che gần hết, không đọc nổi chữ: hoi_lai, nhờ chụp lại riêng logo đó, thẳng góc, trên nền trơn",
+      ],
+      vi_du: [
+        {
+          noi: "(một tệp logo sạch, nền trắng) lưu lại logo này giúp anh, thương hiệu Gió Coffee",
+          goi: { logos: [{ anh: 1, ten: "Gió Coffee", mo_ta: 'Hình hạt cà phê cách điệu màu nâu, bên phải là chữ "GIÓ COFFEE" in đậm không chân', anh_sach: true }] },
+        },
+        {
+          noi: "(một tấm mẫu có ba nhãn xếp dọc, cạnh mỗi nhãn ghi số 71, 75, 77) lưu lại các logo này, logo mẫu của khách, thương hiệu Gió Sport",
+          goi: {
+            logos: [
+              { anh: 1, ten: "Gió Sport 71", mo_ta: 'Chữ G lớn ôm chữ S nét mảnh, phía dưới là chữ "SPORT" giãn cách rộng; màu kem', bo_qua: "miếng nhãn dệt đen và đường chỉ may quanh logo, số 71 ghi bên trái, dòng tiêu đề của tấm mẫu, các nhãn khác", vung: [18, 8, 98, 34] },
+              { anh: 1, ten: "Gió Sport 75", mo_ta: 'Chữ G có chân lồng chữ S ở bên trái, một ô vuông nhỏ, rồi chữ "SPORT" giãn cách rộng nằm cùng hàng; màu kem', bo_qua: "miếng nhãn dệt đen và đường chỉ may quanh logo, số 75 ghi bên trái, các nhãn khác", vung: [18, 36, 98, 64] },
+              { anh: 1, ten: "Gió Sport 77", mo_ta: 'Chữ G và chữ S có chân đan vào nhau ở bên trái, chữ "SPORT" giãn cách rộng nằm bên phải; màu kem', bo_qua: "miếng nhãn dệt đen và đường chỉ may quanh logo, số 77 ghi bên trái, các nhãn khác", vung: [18, 66, 98, 94] },
+            ],
+          },
+        },
+        {
+          noi: "(gửi 2 ảnh chụp hai nhãn khác nhau) lưu 2 logo này vào thư mục khách giúp em",
+          goi: { logos: [{ anh: 1, ten: "Gió Tea", mo_ta: "...", bo_qua: "..." }, { anh: 2, ten: "Gió House", mo_ta: "...", bo_qua: "..." }] },
+        },
+      ],
+    },
+  },
+  {
+    name: "tim_logo_giong",
+    title: "Tìm xem mẫu trong ảnh đã có trong thư mục khách chưa",
+    description:
+      "Trả lời câu hỏi mẫu / logo trong ảnh ĐÃ CÓ, ĐÃ LÀM, ĐÃ CÓ CATALOG chưa. Hệ thống đem từng mẫu bạn chỉ ra so BẰNG HÌNH với mọi logo đã lưu của khách, rồi báo logo nào trùng hoặc gần giống, logo đó đã có catalog hay ảnh thiết kế nào, làm ngày nào, và cách nhắn để gửi lại. Không tạo ảnh mới. Bạn không cần tự đoán mẫu là logo nào trong hồ sơ thư mục: tên trong hồ sơ không cho biết logo trông thế nào, nên cứ để hệ thống so.",
+    inputSchema: obj(
+      {
+        logos: {
+          type: "array",
+          description: "Từng mẫu cần tìm, mỗi mẫu KHÁC NHAU một dòng, tối đa 8. Chỉ các mẫu họ đang hỏi: hỏi về một ảnh thì đừng thêm ảnh khác.",
+          items: {
+            type: "object",
+            properties: {
+              anh: int("Số của ảnh đính kèm có mẫu này (Ảnh 1 thì điền 1)."),
+              ten: str('Cách gọi ngắn để người đọc nhận ra mẫu: chữ đọc được trên logo, kèm vài chữ tả khi có nhiều mẫu cùng chữ ("Gió Sport khiên"). Các mẫu trong một lệnh có tên khác nhau.'),
+              vung: {
+                type: "array",
+                items: { type: "integer" },
+                description: "Khung bao quanh mẫu trong ảnh, theo PHẦN TRĂM kích thước ảnh: [trái, trên, phải, dưới], mỗi số từ 0 đến 100. Lấy rộng ra một chút. Mẫu chiếm gần hết ảnh thì bỏ trống. PHẢI điền khi ảnh có từ hai mẫu trở lên.",
+              },
+            },
+            required: ["anh", "ten"],
+            additionalProperties: false,
+          },
+        },
+        khach: str("Tên khách cần tìm. Trong nhóm có thư mục khách: bỏ trống."),
+      },
+      ["logos"],
+    ),
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    _meta: {
+      nhom: "tra_cuu",
+      ton_luot: "Không tốn lượt tạo ảnh.",
+      can_anh: "Mọi ảnh đính kèm của lượt này; bạn ghi số ảnh cho từng mẫu. Không có ảnh đính kèm thì không gọi được lệnh này.",
+      khi_dung: [
+        'Họ gửi hoặc reply vào một ảnh rồi HỎI: "mẫu này có catalog chưa nhỉ", "logo này mình làm chưa", "mẫu này trong thư mục có chưa", "cái này lần trước làm rồi phải không"',
+        'Vừa hỏi vừa dặn làm nếu chưa có ("mẫu này có catalog chưa, chưa có thì làm luôn"): tìm TRƯỚC bằng lệnh này, và ghi phần làm catalog vào viec_con_lai',
+      ],
+      khong_dung: [
+        'Họ RA LỆNH làm ("làm catalog mẫu này"), không hỏi: tao_catalog_tu_anh_chup hoặc tao_catalog',
+        "Họ hỏi theo TÊN thương hiệu mà không có ảnh nào để so, hoặc hỏi thư mục đang có những gì: chuyen_tro_ly",
+        "Họ nhờ gửi lại ảnh của một phiên đã biết mã P: gui_lai_anh",
+        "Ảnh là ảnh kết quả trợ lý đã gửi (catalog, thiết kế): bối cảnh đã ghi đó là của logo nào, chuyen_tro_ly",
+      ],
+      vi_du: [
+        { noi: "(gửi ảnh chụp một nhãn vuông) mẫu này có catalog chưa nhỉ?", goi: { logos: [{ anh: 1, ten: "Gió Sport nhãn vuông" }] } },
+        { noi: "(một ảnh chụp hai nhãn nằm cạnh nhau) hai cái này mình làm chưa em", goi: { logos: [{ anh: 1, ten: "Gió Sport khiên", vung: [4, 18, 48, 88] }, { anh: 1, ten: "Gió Sport chữ ký", vung: [52, 14, 96, 90] }] } },
       ],
     },
   },
@@ -388,19 +496,25 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
     name: "sua_thuong_hieu",
     title: "Sửa tên thương hiệu trợ lý đọc sai",
     description:
-      "Sửa tên THƯƠNG HIỆU của logo mà trợ lý vừa lưu từ ảnh trong cuộc chat này, khi người ra lệnh nói trợ lý đọc SAI tên. Không tạo lại ảnh, không tốn lượt: ảnh đang làm mang tên mới, ảnh đã xong được vẽ lại nhãn.",
-    inputSchema: obj({ ten_moi: str("Tên đúng họ nói.") }, ["ten_moi"]),
+      "Sửa tên THƯƠNG HIỆU của logo mà trợ lý vừa lưu từ ảnh trong cuộc chat này (khi làm catalog, hoặc bằng luu_logo), khi người ra lệnh nói trợ lý đọc hay đặt SAI tên. Không tạo lại ảnh, không tốn lượt: ảnh đang làm mang tên mới, ảnh đã xong được vẽ lại nhãn.",
+    inputSchema: obj({ ten_moi: str("Tên đúng họ nói."), logo: str("CHỈ điền khi trợ lý vừa lưu NHIỀU logo một lúc: tên HIỆN TẠI của logo cần sửa, chép đúng như trợ lý đã báo. Chỉ có một logo thì bỏ trống.") }, ["ten_moi"]),
     annotations: WRITES,
     _meta: {
       nhom: "sau_tao_anh",
       ton_luot: "Không tốn lượt.",
       can_anh: "Không dùng ảnh.",
-      khi_dung: ['Họ trả lời vào tin "Em đọc tên thương hiệu từ ảnh... là ..." của trợ lý: "tên đúng là X", "thương hiệu là X", "sửa lại thành X"'],
+      khi_dung: [
+        'Họ trả lời vào tin "Em đọc tên thương hiệu từ ảnh... là ..." của trợ lý: "tên đúng là X", "thương hiệu là X", "sửa lại thành X"',
+        'Trợ lý vừa báo đã lưu vài logo và họ muốn đổi tên một logo trong đó ("logo 75 đặt tên là Gió Sport ngang"): logo = tên hiện tại của logo đó, ten_moi = tên mới',
+      ],
       khong_dung: [
         "Họ muốn làm cho một logo hay khách KHÁC: ra lệnh tạo ảnh tương ứng",
         'Trợ lý vừa HỎI "logo này của thương hiệu nào" (chưa lưu logo, chưa làm gì) và họ trả lời tên: đó là phần còn thiếu của lệnh đang dở, gọi lại chính lệnh tạo ảnh đó kèm thuong_hieu',
       ],
-      vi_du: [{ noi: "tên đúng là Gió Coffee", goi: { ten_moi: "Gió Coffee" } }],
+      vi_du: [
+        { noi: "tên đúng là Gió Coffee", goi: { ten_moi: "Gió Coffee" } },
+        { noi: '(trợ lý vừa báo đã lưu "Gió Sport 71" và "Gió Sport 75") logo 75 đổi tên thành Gió Sport ngang', goi: { ten_moi: "Gió Sport ngang", logo: "Gió Sport 75" } },
+      ],
     },
   },
   {
@@ -422,7 +536,11 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
       ton_luot: "Không tốn lượt.",
       can_anh: "Không dùng ảnh trong cuộc chat; dùng số trên lượt ảnh trợ lý đã gửi.",
       khi_dung: ['Lượt ảnh gần nhất là ảnh CÁCH ĐIỆU hoặc THIẾT KẾ và họ nói "thích mẫu 3", "khách ưng số 2 và 5", "chốt mẫu này"', 'Họ nói rõ "lưu yêu thích", "thêm vào yêu thích", "bỏ mẫu 4 khỏi yêu thích"'],
-      khong_dung: ['Lượt ảnh gần nhất là CATALOG và họ chỉ nhắn số / nói ưng số nào mà không nói "yêu thích", "lưu lại": đó là chọn chất liệu để thiết kế (tao_thiet_ke_tu_catalog)', "Họ muốn XEM thư mục Yêu thích: chuyen_tro_ly"],
+      khong_dung: [
+        'Lượt ảnh gần nhất là CATALOG và họ chỉ nhắn số / nói ưng số nào mà không nói "yêu thích", "lưu lại": đó là chọn chất liệu để thiết kế (tao_thiet_ke_tu_catalog)',
+        'Họ nhờ lưu LOGO nằm trong ảnh HỌ gửi ("lưu lại logo này", "lưu logo mẫu của khách"): luu_logo. Thư mục Yêu thích chỉ nhận mẫu trong lượt ảnh trợ lý đã làm',
+        "Họ muốn XEM thư mục Yêu thích: chuyen_tro_ly",
+      ],
       vi_du: [
         { noi: "khách ưng mẫu 2 và 5", goi: { mau: [2, 5] } },
         { noi: "bỏ mẫu 4 khỏi yêu thích", goi: { mau: [4], bo: true } },
@@ -532,6 +650,7 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
         "Cần tra lịch sử để lấy mã phiên trước khi gửi lại ảnh cũ",
       ],
       khong_dung: [
+        "Có ẢNH đính kèm và họ hỏi mẫu / logo trong ảnh đã có, đã làm, có catalog chưa: tim_logo_giong. Trợ lý thường không nhìn được ảnh nên không trả lời được câu này",
         "Bất kỳ yêu cầu nào muốn có ảnh mới: chọn một lệnh tạo ảnh, hoi_lai, hoặc bao_khong_lam_duoc",
         "Họ trả lời câu trợ lý vừa hỏi cho một lệnh tạo ảnh đang dở (tên thương hiệu, loại sản phẩm, chọn logo nào): ghép câu trả lời với lệnh trước trong mạch việc rồi gọi lại lệnh đó đủ tham số",
       ],

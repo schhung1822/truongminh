@@ -170,6 +170,18 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
       'Thư mục YÊU THÍCH của khách: họ bảo lưu / thêm mẫu vào yêu thích, hoặc LƯỢT ẢNH GẦN NHẤT là ảnh cách điệu hay ảnh thiết kế mà họ nói thích, ưng, chốt mẫu nào ("thích mẫu 3", "khách ưng số 2 và 5", "chốt mẫu này"): lệnh luu_yeu_thich với đúng các số họ nói, kể cả khi số đó không nằm trong lượt ảnh ấy (chương trình tự đối chiếu số rồi tự báo, đừng đổi sang lệnh thiết kế). Lượt ảnh gần nhất là CATALOG mà họ chỉ nhắn số hay nói ưng số nào thì vẫn là chọn chất liệu để thiết kế; khi đó chỉ dùng luu_yeu_thich nếu họ nói rõ "yêu thích" hoặc "lưu lại".',
     );
   }
+  // lưu logo vào thư mục khách mà không làm catalog (D209): model này không nhìn được ảnh nên để chương trình lưu nguyên ảnh vừa gửi
+  if (has("luu_logo")) {
+    extra.push(
+      'Họ gửi ảnh logo và CHỈ nhờ LƯU ("lưu lại logo này", "lưu logo này cho khách Minh, thương hiệu Gió", "đây là logo của khách, em lưu lại"), không nhờ làm catalog hay ảnh nào: lệnh luu_logo. Không dùng tao_catalog (tốn lượt và gửi ảnh họ không nhờ), không dùng luu_yeu_thich (chỉ lưu mẫu trong lượt ảnh em đã làm). Bạn không nhìn được ảnh nên bỏ trống logos: chương trình lưu nguyên ảnh vừa gửi thành một logo rồi tự báo.',
+    );
+  }
+  // mẫu trong ảnh đã có chưa (D210): model này không nhìn được ảnh, chương trình tự nhờ AI so ảnh với logo đã lưu
+  if (has("tim_logo_giong")) {
+    extra.push(
+      'Họ gửi (hoặc reply vào) một ảnh rồi HỎI mẫu / logo đó đã có, đã làm, có catalog chưa ("mẫu này có catalog chưa nhỉ", "logo này mình làm chưa"): lệnh tim_logo_giong, bỏ trống logos. Đừng tự nói là chưa đối chiếu được ảnh, đừng hỏi ngược họ là mẫu nào, đừng ra lệnh tạo ảnh. Họ hỏi theo TÊN thương hiệu mà không có ảnh thì vẫn là xem_lich_su.',
+    );
+  }
   // ở chat riêng, lệnh ra ảnh nhận thêm tên nhóm nhận kết quả (D151): tools.ts đã gắn "gui_nhom" vào cách dùng của các lệnh đó
   if (tools.some((t) => t.usage.includes("gui_nhom"))) {
     extra.push(
