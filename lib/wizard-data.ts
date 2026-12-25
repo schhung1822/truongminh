@@ -40,6 +40,7 @@ export async function loadLogoContext(user: SessionUser, logoId: string, options
     height: logo.height,
     note: logo.note,
     isBadge: logo.isBadge,
+    originalOfBrand: logo.originalOfBrand,
   };
   return {
     customer:

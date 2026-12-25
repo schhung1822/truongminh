@@ -234,6 +234,8 @@ const TOPIC_TEXT: Record<HelpTopic, (c: HelpCtx) => string> = {
       "   tạo ảnh cho Cà phê Gió theo mẫu khách từng ưng",
       "6) Khách ưng mẫu nào (số in trên ảnh bot vừa gửi) thì lưu vào thư mục Yêu thích của khách, không tốn lượt:",
       "   thích mẫu 3 và 5 · bỏ mẫu 3 khỏi yêu thích",
+      "7) Logo gốc của thương hiệu (bot dùng luôn, không hỏi chọn bản): gửi ảnh logo, rồi nhắn",
+      "   đây là logo gốc của Gió",
       "",
       "Bot nhận việc là làm luôn rồi báo lại, dù ít hay nhiều ảnh. Chỉ khi ảnh dùng đã gửi từ lâu, hoặc bot tự suy ra việc để gửi sang nhóm khác, bot nêu đề xuất trước, bạn nhắn:",
       "   ok → làm · thôi → bỏ · hoặc nói cần đổi gì",
@@ -248,7 +250,7 @@ const TOPIC_TEXT: Record<HelpTopic, (c: HelpCtx) => string> = {
   mau: (c) =>
     [
       "🧵 LOGO THEO ẢNH MẪU, GẮN LÊN SẢN PHẨM",
-      "Khách gửi ảnh một mẫu logo họ thích: bot vẽ logo của khách thành tấm logo đúng kiểu của mẫu (bot học cách làm, không chép hình và chữ trên mẫu). Mỗi ảnh tính 1 lượt.",
+      "Khách gửi ảnh một mẫu logo họ thích: bot vẽ logo của khách đúng kiểu mẫu, theo cả bố cục và kiểu chữ của mẫu (cần y nguyên logo thì thêm “giữ nguyên logo”). Mỗi ảnh tính 1 lượt.",
       "",
       "1) Nhắn:",
       "   theo mẫu",

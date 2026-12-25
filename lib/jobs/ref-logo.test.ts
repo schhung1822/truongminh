@@ -72,18 +72,38 @@ describe("createRefLogoRestyleSetSession (D205): mỗi logo một ảnh làm the
     expect(images.map((i) => getRefLogoOwnIds(i.layoutSnapshot))).toEqual([["l2"], ["l1"], ["l3"]]);
     expect(images.map((i) => i.layoutSnapshot.imageNumber)).toEqual([1, 2, 3]);
     for (const img of images) {
-      expect(img.layoutSnapshot.design?.refLogo).toMatchObject({ samplePath: SAMPLE, colorFrom: "logo", restyle: true });
-      expect(img.promptUsed).toContain("DESIGN TO FOLLOW");
+      expect(img.layoutSnapshot.design?.refLogo).toMatchObject({ samplePath: SAMPLE, colorFrom: "logo", restyle: true, sampleFirst: true });
+      expect(img.promptUsed).toContain("IMAGE 1 = THE PIECE TO REWORK");
       expect(img.promptUsed).toContain("TWO IMAGES, TWO ROLES"); // mỗi ảnh chỉ gửi AI một logo và ảnh mẫu
       expect(img.aspectRatio).toBe("1:1"); // dáng tấm theo mẫu chứ không theo dáng logo
     }
-    expect(images[0].promptUsed).toContain('The name reads "Lumen Coffee"');
-    expect(images[1].promptUsed).toContain('The name reads "SEY ACTIVE"');
+    expect(images[0].promptUsed).toContain('Our file calls the brand "Lumen Coffee"');
+    expect(images[1].promptUsed).toContain('Our file calls the brand "SEY ACTIVE"');
     // mỗi ảnh một lượt dùng, kiểm hạn mức cho đủ cả bộ
     expect(usage).toBe(3);
     expect(assertQuota).toHaveBeenCalledWith(user, 3);
     // phiên không mang dấu "ảnh gộp": mỗi ảnh một logo
     expect(modes[0]).toEqual({ refLogo: { samplePath: SAMPLE, colorFrom: "logo", batch: ["s1"] } });
+  });
+
+  it("D211: logo gốc thì AI viết đúng tên thương hiệu nó đại diện, không viết tên thư mục biến thể", async () => {
+    m.logo.findMany.mockResolvedValueOnce([
+      { ...logos[0], originalOfBrand: "Sey Active", brand: { name: "Sey Active chữ ký", customerId: "k1" } },
+      logos[1],
+    ]);
+    await createRefLogoRestyleSetSession(user, { logoIds: ["l1", "l2"], samplePath: SAMPLE, colorFrom: "logo" });
+    expect(images[0].promptUsed).toContain('Our file calls the brand "Sey Active":');
+    expect(images[1].promptUsed).toContain('Our file calls the brand "Lumen Coffee":');
+  });
+
+  it("D211: biến thể cùng họ với logo gốc (người chỉ đích danh) cũng viết tên thương hiệu của logo gốc", async () => {
+    m.logo.findMany
+      .mockResolvedValueOnce([{ ...logos[0], brand: { name: "Sey Active chữ ký", customerId: "k1" } }, logos[1]])
+      // các logo gốc của khách: bản ở thư mục "khiên" được đánh dấu là logo gốc của Sey Active
+      .mockResolvedValueOnce([{ id: "l9", originalOfBrand: "Sey Active", brand: { name: "Sey Active khiên" } }]);
+    await createRefLogoRestyleSetSession(user, { logoIds: ["l1", "l2"], samplePath: SAMPLE, colorFrom: "logo" });
+    expect(images[0].promptUsed).toContain('Our file calls the brand "Sey Active":');
+    expect(images[1].promptUsed).toContain('Our file calls the brand "Lumen Coffee":');
   });
 
   it("từ chối khi dưới hai logo, quá ba logo, logo khác khách, logo đã xóa, ảnh mẫu lạ hoặc chưa lưu, hết hạn mức", async () => {
@@ -117,9 +137,10 @@ describe("rebuildRefLogoImage với ảnh của bộ mỗi logo một ảnh (D20
     const r = await rebuildRefLogoImage(old(["l1"]));
     if ("error" in r) throw new Error(r.error);
     expect(m.logo.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "l1" } }));
-    expect(r.data.promptUsed).toContain('The name reads "SEY ACTIVE"');
+    expect(r.data.promptUsed).toContain('Our file calls the brand "SEY ACTIVE"');
     expect(getRefLogoOwnIds(r.data.layoutSnapshot as never)).toEqual(["l1"]);
-    expect((r.data.layoutSnapshot as unknown as LayoutSnapshot).design?.refLogo?.restyle).toBe(true);
+    // ảnh cũ (trước D211) không có cờ, tạo lại thì dùng lời dặn mới nên gửi ảnh mẫu trước
+    expect((r.data.layoutSnapshot as unknown as LayoutSnapshot).design?.refLogo).toMatchObject({ restyle: true, sampleFirst: true });
   });
 
   it("logo của ảnh đã bị xóa thì báo lỗi, không lặng lẽ vẽ logo của phiên", async () => {
@@ -131,7 +152,7 @@ describe("rebuildRefLogoImage với ảnh của bộ mỗi logo một ảnh (D20
     const r = await rebuildRefLogoImage(old());
     if ("error" in r) throw new Error(r.error);
     expect(m.logo.findUnique).not.toHaveBeenCalled();
-    expect(r.data.promptUsed).toContain('The name reads "Lumen Coffee"');
+    expect(r.data.promptUsed).toContain('Our file calls the brand "Lumen Coffee"');
     expect(getRefLogoOwnIds(r.data.layoutSnapshot as never)).toBeNull();
   });
 });

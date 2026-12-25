@@ -66,6 +66,14 @@ describe("pickFeedLogos", () => {
     const b = pickFeedLogos([brand("b1", [["l0", 4], ["l1", 4]]), brand("b2", [["l2", 4]])]);
     expect(a).toEqual(b);
   });
+  it("logo gốc của thương hiệu (D211) đứng trước và đại diện cho cả thương hiệu: không lấy các biến thể", () => {
+    const b = (id: string, name: string, lid: string, day: number, originalOfBrand: string | null = null) => ({ id, name, logos: [{ id: lid, createdAt: d(day), originalOfBrand }] });
+    const folder = [b("b1", "Gió Coffee chữ ký", "goc", 1, "Gió Coffee"), b("b2", "Gió Coffee khiên", "khien", 9), b("b3", "Gió Coffee nhãn chữ nhật", "nhan", 8), b("b4", "Tiệm Mai", "mai", 5), b("b5", "Mưa Núi", "mua", 7)];
+    expect(pickFeedLogos(folder).map((x) => x.logoId)).toEqual(["goc", "mua", "mai"]);
+    expect(pickFeedLogos(folder, 1)).toEqual([{ brandId: "b1", brandName: "Gió Coffee chữ ký", logoId: "goc" }]);
+    // không đánh dấu gì thì như cũ: mới nhất trước
+    expect(pickFeedLogos(folder.map((x) => ({ ...x, logos: x.logos.map((l) => ({ ...l, originalOfBrand: null })) }))).map((x) => x.logoId)).toEqual(["khien", "nhan", "mua"]);
+  });
   it("giới hạn tùy chỉnh", () => {
     expect(pickFeedLogos([brand("b1", [["l1", 1]]), brand("b2", [["l2", 2]])], 1).map((x) => x.logoId)).toEqual(["l2"]);
     expect(pickFeedLogos([brand("b1", [["l1", 1]])], 0)).toEqual([]);

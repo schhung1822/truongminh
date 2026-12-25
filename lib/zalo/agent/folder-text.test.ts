@@ -68,6 +68,17 @@ describe("folderLines", () => {
     expect(many).toContain("và 2 logo khác");
   });
 
+  it("logo gốc của thương hiệu (D211): một dòng riêng đứng đầu, thương hiệu có logo gốc không bị giới hạn số lượng cắt mất", () => {
+    const plain = (i: number) => ({ name: `B${i}`, logos: [{ code: `L${i}`, sessions: 0, lastAt: null, note: null }] });
+    const marked = { name: "Gió Coffee khiên", logos: [{ code: "L20", sessions: 2, lastAt: null, note: null }, { code: "L21", sessions: 0, lastAt: null, note: null, original: "Gió Coffee" }] };
+    const lines = folderLines({ ...base, brands: [...Array.from({ length: 8 }, (_, i) => plain(i + 1)), marked], note: "n".repeat(500), insight: "i".repeat(2000) }, clock);
+    expect(lines[0]).toBe("LOGO GỐC (họ nói tới thương hiệu nào dưới đây mà không chỉ đích danh bản nào thì dùng đúng logo gốc đó, KHÔNG hỏi lại): Gió Coffee = L21.");
+    // thương hiệu đó đứng đầu danh sách, logo gốc đứng trước biến thể
+    expect(lines[1]).toContain("Thương hiệu và logo đã có: Gió Coffee khiên: L21 (logo gốc, chưa có phiên), L20 (2 phiên);");
+    // chưa đánh dấu gì thì không có dòng này
+    expect(folderLines({ ...base, brands: [plain(1)] }, clock)[0]).toContain("Thương hiệu và logo đã có:");
+  });
+
   it("tổng không quá dài: bỏ bớt bài học và ghi chú trước, giữ dòng logo", () => {
     const lines = folderLines(
       { ...base, brands: [{ name: "Gió", logos: [{ code: "L1", sessions: 1, lastAt: null, note: null }] }], note: "n".repeat(500), insight: "i".repeat(2000), materials: [{ code: "A", name: "B" }] },

@@ -11,7 +11,8 @@ import type { MaterialSignal } from "./plan";
 
 export type CustomerHistory = {
   customer: { id: string; name: string };
-  logos: { id: string; brandName: string; note: string | null; createdAt: Date }[];
+  /** mới nhất trước; logo gốc của thương hiệu (D211) luôn có mặt, `originalOfBrand` là tên thương hiệu của nó */
+  logos: { id: string; brandName: string; originalOfBrand: string | null; note: string | null; createdAt: Date }[];
   /** `mode`: phiên "logo theo mẫu tham chiếu" hoặc "gắn logo lên sản phẩm" (D146); null = catalog hoặc thiết kế thường */
   sessions: { id: string; type: "CATALOG" | "DESIGN"; mode: SessionMode["kind"] | null; logoId: string; createdAt: Date; productType: string | null; images: number; materialCodes: string[] }[];
   signals: MaterialSignal[];
@@ -78,12 +79,12 @@ async function loadFavorites(customerId: string, focusLogoId?: string | null): P
 export async function loadCustomerHistory(customerId: string, focusLogoId?: string | null): Promise<CustomerHistory | null> {
   const customer = await db.customer.findUnique({ where: { id: customerId }, select: { id: true, name: true } });
   if (!customer) return null;
-  const logos = await db.logo.findMany({
-    where: { brand: { customerId } },
-    orderBy: { createdAt: "desc" },
-    take: 60,
-    select: { id: true, note: true, createdAt: true, brand: { select: { name: true } } },
-  });
+  const logoSelect = { id: true, note: true, createdAt: true, originalOfBrand: true, brand: { select: { name: true } } } as const;
+  const [newestLogos, originalLogos] = await Promise.all([
+    db.logo.findMany({ where: { brand: { customerId } }, orderBy: { createdAt: "desc" }, take: 60, select: logoSelect }),
+    db.logo.findMany({ where: { brand: { customerId }, originalOfBrand: { not: null } }, select: logoSelect }),
+  ]);
+  const logos = [...newestLogos, ...originalLogos.filter((o) => !newestLogos.some((l) => l.id === o.id))];
   const logoIds = logos.map((l) => l.id);
   const liked = await loadFavorites(customerId, focusLogoId);
   if (logoIds.length === 0) return { customer, logos: [], sessions: [], signals: liked.signals, favoritePins: [], lastProductType: null, favorites: liked.favorites };
@@ -148,7 +149,7 @@ export async function loadCustomerHistory(customerId: string, focusLogoId?: stri
 
   return {
     customer,
-    logos: logos.map((l) => ({ id: l.id, brandName: l.brand.name, note: l.note, createdAt: l.createdAt })),
+    logos: logos.map((l) => ({ id: l.id, brandName: l.brand.name, originalOfBrand: l.originalOfBrand, note: l.note, createdAt: l.createdAt })),
     sessions: sessions.map((s) => ({
       id: s.id,
       type: s.type,

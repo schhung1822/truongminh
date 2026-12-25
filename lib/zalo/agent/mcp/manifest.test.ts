@@ -143,7 +143,7 @@ describe("lưu logo vào thư mục khách, không làm catalog (D209)", () => {
   const meta = (name: string) => IMAGE_MANIFEST.find((t) => t.name === name)!._meta.khong_dung.join(" | ");
 
   it("tham số khớp lệnh thật, từng logo dùng CHUNG khuôn với lệnh catalog từ ảnh chụp, và phải có danh sách logo", () => {
-    expect(schemaKeys("luu_logo")).toEqual(["logos", "khach", "thuong_hieu"]);
+    expect(schemaKeys("luu_logo")).toEqual(["logos", "khach", "thuong_hieu", "logo_goc"]);
     expect(source).toContain("logos: list(photoLogoArg, PHOTO_LOGOS_MAX),");
     expect(tool.inputSchema.properties.logos).toBe(photo.inputSchema.properties.logos);
     expect(tool.inputSchema.required).toEqual(["logos"]);
@@ -178,8 +178,8 @@ describe("lưu logo vào thư mục khách, không làm catalog (D209)", () => {
         if (l.vung) expect(l.vung).toHaveLength(4);
       }
       expect(new Set(v.logos.map((l) => l.ten)).size, v.noi).toBe(v.logos.length);
-      // lệnh lưu không nhận kiểu catalog hay trang mẫu
-      expect(Object.keys(tool._meta.vi_du.find((x) => x.noi === v.noi)!.goi), v.noi).toEqual(["logos"]);
+      // lệnh lưu không nhận kiểu catalog hay trang mẫu (logo_goc và thuong_hieu chỉ khi họ bảo đó là logo gốc, D211)
+      expect(Object.keys(tool._meta.vi_du.find((x) => x.noi === v.noi)!.goi).filter((k) => k !== "logo_goc" && k !== "thuong_hieu"), v.noi).toEqual(["logos"]);
     }
     const sameImage = all.find((v) => v.logos.length > 1 && new Set(v.logos.map((l) => l.anh)).size === 1)!;
     expect(sameImage, "thiếu ví dụ một ảnh nhiều logo").toBeTruthy();
@@ -301,8 +301,34 @@ describe("tao_logo_theo_mau: gửi một lượt hai ảnh, một logo và một
   });
 
   it("lệnh thật không đem logo đang làm dở ra làm khi hai ảnh vừa gửi là một cặp, và chỉ nhận lời tả mẫu của model đã nhìn ảnh", () => {
-    expect(source).toContain("if (ongoing && !pair) return existing(");
+    expect(source).toMatch(/if \(ongoing && !pair\) \{[\s\S]{0,400}?return existing\(kept\.id/);
     expect(source).toContain("const seenSample = ctx.seenImages?.length ? clean(args.mo_ta_mau, SAMPLE_DESCRIBE_MAX) : null;");
+  });
+});
+
+describe("logo gốc của thương hiệu (D211)", () => {
+  const tool = IMAGE_MANIFEST.find((t) => t.name === "dat_logo_goc")!;
+  const refLogo = IMAGE_MANIFEST.find((t) => t.name === "tao_logo_theo_mau")!;
+
+  it("lệnh đặt logo gốc: ghi vào thư mục khách (quyền Đầy đủ, nhóm việc tạo ảnh), không tốn lượt, không phải lệnh giao ảnh", () => {
+    expect(CREATE_TOOLS.has("dat_logo_goc")).toBe(true);
+    expect(TOOL_CAPABILITY.dat_logo_goc).toBe("IMAGES");
+    expect(tool._meta.nhom).toBe("sau_tao_anh");
+    expect(tool.annotations.readOnlyHint).toBe(false);
+    expect(tool._meta.ton_luot).toMatch(/Không tốn lượt/);
+    expect(source).not.toMatch(/SIGHT_TOOLS[^\n]*dat_logo_goc/);
+    expect(source).not.toMatch(/DELIVERY_TOOLS[^\n]*dat_logo_goc/);
+    // ảnh chụp phải cắt, vẽ lại thì đi qua lệnh lưu logo
+    expect(tool._meta.khong_dung.join(" | ")).toContain("luu_logo");
+  });
+
+  it("làm logo theo mẫu: nêu tên thương hiệu đã có logo gốc thì gọi luôn, không hỏi chọn biến thể; ảnh logo vừa gửi thì bật logo_moi", () => {
+    expect(refLogo.description).toMatch(/LOGO GỐC[^.]*KHÔNG hỏi họ chọn biến thể/);
+    const params = refLogo.inputSchema.properties as Record<string, { description?: string }>;
+    expect(params.logo.description).toMatch(/LOGO GỐC thì điền đúng tên thương hiệu/);
+    expect(params.logo_moi.description).toMatch(/không thay bằng logo gốc/);
+    // chữ viết theo kiểu chữ của mẫu, chỉ giữ nội dung (yêu cầu của chủ dự án)
+    expect(refLogo.description).toMatch(/KIỂU CHỮ của mẫu, chỉ giữ nội dung chữ/);
   });
 });
 

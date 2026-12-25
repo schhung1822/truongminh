@@ -39,6 +39,14 @@ describe("readQuoteRef", () => {
     expect(readQuoteRef({ globalMsgId: "7352851942587491713", ts: 5 })?.msgId).toBe("7352851942587491713");
   });
 
+  it("mã tin là đối tượng BigNumber (cách zca-js đọc số trên 15 chữ số): lấy đúng từng chữ số", () => {
+    // zca-js dùng json-bigint; đối tượng của nó có toFixed() trả đủ chữ số
+    const big = (s: string) => ({ toFixed: () => s });
+    expect(readQuoteRef({ globalMsgId: big("7352851942587491713"), ts: 5 })?.msgId).toBe("7352851942587491713");
+    expect(readQuoteRef({ globalMsgId: big("-1"), ts: 5 })?.msgId).toBeNull();
+    expect(readQuoteRef({ globalMsgId: {}, ts: 5 })?.msgId).toBeNull();
+  });
+
   it("tin ảnh: msg là khối JSON hoặc có attach thì coi là có tệp, không coi JSON là chữ người viết", () => {
     const a = readQuoteRef({ globalMsgId: 1, msg: '{"title":"","href":"https://x/y.jpg"}', attach: "" });
     expect(a).toMatchObject({ text: "", hasAttach: true });

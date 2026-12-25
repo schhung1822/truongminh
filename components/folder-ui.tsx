@@ -167,6 +167,15 @@ export function PathBar({
   );
 }
 
+/** Nền caro dưới ảnh logo, để thấy chỗ nền trong suốt. */
+export const CHECKERBOARD: React.CSSProperties = {
+  backgroundColor: "#fff",
+  backgroundImage:
+    "linear-gradient(45deg,#eee 25%,transparent 25%),linear-gradient(-45deg,#eee 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#eee 75%),linear-gradient(-45deg,transparent 75%,#eee 75%)",
+  backgroundSize: "16px 16px",
+  backgroundPosition: "0 0,0 8px,8px -8px,-8px 0",
+};
+
 /** Một tệp ảnh (logo) trong thư mục, có nền caro để thấy nền trong suốt. */
 export function ImageTile({
   src,
@@ -190,16 +199,7 @@ export function ImageTile({
           selected && "border-primary ring-2 ring-primary",
         )}
       >
-        <span
-          className="flex aspect-square w-full items-center justify-center overflow-hidden rounded-lg border"
-          style={{
-            backgroundColor: "#fff",
-            backgroundImage:
-              "linear-gradient(45deg,#eee 25%,transparent 25%),linear-gradient(-45deg,#eee 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#eee 75%),linear-gradient(-45deg,transparent 75%,#eee 75%)",
-            backgroundSize: "16px 16px",
-            backgroundPosition: "0 0,0 8px,8px -8px,-8px 0",
-          }}
-        >
+        <span className="flex aspect-square w-full items-center justify-center overflow-hidden rounded-lg border" style={CHECKERBOARD}>
           <img src={src} alt="Logo" className="max-h-full max-w-full object-contain" />
         </span>
         <span className="truncate px-0.5 text-xs text-muted-foreground">{caption}</span>

@@ -1,3 +1,4 @@
+import { originalFor } from "@/lib/logos/original-name";
 import { dayKey, zonedStartOfDay } from "@/lib/time";
 import { CATCH_UP_MAX_MS } from "./feed";
 
@@ -52,17 +53,22 @@ export function feedSkipReason(c: FeedContact | null | undefined): string | null
   return null;
 }
 
-export type FolderBrand = { id: string; name: string; logos: { id: string; createdAt: Date }[] };
+export type FolderBrand = { id: string; name: string; logos: { id: string; createdAt: Date; originalOfBrand?: string | null }[] };
 export type FeedLogo = { brandId: string; brandName: string; logoId: string };
 
 /**
  * Các logo trong thư mục khách sẽ được vẽ lại theo pin mới (D176): tối đa `max` logo MỚI NHẤT của cả thư mục, tính chung mọi thương hiệu
  * (một thương hiệu có thể chiếm cả 3 chỗ). Có ít thì lấy ít, thư mục chưa có logo nào thì trả rỗng và nhóm đó không phải làm gì.
+ * LOGO GỐC của thương hiệu (D211) được ưu tiên: đứng trước, và thương hiệu đã đánh dấu logo gốc thì chỉ logo đó đại diện, không lấy
+ * các biến thể của nó.
  */
 export function pickFeedLogos(brands: FolderBrand[], max: number = FEED_MAX_LOGOS_PER_GROUP): FeedLogo[] {
-  return brands
-    .flatMap((b) => b.logos.map((l) => ({ b, l })))
-    .sort((x, y) => y.l.createdAt.getTime() - x.l.createdAt.getTime() || x.b.id.localeCompare(y.b.id) || y.l.id.localeCompare(x.l.id))
+  const all = brands.flatMap((b) => b.logos.map((l) => ({ b, l, named: { id: l.id, brandName: b.name, originalOfBrand: l.originalOfBrand ?? null } })));
+  const named = all.map((x) => x.named);
+  const marked = (x: (typeof all)[number]) => Number(!!x.named.originalOfBrand);
+  return all
+    .filter((x) => (originalFor(x.named, named)?.id ?? x.l.id) === x.l.id)
+    .sort((x, y) => marked(y) - marked(x) || y.l.createdAt.getTime() - x.l.createdAt.getTime() || x.b.id.localeCompare(y.b.id) || y.l.id.localeCompare(x.l.id))
     .slice(0, Math.max(0, max))
     .map(({ b, l }) => ({ brandId: b.id, brandName: b.name, logoId: l.id }));
 }

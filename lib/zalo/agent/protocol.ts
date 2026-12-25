@@ -176,6 +176,12 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
       'Họ gửi ảnh logo và CHỈ nhờ LƯU ("lưu lại logo này", "lưu logo này cho khách Minh, thương hiệu Gió", "đây là logo của khách, em lưu lại"), không nhờ làm catalog hay ảnh nào: lệnh luu_logo. Không dùng tao_catalog (tốn lượt và gửi ảnh họ không nhờ), không dùng luu_yeu_thich (chỉ lưu mẫu trong lượt ảnh em đã làm). Bạn không nhìn được ảnh nên bỏ trống logos: chương trình lưu nguyên ảnh vừa gửi thành một logo rồi tự báo.',
     );
   }
+  // logo gốc của thương hiệu (D211): nêu tên thương hiệu là đủ, không hỏi chọn biến thể
+  if (has("dat_logo_goc")) {
+    extra.push(
+      'LOGO GỐC của thương hiệu: họ bảo một logo là logo gốc ("đây là logo gốc của Gió", "đặt logo này làm logo gốc", "logo gốc của Gió là bản chữ ký") hoặc bảo bỏ đánh dấu ("bỏ logo gốc của Gió": bo=true): lệnh dat_logo_goc. Còn khi họ nhờ LÀM gì cho một thương hiệu (theo mẫu, catalog, gắn lên sản phẩm) thì điền logo = đúng tên thương hiệu đó, chương trình tự lấy logo gốc: không hỏi họ chọn bản nào, không tự chọn hộ một biến thể.',
+    );
+  }
   // mẫu trong ảnh đã có chưa (D210): model này không nhìn được ảnh, chương trình tự nhờ AI so ảnh với logo đã lưu
   if (has("tim_logo_giong")) {
     extra.push(

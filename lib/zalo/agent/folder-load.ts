@@ -28,24 +28,27 @@ export async function loadGroupFolder(input: {
     }
     if (!customerId) return null;
 
-    const [customer, brands, history] = await Promise.all([
+    const logoSelect = { id: true, note: true, createdAt: true, originalOfBrand: true, _count: { select: { sessions: true } }, sessions: { orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } } } as const;
+    const [customer, newest, originals, history] = await Promise.all([
       db.customer.findUnique({ where: { id: customerId }, select: { name: true, note: true } }),
       db.brand.findMany({
         where: { customerId },
         orderBy: { createdAt: "desc" },
         take: 8,
-        select: {
-          name: true,
-          logos: {
-            orderBy: { createdAt: "desc" },
-            take: 4,
-            select: { id: true, note: true, createdAt: true, _count: { select: { sessions: true } }, sessions: { orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } } },
-          },
-        },
+        select: { id: true, name: true, logos: { orderBy: { createdAt: "desc" }, take: 4, select: logoSelect } },
       }),
+      // logo gốc của thương hiệu (D211) luôn có trong hồ sơ, kể cả khi đã cũ hơn phần được liệt kê
+      db.logo.findMany({ where: { brand: { customerId }, originalOfBrand: { not: null } }, orderBy: { createdAt: "desc" }, take: 12, select: { ...logoSelect, brand: { select: { id: true, name: true } } } }),
       loadCustomerHistory(customerId),
     ]);
     if (!customer) return null;
+
+    const brands = newest.map((b) => ({ id: b.id, name: b.name, logos: [...b.logos] }));
+    for (const { brand, ...logo } of originals) {
+      const has = brands.find((b) => b.id === brand.id);
+      if (!has) brands.push({ id: brand.id, name: brand.name, logos: [logo] });
+      else if (!has.logos.some((l) => l.id === logo.id)) has.logos.push(logo);
+    }
 
     const ranked = history ? rankMaterials(history.signals) : [];
     const info: FolderInfo = {
@@ -55,7 +58,7 @@ export async function loadGroupFolder(input: {
         .filter((b) => b.logos.length > 0)
         .map((b) => ({
           name: b.name,
-          logos: b.logos.map((l) => ({ code: refFor(input.thread.state, "L", l.id, `logo ${b.name}`), sessions: l._count.sessions, lastAt: l.sessions[0]?.createdAt ?? null, note: l.note })),
+          logos: b.logos.map((l) => ({ code: refFor(input.thread.state, "L", l.id, l.originalOfBrand ? `logo gốc ${l.originalOfBrand}` : `logo ${b.name}`), sessions: l._count.sessions, lastAt: l.sessions[0]?.createdAt ?? null, note: l.note, original: l.originalOfBrand })),
         })),
       materials: ranked.slice(0, 4).map((m) => ({ code: m.code, name: m.name })),
       likedPins: history?.favoritePins.length ?? 0,

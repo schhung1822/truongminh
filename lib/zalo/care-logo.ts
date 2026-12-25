@@ -73,9 +73,10 @@ export async function attachLogoPost(input: LogoPostInput): Promise<string | nul
   const used = await db.zaloPost.count({ where: { sessionId: { not: null }, createdAt: { gte: new Date(Date.now() - 24 * 3600_000) } } });
   if (used >= input.dailyMax) return `Đã hết hạn mức ${input.dailyMax} ảnh logo cho kịch bản trong 24 giờ nên lần này chưa có bài mang logo của khách.`;
 
+  // mọi logo của thư mục: logo gốc của thương hiệu được ưu tiên dù đã cũ (D211)
   const brands = await db.brand.findMany({
     where: { customerId: input.customerId },
-    select: { id: true, name: true, logos: { orderBy: { createdAt: "desc" }, take: 1, select: { id: true, createdAt: true } } },
+    select: { id: true, name: true, logos: { orderBy: { createdAt: "desc" }, select: { id: true, createdAt: true, originalOfBrand: true } } },
   });
   const logo = pickFeedLogos(brands, 1)[0];
   if (!logo) return "Thư mục khách chưa có logo nào nên chưa có bài mang logo của khách.";

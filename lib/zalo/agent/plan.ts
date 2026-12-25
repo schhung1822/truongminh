@@ -99,7 +99,8 @@ export type SinglePlanExec =
    * logo của thương hiệu `brandName`. Xong thì báo lại danh sách đã lưu, kèm ảnh các logo vừa vẽ lại để người ra lệnh kiểm. Không
    * logo nào phải vẽ lại thì lưu xong ngay trong lượt, không chạy nền.
    */
-  | { kind: "save_logos"; items: PhotoLogoItem[]; customerName: string; customerId?: string }
+  /** `originalOf` (D211): lưu xong thì đặt logo đó làm LOGO GỐC của thương hiệu này; null = tự lấy tên theo thư mục; bỏ trống = không đặt. */
+  | { kind: "save_logos"; items: PhotoLogoItem[]; customerName: string; customerId?: string; originalOf?: string | null }
   /**
    * `productIdeas` (D153): người ra lệnh xin ý tưởng thay vì nêu sản phẩm. Khóa là id chất liệu, giá trị là các sản phẩm AI
    * đề xuất cho chất liệu đó, mỗi sản phẩm một ảnh (thay cho các phương án của cùng một sản phẩm). Chốt sẵn ở đây để lúc người

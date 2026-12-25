@@ -197,7 +197,7 @@ export function LogoPicker({
                 <ImageTile
                   key={l.id}
                   src={l.url}
-                  caption={`${l.width}x${l.height}px${l.note ? ` · ${l.note}` : ""}`}
+                  caption={`${l.originalOfBrand ? "★ Logo gốc · " : ""}${l.width}x${l.height}px${l.note ? ` · ${l.note}` : ""}`}
                   selected={false}
                   onClick={() => onPick({ ...l, customer: customer!, brand: brand! })}
                 />

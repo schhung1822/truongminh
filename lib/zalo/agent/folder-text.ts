@@ -9,7 +9,14 @@ import { cleanQuoted } from "../personal/quote-ref";
  * cắt ngắn; và lời dặn trong prompt gắn nhãn đây là DỮ LIỆU, không phải lệnh.
  */
 
-export type FolderLogo = { code: string; sessions: number; lastAt: Date | null; note: string | null };
+export type FolderLogo = {
+  code: string;
+  sessions: number;
+  lastAt: Date | null;
+  note: string | null;
+  /** logo này là LOGO GỐC của thương hiệu nào (D211); null hay bỏ trống = logo thường */
+  original?: string | null;
+};
 export type FolderBrand = { name: string; logos: FolderLogo[] };
 
 export type FolderInfo = {
@@ -31,6 +38,7 @@ export type FolderInfo = {
 
 const MAX_BRANDS = 6;
 const MAX_LOGOS_PER_BRAND = 3;
+const MAX_ORIGINALS = 8;
 const MAX_MATERIALS = 4;
 const MAX_LIKED_STYLES = 5;
 const NOTE_MAX = 240;
@@ -45,11 +53,21 @@ export function folderLines(info: FolderInfo, clock: (d: Date) => string): strin
   if (info.brands.length === 0) {
     lines.push("Thư mục này chưa có thương hiệu hay logo nào: logo đầu tiên lấy từ ảnh người ra lệnh gửi trong nhóm.");
   } else {
-    const shown = info.brands.slice(0, MAX_BRANDS).map((b) => {
-      const logos = b.logos.slice(0, MAX_LOGOS_PER_BRAND).map((l) => {
-        const detail = [l.sessions > 0 ? plural(l.sessions, "phiên") : "chưa có phiên", l.lastAt ? `gần nhất ${clock(l.lastAt)}` : "", l.note ? cleanQuoted(l.note, 40) : ""].filter(Boolean).join(", ");
-        return `${l.code} (${detail})`;
-      });
+    // LOGO GỐC (D211) đứng đầu hồ sơ: không để giới hạn số thương hiệu, số logo hay giới hạn độ dài cắt mất
+    const hasOriginal = (b: FolderBrand) => b.logos.some((l) => l.original);
+    const brands = [...info.brands].sort((a, b) => Number(hasOriginal(b)) - Number(hasOriginal(a)));
+    const originals = brands.flatMap((b) => b.logos.filter((l) => l.original)).slice(0, MAX_ORIGINALS);
+    if (originals.length > 0) {
+      lines.push(`LOGO GỐC (họ nói tới thương hiệu nào dưới đây mà không chỉ đích danh bản nào thì dùng đúng logo gốc đó, KHÔNG hỏi lại): ${originals.map((l) => `${cleanQuoted(l.original!, 60)} = ${l.code}`).join("; ")}.`);
+    }
+    const shown = brands.slice(0, MAX_BRANDS).map((b) => {
+      const logos = [...b.logos]
+        .sort((x, y) => Number(!!y.original) - Number(!!x.original))
+        .slice(0, MAX_LOGOS_PER_BRAND)
+        .map((l) => {
+          const detail = [l.original ? "logo gốc" : "", l.sessions > 0 ? plural(l.sessions, "phiên") : "chưa có phiên", l.lastAt ? `gần nhất ${clock(l.lastAt)}` : "", l.note ? cleanQuoted(l.note, 40) : ""].filter(Boolean).join(", ");
+          return `${l.code} (${detail})`;
+        });
       const more = b.logos.length > MAX_LOGOS_PER_BRAND ? ` và ${b.logos.length - MAX_LOGOS_PER_BRAND} logo khác` : "";
       return `${cleanQuoted(b.name, 60)}: ${logos.join(", ")}${more}`;
     });

@@ -427,7 +427,15 @@ export function BotInGroup({ n }: { n: number }) {
           [
             "Làm logo theo ảnh mẫu",
             <>
-              <Cmd>@Bot theo mẫu</Cmd>, rồi gửi lần lượt ảnh mẫu, ảnh logo, tên khách và thương hiệu <span className="text-neutral-500">(mỗi thứ một tin, tin nào cũng tag bot; logo đã có trong hệ thống thì chỉ cần ảnh mẫu rồi tên thương hiệu; gửi 2 ảnh cùng lúc thì bot hỏi lại ảnh nào là logo)</span>
+              <Cmd>@Bot theo mẫu</Cmd>, rồi gửi lần lượt ảnh mẫu, ảnh logo, tên khách và thương hiệu <span className="text-neutral-500">(mỗi thứ một tin, tin nào cũng tag bot; logo đã có trong hệ thống thì chỉ cần ảnh mẫu rồi tên thương hiệu; gửi 2 ảnh cùng lúc thì bot hỏi lại ảnh nào là logo. Logo được xếp theo bố cục và kiểu chữ của mẫu; cần y nguyên logo thì thêm &quot;giữ nguyên logo&quot;)</span>
+            </>,
+          ],
+          [
+            <>
+              Đặt <B>logo gốc</B> của một thương hiệu
+            </>,
+            <>
+              Gửi ảnh logo (hoặc trả lời vào ảnh đó) rồi nhắn <Cmd>@Bot đây là logo gốc của Cà phê Gió</Cmd> <span className="text-neutral-500">(hoặc làm trên web: thư mục khách → Logo gốc. Từ đó lệnh chỉ nêu tên thương hiệu thì bot dùng luôn logo gốc, không hỏi chọn bản nào; không tốn lượt)</span>
             </>,
           ],
           ["Làm catalog cho khách đã có", <Cmd key="c">@Bot làm catalog cho Cà phê Gió</Cmd>],
@@ -613,6 +621,9 @@ export function WebTasks({ n }: { n: number }) {
       <Steps>
         <li>
           Vào <B>Khách hàng</B> (hoặc <B>Trang chính</B>), mở thư mục khách hàng rồi thư mục thương hiệu, <B>bấm vào logo</B> cần làm. Khách mới thì bấm <B>Khách hàng mới</B>, <B>Thương hiệu mới</B> rồi <B>Tải logo mới</B>; bạn chỉ tải được logo cho khách mình phụ trách.
+        </li>
+        <li>
+          Một thương hiệu có nhiều bản logo thì chỉ định một bản làm <B>logo gốc</B>: bấm vào logo đó rồi bấm <B>Đặt làm logo gốc</B>, hoặc tải thẳng vào thư mục <B>Logo gốc</B> trong thư mục của khách (<MenuPath path={["Khách hàng", "tên khách", "Logo gốc"]} />). Từ đó lệnh gửi bot Zalo chỉ nêu tên thương hiệu thì dùng luôn bản này.
         </li>
         <li>
           Logo <B>dạng nhãn</B> (chữ và biểu tượng nằm trên một tấm nền riêng: nhãn chữ nhật, huy hiệu tròn, khiên...) được hệ thống tự nhận ở lần tạo ảnh đầu tiên, và ảnh mẫu giữ nguyên hình tấm đó. Nếu ảnh ra sai kiểu (logo dạng nhãn mà bị cắt ôm theo chữ, hoặc logo thường mà bị thêm tấm nền), tick hoặc bỏ tick ô <B>Logo đang chọn là dạng nhãn / huy hiệu</B> ngay dưới các logo rồi bấm <B>Tạo lại</B> ở ảnh sai.

@@ -208,7 +208,8 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
       {
         logos: PHOTO_LOGOS,
         khach: str("Tên khách của các logo. Trong nhóm: bỏ trống (hệ thống lấy theo nhóm / thư mục khách)."),
-        thuong_hieu: str("LUÔN BỎ TRỐNG ở bước này: tên của từng logo ghi ở ô ten trong logos. Tham số này dành cho nơi trợ lý không nhìn được ảnh."),
+        thuong_hieu: str("Ở bước này LUÔN BỎ TRỐNG: tên của từng logo ghi ở ô ten trong logos (tham số này dành cho nơi trợ lý không nhìn được ảnh). Chỉ một ngoại lệ: logo_goc = true và họ nói tên thương hiệu thì điền tên thương hiệu đó."),
+        logo_goc: bool('true CHỈ khi họ nói logo đang lưu là LOGO GỐC của thương hiệu ("lưu logo này làm logo gốc của Gió", "đây là logo gốc, lưu lại"): lưu xong hệ thống đánh dấu luôn. Lưu nhiều logo một lúc thì hệ thống hỏi lại logo nào là logo gốc.'),
       },
       ["logos"],
     ),
@@ -221,6 +222,7 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
       khi_dung: [
         'Họ gửi ảnh logo (một hay nhiều ảnh, hoặc một ảnh có nhiều logo) và CHỈ nhờ lưu: "lưu lại logo này", "lưu các logo này vào thư mục khách", "đây là logo mẫu của khách, em lưu lại", "lưu logo này và logo bên dưới, thương hiệu Gió Sport"',
         'Họ gửi logo để dùng SAU ("lưu trước, khi nào cần anh bảo làm"), chưa muốn tốn lượt làm catalog',
+        'Họ gửi ảnh CHỤP một logo và bảo đó là logo gốc ("đây là logo gốc của Gió, lưu lại"): logo_goc = true, thuong_hieu = tên đó',
       ],
       khong_dung: [
         "Họ nhờ LÀM catalog, lên chất liệu, thiết kế hay gắn lên sản phẩm: dùng lệnh tạo ảnh tương ứng (tao_catalog, tao_catalog_tu_anh_chup, tao_logo_theo_mau, gan_logo_len_san_pham). Các lệnh đó tự lưu logo, không cần lưu trước",
@@ -248,6 +250,44 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
           noi: "(gửi 2 ảnh chụp hai nhãn khác nhau) lưu 2 logo này vào thư mục khách giúp em",
           goi: { logos: [{ anh: 1, ten: "Gió Tea", mo_ta: "...", bo_qua: "..." }, { anh: 2, ten: "Gió House", mo_ta: "...", bo_qua: "..." }] },
         },
+        {
+          noi: "(gửi ảnh chụp một nhãn) đây là logo gốc của Gió Bakery, lưu lại giúp anh",
+          goi: { logos: [{ anh: 1, ten: "Gió Bakery", mo_ta: "...", bo_qua: "..." }], logo_goc: true, thuong_hieu: "Gió Bakery" },
+        },
+      ],
+    },
+  },
+  {
+    name: "dat_logo_goc",
+    title: "Đặt (hoặc bỏ) LOGO GỐC của một thương hiệu",
+    description:
+      "Đánh dấu một logo là LOGO GỐC của thương hiệu trong thư mục khách. Từ đó lệnh nào nói tới thương hiệu ấy mà không chỉ đích danh biến thể (làm logo theo mẫu, catalog, gắn lên sản phẩm) đều dùng logo gốc, không hỏi lại chọn bản nào. Không tạo ảnh mới, không tốn lượt. Logo chỉ bằng ảnh reply / ảnh gửi kèm lời nhắn (logo bỏ trống), hoặc bằng mã / tên (logo). Ảnh gửi kèm mà chưa lưu thì hệ thống lưu NGUYÊN ảnh thành logo rồi đánh dấu. Trợ lý tự trả lời sau khi làm xong.",
+    inputSchema: obj({
+      logo: str('Mã L hoặc tên logo họ chỉ ("Gió Coffee chữ ký"). Họ reply vào ảnh logo hay ảnh kết quả, hoặc gửi ảnh logo kèm lời nhắn: BỎ TRỐNG.'),
+      thuong_hieu: str('Tên thương hiệu họ nói ("logo gốc của Gió Coffee" → "Gió Coffee"): tên chung của thương hiệu, không phải tên biến thể. Họ không nói thì bỏ trống.'),
+      bo: bool('true CHỈ khi họ bảo BỎ đánh dấu logo gốc ("bỏ logo gốc của Gió").'),
+    }),
+    annotations: WRITES,
+    _meta: {
+      nhom: "sau_tao_anh",
+      ton_luot: "Không tốn lượt.",
+      can_anh: "Không cần khi họ nêu tên hay mã logo. Chỉ vào ảnh thì là ảnh đang được reply, hoặc ảnh vừa gửi mà họ gọi là \"logo này\", \"ảnh này\".",
+      khi_dung: [
+        '"Đây là logo gốc của Gió", "đặt logo này làm logo gốc", "lấy ảnh này làm logo gốc cho Gió Coffee"',
+        '"Logo gốc của Gió Coffee là bản chữ ký", "từ giờ dùng bản khiên làm logo gốc nhé"',
+        '"Bỏ logo gốc của Gió"',
+      ],
+      khong_dung: [
+        "Ảnh là ảnh CHỤP logo thật (nhãn, tem, có nền, vật thừa) cần cắt và vẽ lại: luu_logo với logo_goc = true",
+        "Họ chỉ NHỜ LÀM bằng logo gốc (\"làm logo gốc theo mẫu này\", \"gắn logo gốc lên áo\"): gọi lệnh làm tương ứng (tao_logo_theo_mau, gan_logo_len_san_pham), không đánh dấu gì",
+        'Họ sửa TÊN thương hiệu trợ lý đọc sai ("tên đúng là X"): sua_thuong_hieu',
+        "Họ hỏi logo gốc là logo nào: chuyen_tro_ly",
+      ],
+      vi_du: [
+        { noi: "(reply vào ảnh một logo) đây là logo gốc của Gió", goi: { thuong_hieu: "Gió" } },
+        { noi: "logo gốc của Gió Coffee là bản chữ ký nhé", goi: { logo: "Gió Coffee chữ ký", thuong_hieu: "Gió Coffee" } },
+        { noi: "(gửi một tệp logo sạch) đặt logo này làm logo gốc", goi: {} },
+        { noi: "bỏ logo gốc của Gió đi", goi: { thuong_hieu: "Gió", bo: true } },
       ],
     },
   },
@@ -404,10 +444,10 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
     name: "tao_logo_theo_mau",
     title: "Làm logo theo ảnh mẫu tham chiếu",
     description:
-      "Vẽ logo của khách thành một TẤM LOGO THÀNH PHẨM đúng kiểu của một ẢNH MẪU tham chiếu (ảnh chụp tấm logo, nhãn, bảng hiệu của nơi khác mà khách thích kiểu làm). Mặc định là LÀM THEO THIẾT KẾ của mẫu: lấy loại tấm, chất liệu của mẫu VÀ sắp xếp lại logo theo bố cục của mẫu (tên nằm chỗ tên của mẫu, biểu tượng nằm chỗ biểu tượng của mẫu, giữ sọc, chấm, đường kẻ của mẫu), vẫn đúng tên và nhận ra thương hiệu. Hệ thống tự lấy ảnh trong cuộc chat: logo ĐÃ CÓ thì Ảnh 1 là mẫu; logo MỚI thì cần hai ảnh, mặc định ảnh gửi SAU CÙNG (Ảnh 1) là logo và ảnh gửi trước (Ảnh 2) là mẫu. Thiếu ảnh hoặc thiếu tên thì hệ thống giữ phần đã có và tự hỏi phần còn thiếu. Ca hay gặp: họ gửi MỘT LƯỢT HAI ẢNH (một ảnh logo, một ảnh mẫu) rồi nhắn một câu ngắn; đó là logo MỚI làm theo mẫu, cả hai ảnh đều phải được dùng.",
+      "Vẽ logo của khách thành một TẤM LOGO THÀNH PHẨM đúng kiểu của một ẢNH MẪU tham chiếu (ảnh chụp tấm logo, nhãn, bảng hiệu của nơi khác mà khách thích kiểu làm). Mặc định là LÀM THEO THIẾT KẾ của mẫu: lấy loại tấm, chất liệu của mẫu VÀ sắp xếp lại logo theo bố cục của mẫu (tên nằm chỗ tên của mẫu, biểu tượng nằm chỗ biểu tượng của mẫu, giữ sọc, chấm, đường kẻ của mẫu), chữ trong logo viết theo KIỂU CHỮ của mẫu, chỉ giữ nội dung chữ và biểu tượng, vẫn nhận ra thương hiệu. Thương hiệu đã đánh dấu LOGO GỐC (ghi trong hồ sơ thư mục khách) mà họ chỉ nêu tên thương hiệu thì hệ thống lấy logo gốc: gọi luôn, KHÔNG hỏi họ chọn biến thể; chỉ khi họ chỉ đích danh một biến thể mới dùng biến thể đó. Hệ thống tự lấy ảnh trong cuộc chat: logo ĐÃ CÓ thì Ảnh 1 là mẫu; logo MỚI thì cần hai ảnh, mặc định ảnh gửi SAU CÙNG (Ảnh 1) là logo và ảnh gửi trước (Ảnh 2) là mẫu. Thiếu ảnh hoặc thiếu tên thì hệ thống giữ phần đã có và tự hỏi phần còn thiếu. Ca hay gặp: họ gửi MỘT LƯỢT HAI ẢNH (một ảnh logo, một ảnh mẫu) rồi nhắn một câu ngắn; đó là logo MỚI làm theo mẫu, cả hai ảnh đều phải được dùng.",
     inputSchema: obj({
       logo: str(
-        "Logo ĐÃ CÓ: mã L hoặc tên thương hiệu, CHỈ điền khi chính người ra lệnh nêu tên hay mã đó trong lời họ; khi đó Ảnh 1 là ảnh mẫu. Logo cần làm là một trong các ảnh vừa gửi: BỎ TRỐNG, kể cả khi thư mục khách đã có logo khác hoặc trợ lý vừa làm một logo khác trong nhóm.",
+        "Logo ĐÃ CÓ: mã L hoặc tên thương hiệu, CHỈ điền khi chính người ra lệnh nêu tên hay mã đó trong lời họ; khi đó Ảnh 1 là ảnh mẫu. Thương hiệu đã đánh dấu LOGO GỐC thì điền đúng tên thương hiệu họ nói, không tự chọn hộ một biến thể. Logo cần làm là một trong các ảnh vừa gửi: BỎ TRỐNG, kể cả khi thư mục khách đã có logo khác hoặc trợ lý vừa làm một logo khác trong nhóm.",
       ),
       khach: str("Tên khách của logo mới. Trong nhóm: bỏ trống."),
       thuong_hieu: str("Tên thương hiệu của logo mới, chỉ điền khi họ nói rõ hoặc tên viết rõ trên ảnh logo."),
@@ -419,10 +459,13 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
         'Logo mới với HAI ảnh: bạn NHÌN hai ảnh rồi điền cho đúng. Ảnh 1 (mới nhất) là LOGO, Ảnh 2 là MẪU → false. Ảnh 1 là MẪU, Ảnh 2 là LOGO → true. Cách nhận: LOGO thường là bản vẽ phẳng (tệp thiết kế, nền trơn, nét sạch); MẪU là ảnh CHỤP một tấm thành phẩm (nhãn, tem, huy hiệu, bảng hiệu) mang hình của nơi khác. Cả hai đều là ảnh chụp thì theo lời họ: "làm A giống / tương tự / theo kiểu B" thì B là mẫu; "hình 1", "hình 2" là thứ tự HỌ gửi, ghi ở nhãn từng ảnh. Điền rõ true hoặc false thì hệ thống làm luôn; bỏ trống khi không phân biệt được (hệ thống sẽ gửi lại ảnh để họ kiểm).',
       ),
       mo_ta_mau: str(
-        "Tả TẤM MẪU bạn nhìn thấy trong ảnh mẫu, để AI tạo ảnh không nhìn nhầm khi ảnh chụp nhỏ, mờ hoặc lẫn vật khác. Ba ý, theo thứ tự: (1) cái tấm: loại tấm và chất liệu (nhựa dẻo, kim loại, da, vải dệt, thêu...), bề mặt (vân carbon, nhám, bóng), màu nền, hình được làm bằng cách nào và màu gì (in, ép nổi, khắc), hình dáng, góc, viền; (2) BỐ CỤC: tên thương hiệu nằm đâu, biểu tượng nằm đâu và to nhỏ ra sao, có họa tiết gì ở đâu (sọc, chấm bi, đường kẻ, dòng chữ nhỏ); (3) những thứ trong ảnh KHÔNG thuộc tấm mẫu (miếng lót, tờ giấy, mặt bàn, tay người). Không chép tên hay chữ của hãng trên mẫu. Tối đa 500 ký tự. Không nhìn rõ thì bỏ trống, đừng đoán.",
+        "Tả TẤM MẪU bạn nhìn thấy trong ảnh mẫu, để AI tạo ảnh không nhìn nhầm khi ảnh chụp nhỏ, mờ hoặc lẫn vật khác. Ba ý, theo thứ tự: (1) cái tấm: loại tấm và chất liệu (nhựa dẻo, kim loại, da, vải dệt, thêu...), bề mặt (vân carbon, nhám, bóng), màu nền, hình được làm bằng cách nào và màu gì (in, ép nổi, khắc), hình dáng, góc, viền; (2) BỐ CỤC: tên thương hiệu nằm đâu, biểu tượng nằm đâu và to nhỏ ra sao, có họa tiết gì ở đâu (sọc, chấm bi, đường kẻ, dòng chữ nhỏ), KIỂU CHỮ của tên (in đậm không chân, viết tay, chữ giãn cách...); (3) những thứ trong ảnh KHÔNG thuộc tấm mẫu (miếng lót, tờ giấy, mặt bàn, tay người). Không chép tên hay chữ của hãng trên mẫu. Tối đa 500 ký tự. Không nhìn rõ thì bỏ trống, đừng đoán.",
       ),
       giu_nguyen_logo: bool(
-        'true CHỈ khi họ dặn giữ nguyên logo, không đổi bố cục logo ("giữ nguyên logo", "chỉ đổi chất liệu thôi", "logo để y như cũ"): khi đó chỉ lấy loại tấm và chất liệu của mẫu, logo in nguyên vẹn. Bỏ trống = làm theo thiết kế của mẫu (sắp xếp lại logo theo bố cục của mẫu).',
+        'true CHỈ khi họ dặn giữ nguyên logo, không đổi bố cục hay phông chữ của logo ("giữ nguyên logo", "chỉ đổi chất liệu thôi", "logo để y như cũ", "giữ đúng font chữ"): khi đó chỉ lấy loại tấm và chất liệu của mẫu, logo in nguyên vẹn. Bỏ trống = làm theo thiết kế của mẫu (sắp xếp lại logo theo bố cục và kiểu chữ của mẫu).',
+      ),
+      logo_moi: bool(
+        'true CHỈ khi ảnh logo họ vừa gửi chính là logo cần dùng ("logo này", "logo mới", "lấy ảnh này làm logo"): hệ thống lấy đúng ảnh đó, không thay bằng logo gốc đã lưu. Bỏ trống khi họ chỉ nêu tên thương hiệu.',
       ),
     }),
     annotations: CREATES,

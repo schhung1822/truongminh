@@ -286,7 +286,7 @@ export async function submitImage(imageId: string): Promise<void> {
     }
 
     const pinterestPinIds = img.kind === "DESIGN" ? getStyleRefPinIds(snapshot) : [];
-    // Logo theo mẫu tham chiếu (D146): ảnh mẫu người dùng tải lên là ảnh tham chiếu số 2, ngay sau logo
+    // Logo theo mẫu tham chiếu (D146): ảnh mẫu người dùng tải lên là ảnh tham chiếu số 2, ngay sau logo (kiểu biến tấu D211 gửi mẫu trước)
     const sampleRef = img.kind === "DESIGN" ? snapshot.design?.refLogo : undefined;
     // Ảnh gộp (D192): nhiều logo của một khách vẽ chung một ảnh, mỗi logo là một ảnh tham chiếu, theo đúng thứ tự đã ghi.
     // Ảnh ghép nhiều kiểu (D193) và bộ "mỗi logo một ảnh" (D205) cũng lấy logo ghi trong bản chụp: một phiên có thể mỗi ảnh một logo khác nhau.
@@ -366,8 +366,10 @@ export async function submitImage(imageId: string): Promise<void> {
       if (ordered.some((l) => !l)) throw new NoReferenceError("logo", groupLogoIds.length > 1 ? "Một logo của ảnh gộp đã bị xóa. Hãy bấm Tạo lại để vẽ với các logo còn lại." : "Logo của ảnh này đã bị xóa nên không vẽ lại được.");
       logoUrls = await Promise.all(ordered.map((l) => ensureLogoUrl(l!)));
     }
-    // ảnh 1 là logo (ảnh gộp: các logo), (ảnh mẫu tham chiếu nếu là logo theo mẫu), sau đó theo đúng thứ tự ô, cuối cùng (các) ảnh phong cách tham khảo nếu có
-    await send([...logoUrls, ...sampleUrls, ...refUrls(materialUrls, 0, materialUrls.length), ...styleRefUrls]);
+    // ảnh 1 là logo (ảnh gộp: các logo), (ảnh mẫu tham chiếu nếu là logo theo mẫu), sau đó theo đúng thứ tự ô, cuối cùng (các) ảnh phong cách tham khảo nếu có.
+    // Riêng kiểu biến tấu theo mẫu (D211): lời dặn coi ảnh mẫu là ảnh 1 (tấm để sửa), logo là ảnh 2.
+    const artwork = sampleRef?.sampleFirst ? [...sampleUrls, ...logoUrls] : [...logoUrls, ...sampleUrls];
+    await send([...artwork, ...refUrls(materialUrls, 0, materialUrls.length), ...styleRefUrls]);
   } catch (e) {
     if (e instanceof ProviderRateLimitError) {
       // kie.ai báo gửi quá nhanh: cả hệ thống nghỉ một lúc, ảnh này chờ lâu dần rồi gửi lại (không tính lần thử lại)

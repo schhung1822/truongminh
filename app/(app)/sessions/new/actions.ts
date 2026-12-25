@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { standaloneDesignLabel } from "@/lib/jobs/ai-state";
 import { readSessionMode } from "@/lib/jobs/session-mode";
+import { suggestOriginalName } from "@/lib/logos/original-name";
 import { canEditCustomer } from "@/lib/permissions";
 import { fileUrl } from "@/lib/storage";
 
@@ -25,7 +26,11 @@ export type LogoOption = {
   note: string | null;
   /** logo dạng huy hiệu/bảng (có nền + khung viền riêng): chất liệu khắc giữ nguyên hình bảng, xem docs/DECISIONS.md D113 */
   isBadge: boolean;
+  /** LOGO GỐC của thương hiệu nào (D211); null = logo thường */
+  originalOfBrand: string | null;
 };
+/** Một logo gốc trong thư mục "Logo gốc" của khách (D211), kèm thư mục thương hiệu đang chứa nó. */
+export type OriginalLogoOption = LogoOption & { originalOfBrand: string; brandId: string; brandName: string };
 
 const customerSchema = z.object({
   name: z.string().trim().min(1, "Vui lòng nhập tên khách hàng.").max(150),
@@ -52,18 +57,19 @@ export async function createCustomerAction(
   return { customer: { id: c.id, name: c.name, phone: c.phone, ownerName: user.name, editable: true, brandCount: 0 } };
 }
 
-/** Các thư mục thương hiệu của một khách, kèm số món đang có trong thư mục Yêu thích của khách đó (D190). */
-export async function listBrandsAction(customerId: string): Promise<{ error?: string; brands?: BrandOption[]; favoriteCount?: number }> {
+/** Các thư mục thương hiệu của một khách, kèm số món trong thư mục Yêu thích (D190) và số logo gốc (D211) của khách đó. */
+export async function listBrandsAction(customerId: string): Promise<{ error?: string; brands?: BrandOption[]; favoriteCount?: number; originalCount?: number }> {
   await requireUser();
-  const [brands, favoriteCount] = await Promise.all([
+  const [brands, favoriteCount, originalCount] = await Promise.all([
     db.brand.findMany({
       where: { customerId },
       orderBy: { createdAt: "desc" },
       include: { _count: { select: { logos: true } } },
     }),
     db.customerFavorite.count({ where: { customerId } }),
+    db.logo.count({ where: { originalOfBrand: { not: null }, brand: { customerId } } }),
   ]);
-  return { brands: brands.map((b) => ({ id: b.id, name: b.name, logoCount: b._count.logos })), favoriteCount };
+  return { brands: brands.map((b) => ({ id: b.id, name: b.name, logoCount: b._count.logos })), favoriteCount, originalCount };
 }
 
 export async function createBrandAction(
@@ -83,10 +89,19 @@ export async function createBrandAction(
   return { brand: { id: b.id, name: b.name, logoCount: 0 } };
 }
 
-export async function listLogosAction(brandId: string): Promise<{ error?: string; logos?: LogoOption[] }> {
+/**
+ * Logo của một thư mục thương hiệu, logo gốc đứng đầu (D211). `originalName` = tên thương hiệu gợi ý khi đánh dấu logo gốc cho
+ * một logo trong thư mục này (ví dụ thư mục "Gió Coffee khiên" cạnh "Gió Coffee chữ ký" → "Gió Coffee").
+ */
+export async function listLogosAction(brandId: string): Promise<{ error?: string; logos?: LogoOption[]; originalName?: string }> {
   await requireUser();
-  const logos = await db.logo.findMany({ where: { brandId }, orderBy: { createdAt: "desc" } });
+  const [logos, brand] = await Promise.all([
+    db.logo.findMany({ where: { brandId }, orderBy: { createdAt: "desc" } }),
+    db.brand.findUnique({ where: { id: brandId }, select: { name: true, customer: { select: { brands: { where: { id: { not: brandId } }, select: { name: true } } } } } }),
+  ]);
+  logos.sort((a, b) => Number(!!b.originalOfBrand) - Number(!!a.originalOfBrand));
   return {
+    originalName: brand ? suggestOriginalName(brand.name, brand.customer.brands.map((b) => b.name).filter((n) => n !== brand.name)) : undefined,
     logos: logos.map((l) => ({
       id: l.id,
       url: fileUrl(l.normalizedPath)!,
@@ -94,6 +109,7 @@ export async function listLogosAction(brandId: string): Promise<{ error?: string
       height: l.height,
       note: l.note,
       isBadge: l.isBadge,
+      originalOfBrand: l.originalOfBrand,
     })),
   };
 }

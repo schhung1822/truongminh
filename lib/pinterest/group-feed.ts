@@ -12,7 +12,7 @@ import { getChatClient } from "@/lib/zalo";
 import { logIssue } from "@/lib/zalo/agent/issues";
 import { runFeedAlbums, startTaskWatch } from "@/lib/zalo/agent/tasks";
 import { getZaloSettings, type ZaloSettings } from "@/lib/zalo/settings";
-import { FEED_MAX_LOGOS_PER_GROUP, feedBudget, feedSkipReason, pickFeedLogos, staleReason } from "./group-feed-plan";
+import { feedBudget, feedSkipReason, pickFeedLogos, staleReason } from "./group-feed-plan";
 import { feedImagesLast24h, settleFeed } from "./group-feed-settle";
 import { fetchPinJpeg } from "./pin-image";
 
@@ -146,9 +146,10 @@ async function startRow(row: Row, ctx: RunContext): Promise<number> {
   // tài khoản Zalo chưa kết nối: vẽ xong cũng không gửi được, chờ kết nối lại (dòng quá 24 giờ thì tự bỏ)
   if (!(await getChatClient(contact.chatId))) return 0;
 
+  // mọi logo của thư mục (không chỉ vài logo mới nhất): logo gốc của thương hiệu được ưu tiên dù đã cũ (D211)
   const brands = await db.brand.findMany({
     where: { customerId: contact.customerId! },
-    select: { id: true, name: true, logos: { orderBy: { createdAt: "desc" }, take: FEED_MAX_LOGOS_PER_GROUP, select: { id: true, createdAt: true, width: true, height: true } } },
+    select: { id: true, name: true, logos: { orderBy: { createdAt: "desc" }, select: { id: true, createdAt: true, width: true, height: true, originalOfBrand: true } } },
   });
   const picked = pickFeedLogos(brands);
   if (picked.length === 0) {

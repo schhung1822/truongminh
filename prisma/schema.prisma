@@ -394,6 +394,9 @@ model Logo {
   isBadge        Boolean   @default(false)
   // lúc hình dạng logo được chốt (AI xem ảnh lần đầu dùng logo, hoặc người dùng tick / bỏ tick); null = chưa ai xét, lần tạo ảnh tới AI sẽ xét (D191)
   badgeCheckedAt DateTime?
+  // LOGO GỐC của một thương hiệu (D211): giá trị là tên thương hiệu đó ("Gió Coffee"), null = logo thường. Người dùng chỉ định trên web
+  // hoặc ra lệnh cho bot; mỗi khách, mỗi tên thương hiệu chỉ có một logo gốc (lib/logos/original.ts giữ điều này)
+  originalOfBrand String?  @db.VarChar(150)
   kieUrl         String?   @db.VarChar(1000)
   kieExpiresAt   DateTime?
   createdById    String

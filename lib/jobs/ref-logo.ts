@@ -6,6 +6,8 @@ import { db } from "@/lib/db";
 import { MAX_DESIGN_IMAGES, MAX_VARIANTS, MIN_VARIANTS } from "@/lib/design/assign";
 import { EXTRA_TEXT_MAX, MIX_NOTE_MAX, MIX_PIECES_MAX, mixAssignments, PIECES_PICK_MAX } from "@/lib/design/pieces";
 import { groupAspect, isRefColorSource, pieceAspect, refLogoImagesPerLogo, validateRefLogoRequest, type RefColorSource } from "@/lib/design/reference";
+import { listOriginalLogos } from "@/lib/logos/original";
+import { originalFor, type NamedLogo } from "@/lib/logos/original-name";
 import { REF_GROUP_MAX_LOGOS, renderRefLogoGroupPrompt, renderRefLogoMixPrompt, renderRefLogoPrompt, type RefLogoMaterial } from "@/lib/prompts/reference";
 import { getSettings, type Settings } from "@/lib/settings";
 import { getStorage } from "@/lib/storage";
@@ -35,6 +37,17 @@ export const REF_STYLE_NAME = "Theo mẫu tham chiếu";
 export const SAMPLE_MATERIAL_TITLE = "Chất liệu theo mẫu";
 
 type MaterialRow = RefLogoMaterial & { id: string; code: string; name: string; groupName: string; referencePath: string | null };
+
+type PrintedLogo = { id: string; originalOfBrand?: string | null; brand: { name: string; customerId: string } };
+
+/**
+ * Tên để AI viết lên tấm ở kiểu biến tấu: logo gốc, hoặc biến thể cùng họ với một logo gốc (D211), thì đúng tên thương hiệu của logo
+ * gốc ("Gió Coffee", không phải tên thư mục "Gió Coffee chữ ký"); còn lại là tên thư mục của nó.
+ */
+async function printedBrands(customerId: string): Promise<(logo: PrintedLogo) => string> {
+  const originals = await listOriginalLogos(customerId);
+  return (logo) => originalFor<NamedLogo>({ id: logo.id, brandName: logo.brand.name, originalOfBrand: logo.originalOfBrand ?? null }, originals)?.originalOfBrand ?? logo.brand.name;
+}
 
 /** Dựng dữ liệu MỘT ảnh logo theo mẫu: một logo + (có thể) một chất liệu + phương án thứ mấy. Dùng cho tạo mới và tạo lại. */
 export function buildRefLogoImage(input: {
@@ -70,7 +83,7 @@ export function buildRefLogoImage(input: {
       productType: "",
       styleName: input.variants > 1 ? `${REF_STYLE_NAME} · phương án ${input.variantIndex + 1}` : REF_STYLE_NAME,
       note: input.note,
-      refLogo: { samplePath: input.samplePath, colorFrom: input.colorFrom, ...(restyle ? { restyle: true } : {}), ...(input.logoId ? { logoIds: [input.logoId] } : {}) },
+      refLogo: { samplePath: input.samplePath, colorFrom: input.colorFrom, ...(restyle ? { restyle: true, sampleFirst: true } : {}), ...(input.logoId ? { logoIds: [input.logoId] } : {}) },
     },
   };
 
@@ -106,7 +119,7 @@ export async function createRefLogoSessions(
   if (invalid) return { error: invalid };
 
   const [logoRows, materialRows, settings] = await Promise.all([
-    db.logo.findMany({ where: { id: { in: logoIds } }, select: { id: true, brandId: true, width: true, height: true, brand: { select: { name: true } } } }),
+    db.logo.findMany({ where: { id: { in: logoIds } }, select: { id: true, brandId: true, width: true, height: true, originalOfBrand: true, brand: { select: { name: true, customerId: true } } } }),
     materialIds.length > 0 ? db.material.findMany({ where: { id: { in: materialIds }, isActive: true, referencePath: { not: null } } }) : [],
     getSettings(),
   ]);
@@ -127,12 +140,13 @@ export async function createRefLogoSessions(
   if (quotaError) return { error: quotaError };
 
   const slots: (typeof materials[number] | null)[] = materials.length > 0 ? materials : [null];
+  const printed = input.restyle ? await printedBrands(logos[0].brand.customerId) : null;
   const plans: { logoId: string; built: BuiltImage[] }[] = [];
   for (const logo of logos) {
     const built: BuiltImage[] = [];
     for (const material of slots) {
       for (let v = 0; v < input.variants; v++) {
-        const r = buildRefLogoImage({ logo, material, variantIndex: v, variants: input.variants, imageNumber: built.length + 1, samplePath: input.samplePath, colorFrom, note, settings, restyle: input.restyle, brandName: logo.brand.name });
+        const r = buildRefLogoImage({ logo, material, variantIndex: v, variants: input.variants, imageNumber: built.length + 1, samplePath: input.samplePath, colorFrom, note, settings, restyle: input.restyle, brandName: printed?.(logo) });
         if ("error" in r) return { error: r.error };
         built.push(r.data);
       }
@@ -181,7 +195,7 @@ export async function createRefLogoRestyleSetSession(
   if (logoIds.length > REF_GROUP_MAX_LOGOS) return { error: `Một bộ tối đa ${REF_GROUP_MAX_LOGOS} logo.` };
 
   const [rows, settings] = await Promise.all([
-    db.logo.findMany({ where: { id: { in: logoIds } }, select: { id: true, brandId: true, width: true, height: true, brand: { select: { name: true, customerId: true } } } }),
+    db.logo.findMany({ where: { id: { in: logoIds } }, select: { id: true, brandId: true, width: true, height: true, originalOfBrand: true, brand: { select: { name: true, customerId: true } } } }),
     getSettings(),
   ]);
   const logos = logoIds.map((id) => rows.find((l) => l.id === id)).filter((l): l is NonNullable<typeof l> => !!l);
@@ -193,9 +207,10 @@ export async function createRefLogoRestyleSetSession(
   const quotaError = await assertQuota(user, logos.length);
   if (quotaError) return { error: quotaError };
 
+  const printed = await printedBrands(logos[0].brand.customerId);
   const built: BuiltImage[] = [];
   for (const [i, logo] of logos.entries()) {
-    const r = buildRefLogoImage({ logo, material: null, variantIndex: 0, variants: 1, imageNumber: i + 1, samplePath: input.samplePath, colorFrom, note: "", settings, restyle: true, brandName: logo.brand.name, logoId: logo.id });
+    const r = buildRefLogoImage({ logo, material: null, variantIndex: 0, variants: 1, imageNumber: i + 1, samplePath: input.samplePath, colorFrom, note: "", settings, restyle: true, brandName: printed(logo), logoId: logo.id });
     if ("error" in r) return { error: r.error };
     built.push(r.data);
   }
@@ -492,15 +507,16 @@ export async function rebuildRefLogoImage(old: {
   // bộ "mỗi logo một ảnh" (D205): ảnh ghi đúng một logo của riêng nó, có thể không phải logo của phiên
   const ownId = !groupIds && ref.logoIds?.length === 1 ? ref.logoIds[0] : null;
   const [session, material, settings, own] = await Promise.all([
-    db.consultSession.findUnique({ where: { id: old.sessionId }, select: { note: true, variantsPerMaterial: true, logo: { select: { width: true, height: true, brand: { select: { name: true } } } } } }),
+    db.consultSession.findUnique({ where: { id: old.sessionId }, select: { note: true, variantsPerMaterial: true, logo: { select: { id: true, width: true, height: true, originalOfBrand: true, brand: { select: { name: true, customerId: true } } } } } }),
     old.materialId ? db.material.findUnique({ where: { id: old.materialId } }) : null,
     getSettings(),
-    ownId ? db.logo.findUnique({ where: { id: ownId }, select: { width: true, height: true, brand: { select: { name: true } } } }) : null,
+    ownId ? db.logo.findUnique({ where: { id: ownId }, select: { id: true, width: true, height: true, originalOfBrand: true, brand: { select: { name: true, customerId: true } } } }) : null,
   ]);
   if (!session) return { error: "Không còn dữ liệu để tạo lại ảnh này." };
   if (old.materialId && !material) return { error: "Chất liệu của ảnh này đã bị xóa." };
   if (ownId && !own) return { error: "Logo của ảnh này đã bị xóa nên không tạo lại được." };
   const logo = own ?? session.logo;
+  const printed = ref.restyle ? await printedBrands(logo.brand.customerId) : null;
 
   const built = buildRefLogoImage({
     logo,
@@ -513,7 +529,7 @@ export async function rebuildRefLogoImage(old: {
     note: session.note ?? "",
     settings,
     restyle: ref.restyle,
-    brandName: logo.brand.name,
+    brandName: printed?.(logo),
     ...(ownId ? { logoId: ownId } : {}),
   });
   if ("error" in built) return built;

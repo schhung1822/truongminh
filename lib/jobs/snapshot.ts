@@ -64,6 +64,11 @@ export type LayoutSnapshot = {
       colorFrom: "sample" | "logo";
       /** BIẾN TẤU THEO MẪU (D204): logo được sắp xếp lại theo bố cục của mẫu thay vì giữ nguyên; "Tạo lại" giữ đúng kiểu này */
       restyle?: boolean;
+      /**
+       * D211: lời dặn biến tấu coi ảnh 1 là tấm mẫu, ảnh 2 là logo, nên gửi AI ảnh MẪU trước logo. Ảnh biến tấu tạo trước đó
+       * không có cờ này: lời dặn đã lưu của nó vẫn đánh số logo trước, mẫu sau.
+       */
+      sampleFirst?: boolean;
       /** ảnh gộp (D192) và ảnh ghép nhiều kiểu (D193): các logo vẽ trong ảnh. Bộ "mỗi logo một ảnh" (D205): đúng MỘT logo, có thể không phải logo của phiên. Đọc bằng getRefLogoOwnIds(). */
       logoIds?: string[];
       /**

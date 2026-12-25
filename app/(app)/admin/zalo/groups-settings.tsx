@@ -231,7 +231,7 @@ export function GroupsSettings({ initial, tokenSet }: { initial: ZaloSettings; t
               <option value="keep">Giữ nguyên logo, chỉ lấy tấm và chất liệu của mẫu</option>
             </NativeSelect>
             <p className="text-xs text-muted-foreground">
-              Làm theo thiết kế của mẫu: tên của khách nằm vào chỗ tên trên mẫu, biểu tượng nằm vào chỗ biểu tượng trên mẫu, giữ các sọc, chấm, đường kẻ của mẫu; tên viết theo tên thương hiệu đã lưu. Khi đó nhóm có nhiều logo thì mỗi logo một ảnh
+              Làm theo thiết kế của mẫu: tên của khách nằm vào chỗ tên trên mẫu và viết bằng kiểu chữ của mẫu (logo chỉ cho nội dung chữ và biểu tượng), biểu tượng nằm vào chỗ biểu tượng trên mẫu, giữ các sọc, chấm, đường kẻ của mẫu; tên viết theo tên thương hiệu đã lưu. Khi đó nhóm có nhiều logo thì mỗi logo một ảnh
               (mỗi ảnh tính một lượt), gửi chung một album. Pin chụp nhiều mẫu vẫn giữ nguyên logo. Cũng áp dụng cho bài chăm sóc mang logo của khách.
             </p>
           </div>

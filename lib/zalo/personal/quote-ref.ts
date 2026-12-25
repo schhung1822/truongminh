@@ -34,12 +34,22 @@ export function cleanQuoted(raw: string, max: number): string {
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }
 
+/**
+ * Mã tin ở dạng chữ số. zca-js đọc tin bằng json-bigint nên số trên 15 chữ số (mã tin Zalo) tới dưới dạng đối tượng BigNumber,
+ * không phải số hay chữ; `toFixed()` của nó vẫn đúng từng chữ số. Số thường đã vượt giới hạn chính xác thì bỏ.
+ */
+function idText(v: unknown): string | null {
+  if (typeof v === "number") return Number.isSafeInteger(v) && v > 0 ? String(v) : null;
+  const big = v && typeof v === "object" ? (v as { toFixed?: () => string }) : null;
+  const s = typeof v === "string" ? v : typeof big?.toFixed === "function" ? big.toFixed() : "";
+  return /^\d{1,24}$/.test(s) ? s : null;
+}
+
 export function readQuoteRef(raw: unknown): QuoteRef | null {
   if (!raw || typeof raw !== "object") return null;
   const q = raw as Record<string, unknown>;
 
-  const id = q.globalMsgId;
-  const msgId = typeof id === "string" && /^\d{1,24}$/.test(id) ? id : typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? String(id) : null;
+  const msgId = idText(q.globalMsgId);
   const ts = typeof q.ts === "number" && Number.isFinite(q.ts) && q.ts > 0 ? q.ts : typeof q.ts === "string" && /^\d{1,16}$/.test(q.ts) ? Number(q.ts) : null;
   const owner = typeof q.ownerId === "string" ? q.ownerId.trim() : typeof q.ownerId === "number" ? String(q.ownerId) : "";
   const ownerId = owner && owner !== "0" ? owner.slice(0, 100) : null;

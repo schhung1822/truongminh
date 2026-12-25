@@ -66,12 +66,17 @@ async function together(ids: string[]): Promise<boolean> {
   return rows.length === 2 && sentTogether(rows[0].createdAt, rows[1].createdAt);
 }
 
-/** Thương hiệu đã có đúng tên này (chỉ một); có nêu khách thì phải đúng khách. */
+/** Thương hiệu đã có đúng tên này (chỉ một); có nêu khách thì phải đúng khách. Tên đã đánh dấu logo gốc (D211) cũng là thương hiệu đã có. */
 async function brandByName(name: string, customer?: string): Promise<{ name: string; customer: string } | null> {
   const squash = (v: string) => fold(v).replace(/\s+/g, "");
-  const rows = await db.brand.findMany({ where: { name }, take: 5, select: { name: true, customer: { select: { name: true } } } });
-  const hits = rows.filter((b) => squash(b.name) === squash(name) && (!customer || squash(b.customer.name) === squash(customer)));
-  return hits.length === 1 ? { name: hits[0].name, customer: hits[0].customer.name } : null;
+  const [rows, originals] = await Promise.all([
+    db.brand.findMany({ where: { name }, take: 5, select: { name: true, customer: { select: { name: true } } } }),
+    db.logo.findMany({ where: { originalOfBrand: name }, take: 5, select: { originalOfBrand: true, brand: { select: { customer: { select: { name: true } } } } } }),
+  ]);
+  const all = [...originals.map((l) => ({ name: l.originalOfBrand!, customer: l.brand.customer.name })), ...rows.map((b) => ({ name: b.name, customer: b.customer.name }))];
+  const hits = all.filter((b) => squash(b.name) === squash(name) && (!customer || squash(b.customer) === squash(customer)));
+  // một khách vừa có thư mục thương hiệu vừa có logo gốc cùng tên vẫn là một thương hiệu
+  return new Set(hits.map((h) => squash(h.customer))).size === 1 ? hits[0] : null;
 }
 
 /** Bắt đầu: người ra lệnh nhắn "theo mẫu". Trả về lời bot (rỗng nếu đã trả lời bằng ảnh). */
