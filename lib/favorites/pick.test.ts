@@ -152,7 +152,7 @@ describe("chữ cho người đọc", () => {
   });
 
   it("describeItem", () => {
-    expect(describeItem(itemOfImage(stylize("a", 5, ["Viền đôi"]), 0)!)).toBe("mẫu 5 (Viền đôi, chất liệu ZY-12)");
+    expect(describeItem(itemOfImage(stylize("a", 5, ["Viền đôi"]), 0)!)).toBe("mẫu 5 (chất liệu ZY-12)");
     expect(describeItem(itemOfImage(design("d", 2))!)).toBe("ảnh 2 (Ví da, chất liệu ZY-12)");
     expect(describeItem({ kind: "MATERIAL", material: { id: "m1", code: "ZY-1", name: "Da 1" }, number: 1 })).toBe("mẫu 1 (chất liệu ZY-1 Da 1)");
     expect(describeItem({ kind: "MATERIAL", material: { id: "m1", code: "ZY-1", name: "Da 1" }, number: null })).toBe("chất liệu ZY-1 Da 1");
@@ -168,9 +168,9 @@ describe("chữ cho người đọc", () => {
     const a = itemOfImage(stylize("a", 5, ["Viền đôi", "Khắc chìm"]), 0)!;
     const b = itemOfImage(stylize("a", 5, ["Viền đôi", "Khắc chìm"]), 1)!;
     expect(favoriteSavedText({ customerName: "Lumi", added: [a], existed: [b], counts: { STYLIZE: 2, MATERIAL: 1 } })).toBe(
-      "Dạ, em đã lưu vào thư mục Yêu thích của Lumi: mẫu 5 (Viền đôi, chất liệu ZY-12). Riêng mẫu 6 (Khắc chìm, chất liệu ZY-12) đã có sẵn trong thư mục từ trước. Thư mục hiện có 2 ảnh cách điệu, 1 chất liệu.",
+      "Dạ, em đã lưu vào thư mục Yêu thích của Lumi: mẫu 5 (chất liệu ZY-12). Riêng mẫu 6 (chất liệu ZY-12) đã có sẵn trong thư mục từ trước. Thư mục hiện có 2 ảnh cách điệu, 1 chất liệu.",
     );
-    expect(favoriteSavedText({ customerName: "Lumi", added: [], existed: [a], counts: { STYLIZE: 1 } })).toBe("Dạ, mẫu 5 (Viền đôi, chất liệu ZY-12) đã có sẵn trong thư mục Yêu thích của Lumi rồi ạ. Thư mục hiện có 1 ảnh cách điệu.");
+    expect(favoriteSavedText({ customerName: "Lumi", added: [], existed: [a], counts: { STYLIZE: 1 } })).toBe("Dạ, mẫu 5 (chất liệu ZY-12) đã có sẵn trong thư mục Yêu thích của Lumi rồi ạ. Thư mục hiện có 1 ảnh cách điệu.");
   });
 
   it("câu báo đã bỏ: món vốn không có thì nói rõ là không bỏ gì", () => {

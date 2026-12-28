@@ -8,7 +8,7 @@ import { readAiState } from "@/lib/jobs/ai-state";
 import { refinishSession } from "@/lib/jobs/refinish";
 import { hintForError } from "@/lib/jobs/error-hint";
 import { readSessionMode } from "@/lib/jobs/session-mode";
-import { stylesLine } from "@/lib/design/stylize";
+import { stylizeDoneText } from "@/lib/design/stylize";
 import { syncSession } from "@/lib/jobs/process";
 import { shared } from "@/lib/jobs/throttle";
 import { getStorage } from "@/lib/storage";
@@ -342,26 +342,6 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
   });
   const ideaLines = new Set(products.map((x) => x.product)).size > 1 && products.every((x) => x.product && x.n > 0) ? `\n${products.map((x) => `Ảnh ${x.n}: ${x.product}`).join("; ")}.` : "";
 
-  // phiên cách điệu (D154): mỗi ảnh gồm vài kiểu khắc / cắt đánh số ngay trên ảnh, nói rõ số nào là kiểu gì
-  const styleLines =
-    mode === "stylize"
-      ? rows.flatMap((r) => {
-          const snap = r.layoutSnapshot as { imageNumber?: number; cells?: { code?: string; name?: string }[]; design?: { stylize?: { ideas?: { name: string }[]; first?: number } } } | null;
-          const ideas = snap?.design?.stylize?.ideas ?? [];
-          const m = snap?.cells?.[0];
-          // ảnh không còn ghi "Ảnh N" ở đầu (D156): gọi theo chất liệu, dòng "Chất liệu: ..." in ngay dưới ảnh đó
-          return ideas.length > 0 ? [`${m?.code ? `${m.code}${m.name ? ` - ${m.name}` : ""}` : `Ảnh ${snap?.imageNumber ?? "?"}`}: ${stylesLine(ideas, snap?.design?.stylize?.first)}`] : [];
-        })
-      : [];
-  // mẫu đánh số liên tục cả phiên (D160) nên chỉ cần đọc số; phiên cũ mỗi ảnh đánh số lại từ 1 thì phải kèm mã chất liệu
-  const numbered = rows.every((r) => !!(r.layoutSnapshot as { design?: { stylize?: { first?: number } } } | null)?.design?.stylize?.first);
-  // ưng mẫu nào thì nhắn số: bot lưu mẫu đó vào thư mục Yêu thích của khách (lệnh luu_yeu_thich, D190)
-  const askPick =
-    numbered || styleLines.length <= 1
-      ? 'Anh/chị ưng mẫu nào thì nhắn số mẫu giúp em (ví dụ "thích mẫu 3"), em lưu vào mục Yêu thích để lần sau làm đúng gu.'
-      : "Anh/chị ưng mẫu nào thì nhắn mã chất liệu kèm số mẫu giúp em.";
-  const styleNote = styleLines.length > 0 ? ["", ...styleLines, askPick].join(NL) : "";
-
   // catalog đánh số mẫu liên tục qua mọi ảnh (D155): ảnh chỉ in số, nên dặn luôn cách chọn mẫu
   let catalogNote = "";
   if (task.kind === "CATALOG") {
@@ -394,7 +374,12 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
   const notes: string[] = [];
   if (failedRows.length > 0) notes.push(`${failedRows.length} ảnh bị lỗi`);
   if (stillOpen > 0) notes.push(`${stillOpen} ảnh chưa xong`);
-  const doneText = `Xong rồi ạ. ${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} (${brand.customer.name}): ${rows.length} ảnh${notes.length ? `, ${notes.join(", ")} (xem và tạo lại trên web)` : ""}.${ideaLines}${styleNote}${catalogNote}${doneLink ? `\nXem trên web: ${doneLink}` : ""}`;
+  // phiên cách điệu (D154): tin báo gọn, chỉ tên logo và mã chất liệu; tên các kiểu không kể ra (D212)
+  const fullText = `Xong rồi ạ. ${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} (${brand.customer.name}): ${rows.length} ảnh${notes.length ? `, ${notes.join(", ")} (xem và tạo lại trên web)` : ""}.${ideaLines}${catalogNote}${doneLink ? `\nXem trên web: ${doneLink}` : ""}`;
+  const doneText =
+    mode === "stylize"
+      ? stylizeDoneText({ brand: brand.name, codes: rows.map((r) => (r.layoutSnapshot as { cells?: { code?: string }[] } | null)?.cells?.[0]?.code), notes, link: doneLink })
+      : fullText;
   const sayDone = () => sayToChat(task.chatId, doneText, undefined, tagOf(task));
   await (source ? withReplyTo(source, sayDone) : sayDone());
 

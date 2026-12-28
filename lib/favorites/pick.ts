@@ -212,7 +212,7 @@ export function pickFavorites(batch: FavImage[], numbers: number[], brand?: stri
   return { ok: true, items: [...out.values()] };
 }
 
-/** Tên một món viết cho người đọc, dùng trong câu bot báo lại: "mẫu 3 (Viền may đôi, chất liệu ZY-12)". */
+/** Tên một món viết cho người đọc, dùng trong câu bot báo lại: "mẫu 3 (chất liệu ZY-12)". Mẫu cách điệu không kể tên kiểu (D212). */
 export function describeItem(item: FavoriteItem): string {
   if (item.kind === "MATERIAL") {
     const name = `chất liệu ${item.material.code} ${item.material.name}`.trim();
@@ -221,8 +221,7 @@ export function describeItem(item: FavoriteItem): string {
   const mat = item.material ? `chất liệu ${item.material.code}` : "";
   if (item.kind === "STYLIZE") {
     const head = item.number != null ? `mẫu ${item.number}` : "cả ảnh cách điệu";
-    const inside = [item.panel != null ? item.title : "", mat].filter(Boolean).join(", ");
-    return inside ? `${head} (${inside})` : head;
+    return mat ? `${head} (${mat})` : head;
   }
   const head = item.number != null ? `ảnh ${item.number}` : "ảnh thiết kế";
   const inside = [item.detail ?? "", mat].filter(Boolean).join(", ");

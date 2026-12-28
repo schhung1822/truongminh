@@ -53,10 +53,10 @@ export type FinishInput = {
   format?: "jpeg" | "webp";
   /**
    * Ảnh cách điệu (D154): ảnh AI là một lưới ô, mỗi ô một kiểu khắc / cắt của cùng một chất liệu. Có trường này thì hệ thống
-   * đánh số từng ô và in dưới ảnh dòng chất liệu cùng tên từng kiểu, thay cho thẻ nhãn chất liệu đặt trên ảnh (thẻ đó sẽ che
+   * đánh số từng ô và in dưới ảnh một dòng mã và tên chất liệu, thay cho thẻ nhãn chất liệu đặt trên ảnh (thẻ đó sẽ che
    * mất một ô). Kiểu nhãn "none" thì vẫn không vẽ gì.
    */
-  panels?: { cols: number; rows: number; names: string[]; first?: number };
+  panels?: { cols: number; rows: number; count: number; first?: number };
 };
 
 type Overlay = OverlayOptions;
@@ -262,11 +262,11 @@ export async function finishImage(input: FinishInput): Promise<Buffer> {
   // ---- Nhãn trên ảnh
   const imageTop = headerH;
   const labelPos = input.labelPos ?? DEFAULT_LABEL_POS;
-  const panels = input.panels && input.panels.names.length > 0 && input.labelMode !== "none" ? input.panels : null;
+  const panels = input.panels && input.panels.count > 0 && input.labelMode !== "none" ? input.panels : null;
   if (panels) {
     // số của từng ô, cùng kiểu huy hiệu tròn với nhãn "chú giải" của catalog
     const badge = Math.max(16, Math.round(W * BADGE_RATIO));
-    for (const cell of computeCells({ width: W, height: H, cols: panels.cols, rows: panels.rows, count: panels.names.length })) {
+    for (const cell of computeCells({ width: W, height: H, cols: panels.cols, rows: panels.rows, count: panels.count })) {
       const b = badgeRect(cell, badge, Math.round(badge * 0.3));
       overlays.push({
         input: svg(b.w, b.h, `<circle cx="${b.w / 2}" cy="${b.h / 2}" r="${b.w / 2}" fill="#000" fill-opacity="0.75"/>`),
@@ -320,28 +320,12 @@ export async function finishImage(input: FinishInput): Promise<Buffer> {
   // ---- Bảng chú giải dưới ảnh (legend)
   let legendH = 0;
   if (panels) {
-    // dòng chất liệu, rồi tên từng kiểu theo số; hai cột khi lưới có từ hai cột để số nằm gần đúng vị trí ô phía trên
-    const rowHeight = Math.round(W * 0.052);
+    // chỉ một dòng mã và tên chất liệu: số đã in trên từng ô, tên các kiểu không in ra cho ảnh gọn (D212)
     const material = input.cells[0];
-    const head = material
-      ? await renderTextFit({
-          text: `Chất liệu: ${material.code} - ${material.name}${[material.groupName, material.printTech].filter(Boolean).length ? ` (${[material.groupName, material.printTech].filter(Boolean).join(" · ")})` : ""}`,
-          size: W * 0.019,
-          weight: "semibold",
-          color: "#1a1a1a",
-          maxWidth: W - pad * 2,
-        })
-      : null;
-    const headH = head ? rowHeight : 0;
-    const legend = computeLegend({ width: W, count: panels.names.length, columns: panels.cols >= 2 ? 2 : 1, rowHeight, padding: pad });
-    legendH = legend.height + headH;
-    const legendTop = imageTop + H;
-    if (head) overlays.push({ input: head.input, left: pad, top: legendTop + pad + Math.round((rowHeight - head.height) / 2) });
-    for (const e of legend.entries) {
-      const num = await renderText({ text: `${(panels.first ?? 1) + e.index}.`, size: W * 0.02, weight: "bold", color: "#1a1a1a" });
-      const txt = await renderTextWrap({ text: panels.names[e.index], size: W * 0.0172, weight: "regular", color: "#333333", maxWidth: e.w - Math.round(W * 0.06), maxLines: 2 });
-      overlays.push({ input: num.input, left: e.x, top: legendTop + headH + e.y + Math.round((e.h - num.height) / 2) });
-      overlays.push({ input: txt.input, left: e.x + Math.round(W * 0.05), top: legendTop + headH + e.y + Math.round((e.h - txt.height) / 2) });
+    if (material) {
+      const line = await renderTextFit({ text: `Chất liệu: ${material.code} - ${material.name}${[material.groupName, material.printTech].filter(Boolean).length ? ` (${[material.groupName, material.printTech].filter(Boolean).join(" · ")})` : ""}`, size: W * 0.019, weight: "semibold", color: "#1a1a1a", maxWidth: W - pad * 2 });
+      legendH = Math.round(W * 0.07);
+      overlays.push({ input: line.input, left: pad, top: imageTop + H + Math.round((legendH - line.height) / 2) });
     }
   } else if (input.labelMode === "legend" && input.cells.length > 0) {
     const rowHeight = Math.round(W * 0.052); // đủ chỗ cho tên dài xuống tối đa 2 dòng

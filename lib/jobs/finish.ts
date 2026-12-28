@@ -41,13 +41,13 @@ export async function renderFinal(
     cells = cells.map((c) => ({ ...c, groupName: c.groupName ?? byId.get(c.materialId)?.groupName, printTech: c.printTech ?? byId.get(c.materialId)?.printTech }));
   }
 
-  // ảnh cách điệu (D154): đánh số từng ô và in tên từng kiểu dưới ảnh
+  // ảnh cách điệu (D154): đánh số từng ô, dưới ảnh chỉ ghi chất liệu (D212)
   const stylize = snapshot.design?.stylize;
   // Đầu ảnh không còn ghi "Ảnh N" (D156). Ảnh thiết kế (một ảnh một mẫu) lấy luôn số thứ tự của ảnh trong phiên làm số in
   // trên ảnh, để "ảnh 2" trong lời bot và lệnh gắn logo vẫn chỉ đúng một ảnh; ảnh catalog thì theo số mẫu liên tục (D155).
   const firstNumber = snapshot.design ? (snapshot.imageNumber ?? (await fallbackImageNumber(img.sessionId, img.id))) : snapshot.firstNumber;
   return finishImage({
-    ...(stylize?.ideas?.length ? { panels: { cols: stylize.cols, rows: stylize.rows, names: stylize.ideas.map((i) => i.name), first: stylize.first } } : {}),
+    ...(stylize?.ideas?.length ? { panels: { cols: stylize.cols, rows: stylize.rows, count: stylize.ideas.length, first: stylize.first } } : {}),
     // ảnh gốc lưu trước D157 còn kênh trong suốt: "Vẽ lại" là hết loang, không phải gọi AI (ảnh đã đục thì giữ nguyên)
     original: await opaqueAiImage(original),
     brandName: owner.brand,

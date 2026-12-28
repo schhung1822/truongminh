@@ -198,15 +198,15 @@ describe("finishImage", () => {
     expect((await sharp(out).metadata()).width).toBe(600);
   });
 
-  it("ảnh cách điệu (D154): đánh số từng ô, in dòng chất liệu và tên từng kiểu dưới ảnh thay cho thẻ nhãn trên ảnh", async () => {
+  it("ảnh cách điệu (D154): đánh số từng ô, dưới ảnh chỉ một dòng chất liệu thay cho thẻ nhãn trên ảnh", async () => {
     const src = await original(800, 800);
     const one = [cells[0]];
     const plain = await finishImage({ ...common, cols: 1, rows: 1, cells: one, original: src, labelMode: "none" });
-    const out = await finishImage({ ...common, cols: 1, rows: 1, cells: one, original: src, labelMode: "overlay", panels: { cols: 2, rows: 2, names: ["Viền mảnh", "Nền khắc nét", "Đường bao kép", "Vân sọc khắc"] } });
+    const out = await finishImage({ ...common, cols: 1, rows: 1, cells: one, original: src, labelMode: "overlay", panels: { cols: 2, rows: 2, count: 4 } });
     const [a, b] = await Promise.all([sharp(plain).metadata(), sharp(out).metadata()]);
     expect(b.width).toBe(800);
-    // có thêm phần chú giải dưới ảnh
-    expect(b.height!).toBeGreaterThan(a.height! + 60);
+    // chỉ thêm đúng một dòng chất liệu dưới ảnh, không có danh sách tên kiểu (D212)
+    expect(b.height! - a.height!).toBe(Math.round(800 * 0.07));
     const header = Math.round(800 * HEADER_RATIO);
     // huy hiệu số ở góc trên trái của ô 1 và ô 4 (ô 4 bắt đầu từ giữa ảnh)
     expect(await diffCount(plain, out, { left: 0, top: header, width: 80, height: 80 })).toBeGreaterThan(200);
@@ -218,7 +218,7 @@ describe("finishImage", () => {
   it("ảnh cách điệu với kiểu nhãn ẩn thì không vẽ số hay chú giải", async () => {
     const src = await original(800, 800);
     const plain = await finishImage({ ...common, cols: 1, rows: 1, cells: [cells[0]], original: src, labelMode: "none" });
-    const out = await finishImage({ ...common, cols: 1, rows: 1, cells: [cells[0]], original: src, labelMode: "none", panels: { cols: 2, rows: 2, names: ["A", "B", "C", "D"] } });
+    const out = await finishImage({ ...common, cols: 1, rows: 1, cells: [cells[0]], original: src, labelMode: "none", panels: { cols: 2, rows: 2, count: 4 } });
     expect((await sharp(out).metadata()).height).toBe((await sharp(plain).metadata()).height);
   });
 
@@ -241,7 +241,7 @@ describe("finishImage", () => {
 
   it("ảnh cách điệu: số trên ô chạy tiếp từ panels.first (D160)", async () => {
     const src = await sharp({ create: { width: 800, height: 800, channels: 3, background: "#cccccc" } }).png().toBuffer();
-    const draw = (first?: number) => finishImage({ ...common, cols: 1, rows: 1, cells: [cells[0]], original: src, labelMode: "number", panels: { cols: 2, rows: 2, names: ["A", "B", "C", "D"], first } });
+    const draw = (first?: number) => finishImage({ ...common, cols: 1, rows: 1, cells: [cells[0]], original: src, labelMode: "number", panels: { cols: 2, rows: 2, count: 4, first } });
     expect((await draw(5)).equals(await draw(1))).toBe(false);
     expect((await draw(1)).equals(await draw(undefined))).toBe(true);
   });

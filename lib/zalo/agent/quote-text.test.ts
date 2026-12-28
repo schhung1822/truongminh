@@ -213,6 +213,25 @@ describe("bảng giá gửi vào nhóm (có thể có khách đọc)", () => {
   });
 });
 
+describe("giá tham khảo khi người nhắn không nói số lượng (D213)", () => {
+  const ref = "Đây là giá tham khảo. Mình muốn tính giá theo số lượng cụ thể khác không ạ?";
+
+  it("bản gửi nhóm và bản nhân viên đều kết bằng câu hỏi số lượng, thay cho câu giá tạm tính", () => {
+    for (const text of [groupQuoteText(base([b1], { quantityAssumed: true })), staffQuoteText(base([b1], { quantityAssumed: true }), { canSave: true })]) {
+      expect(text.endsWith(ref), text).toBe(true);
+      expect(text).not.toContain("tạm tính. Giá chốt");
+      expect(text).not.toContain("Giá tạm tính:");
+    }
+  });
+
+  it("đã nêu số lượng, hoặc chưa ra được con số nào, thì không nói giá tham khảo", () => {
+    expect(groupQuoteText(base([b1]))).not.toContain("tham khảo");
+    const none = base([{ materialLabel: "LW105 · Chưa nhập giá", view: missing }], { quantityAssumed: true });
+    expect(groupQuoteText(none)).not.toContain("tham khảo");
+    expect(staffQuoteText(none, { canSave: false })).not.toContain("tham khảo");
+  });
+});
+
 describe("câu báo sau khi lưu", () => {
   const one = [{ materialLabel: "LW102 · Decal thử", id: "q1", measureRequested: false, url: null }];
 

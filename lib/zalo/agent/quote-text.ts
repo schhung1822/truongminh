@@ -77,7 +77,7 @@ export type LastQuoteItem = {
   widthMm: number;
   heightMm: number;
   complexity: ComplexityLevel;
-  /** số lượng người ra lệnh nêu; null = các mốc chuẩn của xưởng */
+  /** số lượng đã tính (người ra lệnh nêu, hoặc mốc tham khảo); null = các mốc chuẩn ở Cấu hình giá */
   quantities: number[] | null;
 };
 
@@ -181,12 +181,22 @@ export type QuoteTextInput = {
   complexity: ComplexityLevel;
   /** người ra lệnh không nêu mức phức tạp nên bot lấy mặc định */
   complexityAssumed: boolean;
+  /** người ra lệnh không nêu số lượng: bảng giá là giá tham khảo theo các mốc chuẩn, hỏi họ cần số lượng nào (D213) */
+  quantityAssumed?: boolean;
   blocks: QuoteBlock[];
   /** lưu ý về chính logo (tách nền tự động, tính theo khung chữ nhật...): chỉ đưa cho nhân viên */
   logoWarnings: string[];
   /** người ra lệnh không nêu chất liệu nên bot lấy các chất liệu của lần thiết kế vừa xong */
   fromDesign?: boolean;
 };
+
+/** Mốc số lượng của giá tham khảo khi người nhắn không nói số lượng và Cấu hình giá cũng chưa đặt mốc (D213, chủ dự án chốt). */
+export const REFERENCE_QUANTITIES = [100, 500, 1000];
+
+const REFERENCE_NOTE = "Đây là giá tham khảo. Mình muốn tính giá theo số lượng cụ thể khác không ạ?";
+
+/** Có hỏi lại số lượng không: người ra lệnh chưa nêu, và bảng giá có ít nhất một con số để gọi là giá tham khảo. */
+const asksQuantity = (i: QuoteTextInput) => !!i.quantityAssumed && i.blocks.some((b) => b.view.ok && b.view.lines.some((l) => l.unitPrice !== null));
 
 const sizeText = (i: Pick<QuoteTextInput, "widthMm" | "heightMm">) => `${cm(i.widthMm)} x ${cm(i.heightMm)} cm`;
 
@@ -241,9 +251,11 @@ export function staffQuoteText(i: QuoteTextInput, opts: { canSave: boolean }): s
 
   const tails: string[] = [];
   const provisional = i.blocks.find((b) => b.view.ok && b.view.lines.some((l) => l.status === "TAM_TINH" && l.unitPrice !== null))?.view;
-  if (provisional && provisional.ok) tails.push(`Giá tạm tính: ${holdNote(provisional.tolerancePct).replace(/^Giá chốt/, "giá chốt")}`);
+  const reference = asksQuantity(i);
+  if (!reference && provisional && provisional.ok) tails.push(`Giá tạm tính: ${holdNote(provisional.tolerancePct).replace(/^Giá chốt/, "giá chốt")}`);
   for (const w of i.logoWarnings) tails.push(`Lưu ý về logo: ${w}`);
   if (opts.canSave) tails.push('Nhắn "lưu báo giá" để em lưu thành báo giá nháp trên hệ thống (cần đo thì em đưa luôn vào Hàng chờ đo).');
+  if (reference) tails.push(REFERENCE_NOTE);
   if (tails.length > 0) out.push("", ...tails);
   return out.join("\n");
 }
@@ -265,8 +277,10 @@ export function groupQuoteText(i: QuoteTextInput): string {
   const out = [`Báo giá logo ${i.brand}, kích thước ${sizeText(i)}:`];
   for (const b of i.blocks) out.push("", groupBlock(b));
   const provisional = i.blocks.find((b) => b.view.ok && b.view.lines.some((l) => l.status === "TAM_TINH" && l.unitPrice !== null))?.view;
-  if (provisional && provisional.ok) out.push("", `Giá trên là giá tạm tính. ${holdNote(provisional.tolerancePct)}`);
+  const reference = asksQuantity(i);
+  if (!reference && provisional && provisional.ok) out.push("", `Giá trên là giá tạm tính. ${holdNote(provisional.tolerancePct)}`);
   if (i.blocks.some((b) => !b.view.ok)) out.push("", "(Anh/chị phụ trách nhắn riêng cho em để xem lý do chưa tính được.)");
+  if (reference) out.push("", REFERENCE_NOTE);
   return out.join("\n");
 }
 

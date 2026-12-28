@@ -304,7 +304,7 @@ const TOPIC_TEXT: Record<HelpTopic, (c: HelpCtx) => string> = {
       "   lưu báo giá",
       "→ bot lưu thành báo giá nháp dưới tên bạn, xem ở mục Báo giá sản xuất trên web.",
       "",
-      `Lưu ý: mỗi lần tối đa ${MAX_QUOTE_MATERIALS} chất liệu và ${MAX_QUOTE_QUANTITIES} mốc số lượng; không nói số lượng thì bot tính theo các mốc chuẩn.`,
+      `Lưu ý: mỗi lần tối đa ${MAX_QUOTE_MATERIALS} chất liệu và ${MAX_QUOTE_QUANTITIES} mốc số lượng; không nói số lượng thì bot báo giá tham khảo theo các mốc chuẩn (chưa đặt mốc thì 100, 500, 1.000) rồi hỏi có cần số lượng khác không.`,
       `Trong nhóm khách (${tag(c)} tính giá ...) bot chỉ gửi số lượng, đơn giá, thành tiền. Nhắn riêng thì có thêm tiền vật liệu và phí từng công đoạn.`,
     ].join("\n"),
 

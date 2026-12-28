@@ -400,7 +400,13 @@ export function readStylize(raw: string, count: number): StylizeAnalysis | null 
   return { summary: oneLine(summary, 400), ideas };
 }
 
-/** Dòng liệt kê các mẫu cho tin nhắn và trang phiên: "5. Ôm sát viền mảnh · 6. Tấm nền khắc nét". `first` = số của ô đầu. */
-export function stylesLine(ideas: Pick<StylizeIdea, "name">[], first = 1): string {
-  return ideas.map((s, i) => `${first + i}. ${s.name}`).join(" · ");
+/**
+ * Tin trợ lý Zalo báo đã làm xong ảnh cách điệu (D212): chỉ tên logo và mã các chất liệu, không kể tên từng kiểu cho đỡ loãng.
+ * `codes` = mã chất liệu của từng ảnh (trùng thì gộp), `notes` = các ảnh lỗi hoặc chưa xong, `link` chỉ có ở chat riêng.
+ */
+export function stylizeDoneText(input: { brand: string; codes: (string | undefined)[]; notes?: string[]; link?: string }): string {
+  const codes = [...new Set(input.codes.filter((c): c is string => !!c))];
+  const material = codes.length > 0 ? `, chất liệu ${codes.join(", ")}` : "";
+  const notes = input.notes?.length ? ` Còn ${input.notes.join(", ")} (xem và tạo lại trên web).` : "";
+  return `Xong rồi ạ. Ảnh cách điệu của ${input.brand}${material}.${notes}${input.link ? `\nXem trên web: ${input.link}` : ""}`;
 }

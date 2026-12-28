@@ -6,7 +6,7 @@ import type { SessionUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { DEFAULT_VARIANTS, MAX_VARIANTS } from "@/lib/design/assign";
 import { asksForIdeas, ideaCount, ideasLabel } from "@/lib/design/ideas";
-import { designMode, MAX_STYLES, PANELS_PER_IMAGE, splitStyles, styleCount } from "@/lib/design/stylize";
+import { designMode, MAX_STYLES, splitStyles, styleCount } from "@/lib/design/stylize";
 import { ON_PRODUCT_MAX_PRODUCTS, refLogoImagesPerLogo, validateOnProductRequest, validateRefLogoRequest } from "@/lib/design/reference";
 import { countOnProductImages, PRODUCT_DESCRIPTION_MAX, type OnProductProduct, type OnProductSource } from "@/lib/design/on-product";
 import { placementFromText, placementLabel } from "@/lib/design/placement";
@@ -37,7 +37,7 @@ import { favoriteRemovedText, favoriteSavedText, pickFavorites, type FavoriteIte
 import { addFavorites, favoriteCounts, favoriteKeys, itemKeyOf, loadFavImages, removeFavorites, type LoadedFavImage } from "@/lib/favorites/store";
 import { canEditCustomer } from "@/lib/permissions";
 import { fetchPinJpeg } from "@/lib/pinterest/pin-image";
-import { probeLogo, quoteForUser, saveQuote } from "@/lib/quoting/store";
+import { getQuoteConfig, probeLogo, quoteForUser, saveQuote } from "@/lib/quoting/store";
 import type { ComplexityLevel } from "@/lib/quoting/types";
 import type { SaleQuoteView } from "@/lib/quoting/view";
 import { getEnv } from "@/lib/env";
@@ -81,6 +81,7 @@ import {
   numberish,
   quantityish,
   quoteAlive,
+  REFERENCE_QUANTITIES,
   savedQuoteText,
   staffQuoteText,
   type FailedSave,
@@ -2239,10 +2240,9 @@ function pickedLine(labels: string[] | undefined): string {
   return labels?.length ? ` ${labels.join("; ")}.` : "";
 }
 
-/** Câu nhận việc cách điệu (D154): nói rõ AI xem mẫu trước rồi mới vẽ, nên lâu hơn ảnh thường một chút. */
+/** Câu nhận việc cách điệu (D154), giữ ngắn (D212): mẫu đã chọn hoặc tên logo, và số mẫu sẽ làm. */
 function stylizeStarted(materials: number, styles: number, brand: string | null, labels?: string[]): string {
-  const images = splitStyles(styles).length * materials;
-  return `Dạ em nhận rồi ạ.${pickedLine(labels)} AI đang xem logo và chất liệu${brand ? ` của ${brand}` : ""} để nghĩ ${styles} mẫu cách điệu cho mỗi chất liệu, rồi vẽ ${images} ảnh (mỗi ảnh tối đa ${PANELS_PER_IMAGE} mẫu). ${DONE_TAIL}`;
+  return `Dạ em nhận rồi ạ.${pickedLine(labels)} Đang làm ${styles} mẫu cách điệu${materials > 1 ? " mỗi chất liệu" : ""}${brand ? ` cho ${brand}` : ""}. ${DONE_TAIL}`;
 }
 
 /**
@@ -2752,8 +2752,11 @@ const tinhGia: ToolDef<QuoteArgs> = {
   async run(ctx, args) {
     if (args.muc === null) return { error: 'muc phải là một trong: "don_gian", "vua", "phuc_tap", "rat_phuc_tap". Không rõ thì bỏ trống (mặc định vua).' };
     if (args.rong_cm === undefined && args.cao_cm === undefined) return { error: "Thiếu kích thước logo. Hỏi người ra lệnh logo ngang (hoặc cao) bao nhiêu cm rồi gọi lại tinh_gia kèm rong_cm hoặc cao_cm; không tự đặt kích thước." };
-    const quantities = [...new Set(args.so_luong)].sort((a, b) => a - b);
+    let quantities = [...new Set(args.so_luong)].sort((a, b) => a - b);
+    const quantityAssumed = quantities.length === 0;
     if (quantities.length > MAX_QUOTE_QUANTITIES) return { error: `Mỗi lần tính tối đa ${MAX_QUOTE_QUANTITIES} mốc số lượng. Hỏi người ra lệnh chọn các mốc cần xem.` };
+    // Không nói số lượng: tính theo mốc của Cấu hình giá, chưa đặt mốc nào thì theo mốc tham khảo, không để trong nhóm chỉ còn câu "chưa tính được giá" (D213)
+    if (quantityAssumed && (await getQuoteConfig()).config.quantities.length === 0) quantities = REFERENCE_QUANTITIES;
 
     // chất liệu: theo ô trên catalog gần nhất và/hoặc theo mã; không nêu gì thì lấy của lần thiết kế vừa xong (nếu đó là việc gần nhất)
     // lựa chọn chỉ có số ảnh ("ảnh 14") vẫn giữ lại: với catalog đánh số liên tục (D155) đó là mẫu số 14
@@ -2854,7 +2857,7 @@ const tinhGia: ToolDef<QuoteArgs> = {
         ? { at: new Date().toISOString(), brand: logo.brand.name, items: saveable.map((x) => ({ logoId: logoId!, materialId: x.materialId, materialLabel: x.materialLabel, widthMm: size!.widthMm, heightMm: size!.heightMm, complexity, quantities: quantities.length > 0 ? quantities : null })) }
         : null;
 
-    const input = { brand: logo.brand.name, widthMm: size.widthMm, heightMm: size.heightMm, complexity, complexityAssumed: args.muc === undefined, blocks, logoWarnings: size.warnings, fromDesign };
+    const input = { brand: logo.brand.name, widthMm: size.widthMm, heightMm: size.heightMm, complexity, complexityAssumed: args.muc === undefined, quantityAssumed, blocks, logoWarnings: size.warnings, fromDesign };
     return { final: guarded(ctx) ? groupQuoteText(input) : staffQuoteText(input, { canSave: saveable.length > 0 }) };
   },
 };

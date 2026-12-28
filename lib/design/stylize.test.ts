@@ -8,7 +8,7 @@ import {
   readStylize,
   splitStyles,
   styleCount,
-  stylesLine,
+  stylizeDoneText,
   STYLIZE_MARKER,
   stylizeLayout,
   validateStylizeRequest,
@@ -354,11 +354,15 @@ describe("readStylize", () => {
   });
 });
 
-describe("stylesLine", () => {
-  it("đánh số theo thứ tự ô trên ảnh", () => {
-    expect(stylesLine([{ name: "Viền mảnh" }, { name: "Chữ rỗng" }])).toBe("1. Viền mảnh · 2. Chữ rỗng");
+describe("stylizeDoneText", () => {
+  it("chỉ tên logo và mã chất liệu, mã trùng thì gộp (D212)", () => {
+    expect(stylizeDoneText({ brand: "Logo gà trống", codes: ["YYB-047", "YYB-047", "YYB-047"] })).toBe("Xong rồi ạ. Ảnh cách điệu của Logo gà trống, chất liệu YYB-047.");
+    expect(stylizeDoneText({ brand: "Lumi", codes: ["ZY-12", undefined, "YYB-047"] })).toBe("Xong rồi ạ. Ảnh cách điệu của Lumi, chất liệu ZY-12, YYB-047.");
   });
-  it("ảnh thứ hai của phiên chạy tiếp số từ ảnh trước", () => {
-    expect(stylesLine([{ name: "Viền mảnh" }, { name: "Chữ rỗng" }], 5)).toBe("5. Viền mảnh · 6. Chữ rỗng");
+
+  it("có ảnh lỗi thì nói rõ; chat riêng kèm link", () => {
+    expect(stylizeDoneText({ brand: "Lumi", codes: ["ZY-12"], notes: ["1 ảnh bị lỗi"], link: "https://x.vn/p/1" })).toBe(
+      "Xong rồi ạ. Ảnh cách điệu của Lumi, chất liệu ZY-12. Còn 1 ảnh bị lỗi (xem và tạo lại trên web).\nXem trên web: https://x.vn/p/1",
+    );
   });
 });
