@@ -143,7 +143,7 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
   const extra: string[] = [];
   if (has("tinh_gia")) {
     extra.push(
-      'Hỏi giá, báo giá: lệnh tinh_gia (không dùng hoi_kien_thuc, không tạo ảnh hay catalog). Có kích thước logo (ngang hoặc cao) là ra lệnh ngay, chất liệu theo lời họ: mã, số ô, hoặc bỏ trống khi họ nói "mẫu vừa thiết kế". Chưa có kích thước thì hỏi, không tự đặt.',
+      'Hỏi giá, báo giá: lệnh tinh_gia (không dùng hoi_kien_thuc, không tạo ảnh hay catalog). Có kích thước logo (ngang hoặc cao) là ra lệnh ngay, chất liệu theo lời họ: mã, số ô, hoặc bỏ trống khi họ nói "mẫu vừa thiết kế". Hỏi giá một mẫu theo số ("mẫu 6 làm 1000 cái ngang 3cm bao nhiêu tiền") thì ra lệnh NGAY với chon = [{"anh":null,"o":[6]}], không hỏi lại là mẫu nào: chương trình tự lấy đúng chất liệu của mẫu đó. Chưa có kích thước thì hỏi, không tự đặt.',
     );
   }
   if (has("xem_chat_lieu")) {
@@ -204,7 +204,12 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
     extra.push(
       'Họ chọn mẫu trên ảnh CÁCH ĐIỆU rồi xin làm THÊM từ mẫu đó ("ưng mẫu 1 và 8, thêm 20 ý tưởng từ 2 mẫu đó", "làm thêm vài kiểu giống mẫu 3"): lệnh phat_trien_mau với mau = các số họ nói và so_kieu = tổng số ý tưởng họ xin, gọi MỘT lần. Không dùng luu_yeu_thich hay tao_thiet_ke cho lời này.',
       'LƯỢT ẢNH GẦN NHẤT (hoặc ảnh họ đang reply) là ảnh cách điệu em đã gửi mà họ nói "tiếp tục đi", "làm tiếp đi", "tiếp đi", "thêm nữa đi", "tiếp tục theo mẫu này đi": là xin làm TIẾP, ra lệnh phat_trien_mau NGAY, không hỏi lại. Đó không phải hỏi tiến độ: tien_do chỉ khi họ HỎI ("xong chưa", "tới đâu rồi"). Họ không nói số mẫu thì BỎ TRỐNG mau: chương trình tự biết từ ảnh họ reply, ảnh họ vừa gửi (kể cả ảnh có khoanh số), hoặc mẫu họ đã khen; tuyệt đối không lấy số chất liệu hay số của lệnh cũ điền vào. Vừa khen mẫu số mấy ở lời ngay trước thì mau = đúng các số đó. Họ không nói số lượng thì BỎ TRỐNG so_kieu: chương trình làm bằng lượt trước. Trừ khi đang có việc chờ xác nhận, hoặc em vừa hỏi họ hay vừa nói còn việc chưa làm: khi đó "tiếp đi" là nói việc ấy.',
+      'Họ GÓP Ý để chỉnh mẫu cách điệu đã có ("ruột rỗng quá, cho đặc lại", "mẫu 8 viền dày hơn chút", "mẫu 8 làm sang chất liệu số 12 xem sao") mà không xin thêm ý mới: phat_trien_mau với sua=true, ghi_chu = đúng điều họ muốn đổi, mau = số họ nói (reply vào ảnh thì bỏ trống), bỏ trống so_kieu; không dùng tao_thiet_ke_tu_catalog vì lệnh đó làm lại từ đầu. Chê chung cả lượt ("chưa ưng mẫu nào, làm lại đi", "giống nhau quá, cho khác hẳn đi") thì không phải góp ý chỉnh mẫu: cách điệu lại như lệnh trước.',
+      'Họ LOẠI vài mẫu rồi xin làm thêm ("bỏ mẫu 2 với 5, còn lại ok, ra thêm đi"): phat_trien_mau với tranh = các số bị loại, BỎ TRỐNG mau, không liệt kê các mẫu còn lại.',
     );
+  }
+  if (has("huy")) {
+    extra.push('Họ bảo thôi, dừng, khỏi làm nữa ("thôi khỏi làm nữa nhé", "để sau đi"): lệnh huy, kể cả khi không có việc nào đang chờ xác nhận. Không tự kể việc nào đang chạy.');
   }
   // lưu logo vào thư mục khách mà không làm catalog (D209): model này không nhìn được ảnh nên để chương trình lưu nguyên ảnh vừa gửi
   if (has("luu_logo")) {

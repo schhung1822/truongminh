@@ -6,7 +6,7 @@ import type { SessionUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { DEFAULT_VARIANTS, MAX_VARIANTS } from "@/lib/design/assign";
 import { asksForIdeas, ideaCount, ideasLabel } from "@/lib/design/ideas";
-import { asksForInside, designMode, insideOf, MAX_SAMPLES, MAX_STYLE_REFS, MAX_STYLES, pointsAtStyleImage, sampleNumbers, splitStyles, styleCount } from "@/lib/design/stylize";
+import { asksForInside, designMode, fixSizes, insideOf, MAX_SAMPLES, MAX_STYLE_REFS, MAX_STYLES, pointsAtStyleImage, sampleNumbers, splitStyles, styleCount } from "@/lib/design/stylize";
 import { ON_PRODUCT_MAX_PRODUCTS, refLogoImagesPerLogo, validateOnProductRequest, validateRefLogoRequest } from "@/lib/design/reference";
 import { countOnProductImages, PRODUCT_DESCRIPTION_MAX, type OnProductProduct, type OnProductSource } from "@/lib/design/on-product";
 import { placementFromText, placementLabel } from "@/lib/design/placement";
@@ -61,6 +61,7 @@ import { changeLogoBrand } from "./brand-change-run";
 import { inferBrandName } from "./brand-infer-run";
 import { asksSelfMade, assignImages, ROLE_IMAGES_MAX, shouldAskRoles, type ImageRole } from "./image-roles";
 import { askedStyles, lastStyleCount, mentionsNumber, type SentBack } from "./continue-from";
+import { catalogNumberIn, rejectedInstead, saysCatalogCell } from "./sample-numbers";
 import { readImageRoles, readSampleWay, readSentBack } from "./image-roles-run";
 import { matchFolderLogos } from "./folder-match";
 import { loadCustomerHistory, type CustomerHistory } from "./history";
@@ -2474,12 +2475,14 @@ async function runPlan(ctx: ToolCtx, exec: PlanExec): Promise<string> {
         const brandId = (await db.logo.findUnique({ where: { id: exec.logoId }, select: { brandId: true } }))?.brandId;
         const stored = await storeStyleRefs(exec.refMessageIds, brandId);
         if ("error" in stored) return stored.error;
-        const r = await createDirectStylizeSession(user, { logoId: exec.logoId, materialIds: exec.materialIds, count: exec.stylize, note: exec.note, samples: exec.samples, like: exec.like, inside: exec.inside, refs: stored.refs });
+        const r = await createDirectStylizeSession(user, { logoId: exec.logoId, materialIds: exec.materialIds, count: exec.stylize, note: exec.note, samples: exec.samples, like: exec.like, inside: exec.inside, refs: stored.refs, fix: exec.fix, avoid: exec.avoid?.map(({ name, desc }) => ({ name, desc })) });
         if (!r.sessionId) return r.error ?? "Em chưa tạo được ảnh cách điệu.";
         await startTask(ctx, "DESIGN", r.sessionId, { logoId: exec.logoId });
         // đang nói về mẫu của chính logo đó thì không cần nhắc lại tên logo
-        if (exec.like) return stylizeStarted(exec, null, [`Làm thêm ý mới, chất liệu ${(exec.labels ?? []).join(", ")}`]);
-        if (exec.samples?.length) return stylizeStarted(exec, null, [`Phát triển từ ${sampleNumbers(exec.samples.map((x) => x.number))}, chất liệu ${(exec.labels ?? []).join(", ")}`]);
+        if (exec.fix) return `Dạ em nhận rồi ạ.${pickedLine(exec.labels)}${(exec.samples?.length ?? 0) > 1 ? " Ảnh mới đánh số lại từ 1, đúng thứ tự đó." : ""} ${DONE_TAIL}`;
+        const without = exec.avoid?.length ? `, tránh kiểu ${sampleNumbers(exec.avoid.map((x) => x.number))}` : "";
+        if (exec.like) return stylizeStarted(exec, null, [`Làm thêm ý mới${without}, chất liệu ${(exec.labels ?? []).join(", ")}`]);
+        if (exec.samples?.length) return stylizeStarted(exec, null, [`Phát triển từ ${sampleNumbers(exec.samples.map((x) => x.number))}${without}, chất liệu ${(exec.labels ?? []).join(", ")}`]);
         return stylizeStarted(exec, await brandOf(exec.logoId), exec.labels);
       }
       const r = await createDirectDesignSession(user, { logoId: exec.logoId, materialIds: exec.materialIds, productType: exec.productType, variants: exec.variants, note: exec.note, styleRefPinIds: exec.pinIds, productIdeas: exec.productIdeas });
@@ -2618,10 +2621,15 @@ const xacNhan: ToolDef<Record<string, never>> = {
 const huy: ToolDef<Record<string, never>> = {
   name: "huy",
   usage: "",
-  description: "Người ra lệnh KHÔNG làm việc đang chờ xác nhận nữa.",
+  description: 'Người ra lệnh bảo thôi, dừng, khỏi làm nữa ("thôi khỏi", "để sau", "khỏi làm nữa nhé"), dù có hay không có việc đang chờ xác nhận. Chương trình tự trả lời đúng tình hình.',
   schema: z.object({}),
   async run(ctx) {
-    if (!ctx.thread.pending) return { error: "Không có việc nào đang chờ xác nhận." };
+    if (!ctx.thread.pending) {
+      // không còn gì để bỏ: AI tự trả lời thì hay nói nhầm là việc cũ vẫn đang chạy (D221)
+      ctx.thread.state.flow = null;
+      const running = await runningTaskCount(ctx.chat.chatId);
+      return { final: running > 0 ? "Dạ, ảnh đang làm dở thì em chưa dừng giữa chừng được, xong em vẫn gửi vào đây ạ." : "Dạ vâng ạ." };
+    }
     ctx.thread.pending = null;
     return { final: "Dạ, em bỏ việc đó rồi ạ." };
   },
@@ -2844,6 +2852,48 @@ function findMaterial(all: QuoteMaterial[], raw: string): QuoteMaterial | { erro
   return { error: `"${raw}" khớp ${loose.length} chất liệu: ${loose.slice(0, 6).map((m) => `${m.code} (${m.name})`).join(", ")}. Hỏi người ra lệnh chọn mã nào.` };
 }
 
+/**
+ * Chất liệu người ra lệnh nói, khi AI điền vào ô MÃ (D221). "Chất liệu số 12" là ô số 12 trên catalog của cuộc chat; tìm "12" trong các mã
+ * thì ra một chất liệu khác mà không ai biết (ô 31 là YYB-047, còn "31" lại khớp YYB-031). Không có catalog, hoặc catalog không có số đó,
+ * thì tìm theo mã như trước. `brand` = logo đang nói tới, khi vừa có catalog của nhiều logo.
+ */
+async function materialSaid(ctx: ToolCtx, all: QuoteMaterial[], raw: string, brand?: string): Promise<QuoteMaterial | { error: string }> {
+  const n = ctx.lastCatalog ? catalogNumberIn(raw, userWords(ctx)?.[0]) : null;
+  if (n === null) return findMaterial(all, raw);
+  let found = await catalogForPick(ctx, brand);
+  if (found && "error" in found && brand) found = await catalogForPick(ctx, undefined);
+  if (!found) return findMaterial(all, raw);
+  if ("error" in found) return found;
+  const picked = resolvePicks(await catalogImagesOf(found.task.sessionId), [{ image: null, cells: [n] }], []);
+  if (!picked.ok) return findMaterial(all, raw);
+  const cell = picked.materials[0];
+  return all.find((m) => m.id === cell.materialId) ?? { error: `Mẫu số ${n} trên catalog là ${cell.code} (${cell.name}), chất liệu này đang tắt hoặc chưa có ảnh tham chiếu. Hỏi người ra lệnh chọn chất liệu khác.` };
+}
+
+/**
+ * Hỏi giá theo số MẪU của ảnh cách điệu hay ảnh thiết kế vừa gửi, hoặc đang được trả lời (D221): "mẫu 6 làm 1000 cái bao nhiêu" sau một
+ * lượt cách điệu là mẫu cách điệu số 6, không phải ô số 6 trên catalog. null = các số này không nói về lượt ảnh đó.
+ */
+async function quotedSamples(ctx: ToolCtx, args: Pick<QuoteArgs, "chon" | "logo">): Promise<{ materials: QuoteMaterial[]; logoId: string | null } | null> {
+  const numbers = args.chon.flatMap((c) => (c.o.length > 0 ? c.o : c.anh != null ? [c.anh] : []));
+  // "ảnh 2 số 3" là cách nói của catalog cũ
+  if (numbers.length === 0 || args.chon.some((c) => c.anh != null && c.o.length > 0) || saysCatalogCell(userWords(ctx)?.[0])) return null;
+  const f = folderOf(ctx);
+  let batch = (await sentBatchOf(ctx.chat.chatId, ctx.quotedAt)).filter((i) => !f || i.customerId === f.customerId);
+  if (batch.length === 0 || batch.some((i) => i.kind !== "DESIGN")) return null;
+  if (args.logo) {
+    const l = await resolveLogo(ctx, args.logo);
+    if ("error" in l) return null;
+    batch = batch.filter((i) => i.logoId === l.id);
+  }
+  const picked = pickFavorites(batch, numbers);
+  if (!picked.ok) return null;
+  const materials = picked.items.flatMap((i) => (i.material ? [i.material] : []));
+  if (materials.length < picked.items.length) return null;
+  const logos = [...new Set(picked.items.flatMap((i) => ("logoId" in i && i.logoId ? [i.logoId] : [])))];
+  return { materials, logoId: logos.length === 1 ? logos[0] : null };
+}
+
 /** Việc bot làm gần nhất trong cuộc chat (catalog, thiết kế, hoặc gửi lại ảnh cũ): cho biết đang nói về logo và mẫu nào. */
 function latestTask(chatId: string) {
   return db.zaloBotTask.findFirst({ where: tasksOf(chatId), orderBy: { createdAt: "desc" }, select: { kind: true, sessionId: true, logoId: true, createdAt: true } });
@@ -2894,7 +2944,11 @@ const tinhGia: ToolDef<QuoteArgs> = {
     let catalogLogoId: string | null = null;
     let fromDesign = false;
     const latest = args.logo && (picks.length > 0 || args.chat_lieu.length > 0) ? null : await latestTask(ctx.chat.chatId);
-    if (picks.some((c) => c.o.length > 0) || (picks.length > 0 && ctx.lastCatalog)) {
+    const samples = await quotedSamples(ctx, { chon: picks, logo: args.logo });
+    if (samples) {
+      for (const m of samples.materials) materials.set(m.id, m);
+      catalogLogoId = samples.logoId;
+    } else if (picks.some((c) => c.o.length > 0) || (picks.length > 0 && ctx.lastCatalog)) {
       // vừa có catalog của nhiều logo (D202): tên logo ở tham số logo chỉ ra catalog nào; tên không khớp catalog nào thì xét như không nêu
       let found = await catalogForPick(ctx, args.logo);
       if (found && "error" in found && args.logo) found = await catalogForPick(ctx, undefined);
@@ -2913,7 +2967,7 @@ const tinhGia: ToolDef<QuoteArgs> = {
     if (args.chat_lieu.length > 0) {
       const all = await db.material.findMany({ where: { isActive: true }, select: { id: true, code: true, name: true } });
       for (const raw of args.chat_lieu) {
-        const hit = findMaterial(all, raw);
+        const hit = await materialSaid(ctx, all, raw, args.logo);
         if ("error" in hit) return hit;
         materials.set(hit.id, hit);
       }
@@ -3119,7 +3173,7 @@ const luuYeuThich: ToolDef<FavoriteArgs> = {
       }
       const all = await db.material.findMany({ where: args.bo ? {} : { isActive: true }, select: { id: true, code: true, name: true } });
       for (const raw of args.chat_lieu) {
-        const m = findMaterial(all, raw);
+        const m = await materialSaid(ctx, all, raw, args.thuong_hieu);
         if ("error" in m) return m;
         items.push({ kind: "MATERIAL", material: m, number: null });
       }
@@ -3148,7 +3202,7 @@ const luuYeuThich: ToolDef<FavoriteArgs> = {
 
 /* ---------- Phát triển tiếp từ mẫu cách điệu đã gửi (D218) ---------- */
 
-type DevelopArgs = { mau: number[]; so_kieu?: number; chat_lieu: string[]; thuong_hieu?: string; phien?: string; cach?: string; anh_mau?: boolean; ghi_chu?: string };
+type DevelopArgs = { mau: number[]; tranh: number[]; sua?: boolean; so_kieu?: number; chat_lieu: string[]; thuong_hieu?: string; phien?: string; cach?: string; anh_mau?: boolean; ghi_chu?: string };
 
 /** Lượt ảnh của phiên này được gửi xong lúc nào: ảnh họ gửi SAU đó mới là ảnh gửi để nói về nó. */
 async function sentTimeOf(chatId: string, image: LoadedFavImage): Promise<Date> {
@@ -3189,6 +3243,8 @@ async function developFrom(ctx: ToolCtx, args: DevelopArgs, styled: LoadedFavIma
   const known = styled.flatMap((i) => (i.snapshot.design?.stylize?.ideas ?? []).map((_, k) => (i.snapshot.design?.stylize?.first || 1) + k));
   const said = args.mau.length > 0 && (words === undefined || args.mau.some((n) => mentionsNumber(words, n)));
   const onPhoto = (ctx.quotedNumbers ?? []).filter((n) => known.includes(n));
+  // "bỏ mẫu 5, còn lại làm tiếp" khi trả lời ảnh có mẫu 5 đến 8: các mẫu còn lại trên ảnh đó. Có số nằm ngoài ảnh thì họ đang nói về cả album.
+  if (args.tranh.length > 0 && onPhoto.length > 0 && !said) return { numbers: args.tranh.every((n) => onPhoto.includes(n)) ? onPhoto.filter((n) => !args.tranh.includes(n)) : [], refs: [] };
   const guess = !said && onPhoto.length > 0 && !(args.mau.length > 0 && args.mau.every((n) => onPhoto.includes(n))) ? onPhoto : args.mau;
   // đang trả lời vào ảnh của em thì "mẫu này" là mẫu trên ảnh đó; chỉ tìm ảnh khác khi họ nói rõ là có ảnh mẫu
   if (styled.length === 0 || (ctx.quotedAt && args.anh_mau !== true)) return { numbers: guess, refs: [] };
@@ -3230,13 +3286,20 @@ async function developFrom(ctx: ToolCtx, args: DevelopArgs, styled: LoadedFavIma
   return { numbers: args.mau, refs };
 }
 
+/** Mọi mẫu của các ảnh này, đúng số in trên ảnh. */
+const samplesOf = (images: LoadedFavImage[]): FavoriteItem[] =>
+  images.flatMap((i) => (i.snapshot.design?.stylize?.ideas ?? []).flatMap((_, panel) => itemOfImage(i, panel) ?? []));
+
+const ASK_WHICH_TO_FIX = `Anh/chị muốn em sửa mẫu số mấy ạ? Nhắn giúp em số mẫu (tối đa ${MAX_SAMPLES}), hoặc trả lời (reply) vào ảnh có mẫu đó.`;
+
 const phatTrienMau: ToolDef<DevelopArgs> = {
   name: "phat_trien_mau",
-  usage: `mau[số in trên ảnh cách điệu, bỏ trống khi họ không nói số], so_kieu (chỉ khi họ nói số lượng, tối đa ${MAX_STYLES}), chat_lieu[mã, chỉ khi họ đổi chất liệu], thuong_hieu, phien: mã P, cach, anh_mau, ghi_chu`,
+  usage: `mau[số in trên ảnh cách điệu, bỏ trống khi họ không nói số], tranh[số các mẫu họ bảo bỏ], sua=true (chỉ khi họ góp ý để chỉnh mẫu đã có), so_kieu (chỉ khi họ nói số lượng, tối đa ${MAX_STYLES}), chat_lieu[mã, chỉ khi họ đổi chất liệu], thuong_hieu, phien: mã P, cach, anh_mau, ghi_chu`,
   description:
     'Làm TIẾP ảnh cách điệu em ĐÃ GỬI: thêm ý tưởng mới, phát triển từ các mẫu họ chọn theo số ("thêm 20 ý tưởng từ mẫu 1 và 8", "ưng mẫu 3, làm thêm vài kiểu giống vậy", "3 và 7, tiếp tục đi"), hoặc họ chỉ nói "tiếp tục đi", "làm tiếp đi". Chương trình tự lấy logo, chất liệu và cho AI xem đúng ảnh các mẫu đó. mau = các số họ nói; họ không nói số thì BỎ TRỐNG, chương trình tự biết từ ảnh họ trả lời, ảnh họ vừa gửi, hoặc mẫu họ đã khen. so_kieu = tổng số ý tưởng mới họ xin ("vài" = 4), gọi MỘT lần; họ không nói thì BỎ TRỐNG, chương trình làm bằng lượt trước. chat_lieu chỉ điền khi họ bảo làm trên chất liệu khác. cach ("ben_trong", "tam_nen") chỉ điền khi họ muốn đổi kiểu so với mẫu gốc; anh_mau = true khi họ gửi thêm ảnh mẫu để theo. Lệnh tự trả lời.',
-  schema: z.object({ mau: numbersArg, so_kieu: stylesArg, chat_lieu: list(text(60), 10), thuong_hieu: opt(NAME_ARG_MAX), phien: opt(20), cach: opt(40), anh_mau: flag, ghi_chu: text(1000).optional() }),
-  async run(ctx, args) {
+  schema: z.object({ mau: numbersArg, tranh: numbersArg, sua: flag, so_kieu: stylesArg, chat_lieu: list(text(60), 10), thuong_hieu: opt(NAME_ARG_MAX), phien: opt(20), cach: opt(40), anh_mau: flag, ghi_chu: text(1000).optional() }),
+  async run(ctx, given) {
+    let args = given;
     const f = folderOf(ctx);
     let batch: LoadedFavImage[];
     if (args.phien) {
@@ -3251,6 +3314,18 @@ const phatTrienMau: ToolDef<DevelopArgs> = {
     if (batch.length === 0) return { final: "Dạ, em chưa gửi lượt ảnh cách điệu nào vào đây nên chưa biết mẫu số mấy ạ. Anh/chị nhờ em cách điệu logo trước, rồi nhắn số mẫu ưng để em phát triển tiếp." };
     const styled = batch.filter(isStylizeImage);
     if (styled.length === 0 && args.mau.length === 0) return { error: "Lượt ảnh gần nhất không phải ảnh cách điệu nên không có mẫu nào để làm tiếp. Hỏi lại họ muốn làm tiếp việc gì." };
+    const words = userWords(ctx)?.[0];
+    // "bỏ mẫu 2 với 5, còn lại ok" (D221): AI liệt kê 18 mẫu còn lại thì hiểu là loại 2 mẫu, không phải chọn 18 mẫu
+    const known = [...new Set(samplesOf(styled).flatMap((i) => ("number" in i && i.number != null ? [i.number] : [])))];
+    const rejected = rejectedInstead(args.mau, known, words, MAX_SAMPLES);
+    if (rejected) args = { ...args, mau: [], tranh: [...new Set([...args.tranh, ...rejected])] };
+    args = { ...args, mau: args.mau.filter((n) => !args.tranh.includes(n)) };
+    let avoid: { number: number; name: string; desc: string }[] = [];
+    if (args.tranh.length > 0) {
+      const out = pickFavorites(styled, args.tranh, args.thuong_hieu);
+      if (!out.ok) return { final: out.error };
+      avoid = out.items.flatMap((i) => (i.kind === "STYLIZE" && i.number != null ? [{ number: i.number, name: i.title, desc: i.detail ?? "" }] : []));
+    }
     const from = await developFrom(ctx, args, styled);
     if ("final" in from) return from;
 
@@ -3259,7 +3334,13 @@ const phatTrienMau: ToolDef<DevelopArgs> = {
       const picked = pickFavorites(batch, from.numbers, args.thuong_hieu);
       if (!picked.ok) return { final: picked.error };
       items = picked.items;
-    } else if (!from.refs?.length) items = await favouredIn(styled);
+    } else if (!from.refs?.length) {
+      items = (await favouredIn(styled)).filter((i) => !("number" in i && i.number != null && args.tranh.includes(i.number)));
+      // lượt vừa rồi là ảnh SỬA vài mẫu, hoặc họ góp ý cho một lượt chỉ có vài mẫu: đang nói về chính các mẫu đó (D221)
+      const few = samplesOf(styled).filter((i) => !("number" in i && i.number != null && args.tranh.includes(i.number)));
+      if (items.length === 0 && few.length <= MAX_SAMPLES && (args.sua || styled.every((i) => i.snapshot.design?.stylize?.fix))) items = few;
+    }
+    if (args.sua && items.length === 0 && !from.refs?.length) return { final: ASK_WHICH_TO_FIX };
     if (items.some((i) => i.kind === "MATERIAL")) return { error: "Các số đó là CHẤT LIỆU trên catalog, chưa phải mẫu cách điệu: dùng tao_thiet_ke_tu_catalog với đúng các số ấy." };
     const chosen = items.flatMap((i) => (i.kind === "STYLIZE" && i.panel != null && i.number != null ? [{ ...i, panel: i.panel, number: i.number }] : []));
     if (chosen.length < items.length) return { final: "Lượt ảnh đó không phải ảnh cách điệu nên em chưa phát triển tiếp được ạ. Anh/chị nhờ em cách điệu logo trước, rồi chọn số mẫu ưng giúp em." };
@@ -3276,7 +3357,7 @@ const phatTrienMau: ToolDef<DevelopArgs> = {
     let materials: { id: string; code: string; name: string }[] = [];
     if (args.chat_lieu.length > 0) {
       for (const raw of args.chat_lieu) {
-        const m = findMaterial(all, raw);
+        const m = await materialSaid(ctx, all, raw, base[0].brandName);
         if ("error" in m) return m;
         materials.push(m);
       }
@@ -3290,13 +3371,29 @@ const phatTrienMau: ToolDef<DevelopArgs> = {
     // mẫu mới cùng kiểu với mẫu gốc, trừ khi họ nói khác: gốc là kiểu đổi bên trong thì mẫu mới cũng không có tấm nền (D219). Chỉ có ảnh mẫu của
     // nơi khác mà không có mẫu gốc thì ảnh mẫu quyết định kiểu; nhìn không ra mới theo lượt trước.
     const inside = base.every((i) => i.snapshot.design?.stylize?.inside === true);
+    const samples = chosen.map((i) => ({ imageId: i.imageId, panel: i.panel, number: i.number }));
+    const codes = materials.map((m) => m.code).join(", ");
+    const asked = askedStyles(args.so_kieu, words, samples.map((s) => s.number));
+    // SỬA mẫu đã có (D221): mỗi mẫu ra đúng một mẫu mới, giữ mọi thứ họ không nhắc tới. Họ xin nhiều mẫu hơn thì là phát triển thêm.
+    const extra = asked !== undefined && asked !== samples.length && (words === undefined || mentionsNumber(words, asked));
+    if (args.sua && samples.length > 0 && !from.refs?.length && !extra) {
+      const moved = args.chat_lieu.length > 0;
+      const note = clean(args.ghi_chu, 1000) ?? (moved ? "Giữ nguyên thiết kế, chỉ chuyển sang chất liệu này." : (clean(words, 1000) ?? ""));
+      const what = `${sampleNumbers(samples.map((s) => s.number))}${moved ? " trên" : ","} chất liệu ${codes}`;
+      return planOrRun(
+        ctx,
+        {
+          exec: { kind: "design_direct", logoId, materialIds: materials.map((m) => m.id), pinIds: [], productType: "", variants: 1, note, stylize: samples.length, fix: true, samples, ...(inside ? { inside: true } : {}), labels: [`${moved ? "Làm lại" : "Sửa lại"} ${what}`] },
+          tasks: fixSizes(samples.length).length * materials.length,
+          summary: `Em sẽ ${moved ? "làm lại" : "sửa lại"} ${what}.`,
+        },
+        { inferred: false },
+      );
+    }
     const fromRefsOnly = chosen.length === 0 && !!from.refs?.length;
     const way = await stylizeWay(ctx, args, fromRefsOnly ? null : inside, { given: from.refs, unsure: inside });
     if ("final" in way) return way;
-    const samples = chosen.map((i) => ({ imageId: i.imageId, panel: i.panel, number: i.number }));
-    const asked = askedStyles(args.so_kieu, userWords(ctx)?.[0], samples.map((s) => s.number));
     const shape = stylizeShape(asked ?? lastStyleCount(styled.filter((i) => i.logoId === logoId), materials.map((m) => m.id)), materials.length);
-    const codes = materials.map((m) => m.code).join(", ");
     const more = samples.length === 0 && way.refs.length === 0;
     const note = clean(args.ghi_chu, 1000) ?? (more ? clean(base[0].snapshot.design?.note, 1000) : null) ?? "";
     return planOrRun(
@@ -3315,9 +3412,10 @@ const phatTrienMau: ToolDef<DevelopArgs> = {
           labels: samples.length > 0 || more ? materials.map((m) => m.code) : [`Chất liệu ${codes}`],
           ...(samples.length > 0 ? { samples } : {}),
           ...(more ? { like: base[0].id } : {}),
+          ...(avoid.length > 0 ? { avoid } : {}),
         },
         tasks: shape.images,
-        summary: `Em sẽ ${samples.length > 0 ? `phát triển từ ${sampleNumbers(samples.map((x) => x.number))}` : "làm thêm ý mới"} trên chất liệu ${codes}: ${shape.text}${wayText({ inside: way.inside, refs: way.refs.length })}.`,
+        summary: `Em sẽ ${samples.length > 0 ? `phát triển từ ${sampleNumbers(samples.map((x) => x.number))}` : "làm thêm ý mới"}${avoid.length > 0 ? `, tránh kiểu ${sampleNumbers(avoid.map((x) => x.number))}` : ""} trên chất liệu ${codes}: ${shape.text}${wayText({ inside: way.inside, refs: way.refs.length })}.`,
       },
       { inferred: false, notice: shape.notice },
     );
@@ -3438,7 +3536,7 @@ const taoLogoTheoMau: ToolDef<RefLogoArgs> = {
     if (args.chat_lieu.length > 0) {
       const all = await db.material.findMany({ where: USABLE_MATERIAL, select: { id: true, code: true, name: true } });
       for (const raw of args.chat_lieu) {
-        const hit = findMaterial(all, raw);
+        const hit = await materialSaid(ctx, all, raw);
         if ("error" in hit) return hit;
         if (!materials.some((m) => m.id === hit.id)) materials.push(hit);
       }

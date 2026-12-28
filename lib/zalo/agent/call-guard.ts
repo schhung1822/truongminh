@@ -41,7 +41,7 @@ function stylizeCall(tool: string, args: Record<string, unknown>): StylizeCall |
     const { anh, o } = (c && typeof c === "object" ? c : {}) as { anh?: unknown; o?: unknown };
     return [anh ?? null, list(o).map(Number)];
   });
-  const target = JSON.stringify([tool, inside === true, word(args.logo), list(args.logos).map(word), picks, list(args.ma).map(word), list(args.chat_lieu).map(word), ...(tool === "phat_trien_mau" ? [list(args.mau).map(Number), word(args.phien)] : [])]);
+  const target = JSON.stringify([tool, inside === true, word(args.logo), list(args.logos).map(word), picks, list(args.ma).map(word), list(args.chat_lieu).map(word), ...(tool === "phat_trien_mau" ? [list(args.mau).map(Number), list(args.tranh).map(Number), args.sua === true || word(args.sua) === "true", word(args.phien)] : [])]);
   const asked = Number(args.so_kieu);
   return { target, same: JSON.stringify([target, word(args.san_pham), note, args.anh_mau === true || word(args.anh_mau) === "true"]), ...(asked > 0 ? { count: Math.round(asked), open: false } : tool === "phat_trien_mau" ? { count: MAX_STYLES, open: true } : { count: DEFAULT_STYLES, open: false }) };
 }

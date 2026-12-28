@@ -369,7 +369,10 @@ export async function submitImage(imageId: string): Promise<void> {
     // ảnh 1 là logo (ảnh gộp: các logo), (ảnh mẫu tham chiếu nếu là logo theo mẫu), sau đó theo đúng thứ tự ô, cuối cùng (các) ảnh phong cách tham khảo nếu có.
     // Riêng kiểu biến tấu theo mẫu (D211): lời dặn coi ảnh mẫu là ảnh 1 (tấm để sửa), logo là ảnh 2.
     const artwork = sampleRef?.sampleFirst ? [...sampleUrls, ...logoUrls] : [...logoUrls, ...sampleUrls];
-    await send([...artwork, ...refUrls(materialUrls, 0, materialUrls.length), ...styleRefUrls]);
+    // sửa mẫu cách điệu (D221): ảnh từng mẫu cũ đứng sau logo và chất liệu, đúng thứ tự ô mà lời dặn nhắc tới
+    const st = snapshot.design?.stylize;
+    const fixUrls = st?.fix ? await Promise.all((st.from ?? []).map((s) => ensureStoredImageUrl(s.path, `Ảnh mẫu số ${s.number}`))) : [];
+    await send([...artwork, ...refUrls(materialUrls, 0, materialUrls.length), ...styleRefUrls, ...fixUrls]);
   } catch (e) {
     if (e instanceof ProviderRateLimitError) {
       // kie.ai báo gửi quá nhanh: cả hệ thống nghỉ một lúc, ảnh này chờ lâu dần rồi gửi lại (không tính lần thử lại)

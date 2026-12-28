@@ -55,6 +55,11 @@ export function splitStyles(total: number): number[] {
   return Array.from({ length: images }, (_, i) => Math.floor(n / images) + (i < n % images ? 1 : 0));
 }
 
+/** SỬA mẫu đã gửi (D221): mỗi mẫu gốc một ô, nên chỉ sửa một mẫu thì ảnh chỉ có một ô. */
+export function fixSizes(samples: number): number[] {
+  return samples <= 1 ? [1] : splitStyles(samples);
+}
+
 /** Kiểm tra thông số một lượt cách điệu (mỗi ảnh là một lượt tạo ảnh). Trả về lỗi tiếng Việt hoặc null. */
 export function validateStylizeRequest(input: { materialCount: number; count: number }): string | null {
   if (input.materialCount < 1) return "Vui lòng chọn ít nhất một chất liệu.";
@@ -269,7 +274,7 @@ export type StylizeMaterial = {
 };
 
 /** Một mẫu cách điệu đã vẽ mà khách chọn để phát triển tiếp (D218); ảnh cắt của nó được gửi kèm cho AI xem. */
-export type StylizeSample = { number: number; name: string; desc?: string | null };
+export type StylizeSample = { number: number; name: string; desc?: string | null; /** lời tả đã dùng để vẽ mẫu đó, cần khi sửa mẫu (D221) */ prompt?: string | null };
 
 export type StylizePromptInput = {
   workshopName: string;
@@ -293,6 +298,10 @@ export type StylizePromptInput = {
   refs?: number;
   /** ý tưởng đã làm cho chính logo này (ở các lần trước, hoặc vừa nghĩ ở lượt hỏi trước): không làm lại */
   taken?: { name: string; direction?: string | null }[];
+  /** SỬA đúng các mẫu ở `samples` theo góp ý trong `note`, mỗi mẫu một lời tả mới, không nghĩ mẫu khác (D221) */
+  fix?: boolean;
+  /** các mẫu khách bảo bỏ: tránh hẳn kiểu của chúng (D221) */
+  avoid?: { name: string; desc?: string | null }[];
 };
 
 /** Số kiểu khách đã ưng đưa vào lời nhờ AI: đủ để thấy gu, không kéo mọi mẫu về một kiểu. */
@@ -319,7 +328,7 @@ function imageLegend(i: StylizePromptInput): string {
   const refs = refNumbers(i);
   return [
     "ảnh 1 là logo của khách; ảnh 2 là mẫu chất liệu (nửa TRÁI = mặt trước, nửa PHẢI = mặt sau)",
-    ...samples.map((s, k) => `ảnh ${k + 3} là mẫu số ${s.number} khách đã chọn`),
+    ...samples.map((s, k) => `ảnh ${k + 3} là mẫu số ${s.number} ${i.fix ? "cần sửa" : "khách đã chọn"}`),
     ...(refs.length > 0 ? [`ảnh ${refs.join(", ")} là ẢNH MẪU khách gửi để làm theo phong cách của nó`] : []),
   ].join("; ");
 }
@@ -431,6 +440,36 @@ function insideSystem(i: StylizePromptInput): string[] {
 }
 
 /**
+ * SỬA mẫu đã gửi (D221): khách góp ý ("ruột rỗng quá, cho đặc lại"), mỗi mẫu cũ ra đúng một mẫu mới, giữ mọi thứ khách không nhắc tới.
+ * AI vẽ cũng được xem ảnh từng mẫu cũ (renderStylizePrompt), nên lời tả ở đây chủ yếu nói rõ CHỖ ĐỔI.
+ */
+function fixSystem(i: StylizePromptInput): string[] {
+  const n = i.count;
+  return [
+    `Nhiệm vụ: khách đã xem ${n} mẫu cách điệu (${sampleNumbers((i.samples ?? []).map((s) => s.number))}) và góp ý. Với MỖI mẫu, viết lại lời tả cho người vẽ để ra ĐÚNG mẫu đó sau khi sửa theo góp ý. Không nghĩ mẫu mới.`,
+    "",
+    "CÁCH LÀM:",
+    "1. Nhìn kỹ ảnh của từng mẫu, đối chiếu với lời tả cũ: ảnh khác lời tả thì theo ảnh, vì khách nhìn ảnh. Kể ĐỦ mọi khe, nét, ô, viền đang thấy trên ảnh, kể cả chi tiết nhỏ ở cổ, đuôi, mép (lời tả cũ hay kể thiếu): cái nào không kể ra thì người vẽ làm mất.",
+    "2. Hiểu góp ý đang nói tới chỗ nào của mẫu, rồi quyết cụ thể: đổi bộ phận nào, đổi thành gì, tới mức nào. Đổi DỨT KHOÁT: đặt ảnh cũ và ảnh mới cạnh nhau là thấy ngay đã sửa.",
+    "3. Góp ý về MỨC ĐỘ (đặc hơn, thưa hơn, dày hơn, mảnh hơn, to hơn) thì giữ đủ số khe, nét, ô và vị trí của chúng, chỉ đổi bề rộng, độ dài, độ dày. Chỉ bỏ hẳn hay thêm một chi tiết khi khách nói bỏ hay thêm, và khi đó phần còn lại vẫn phải cân đối.",
+    "4. Mọi thứ khách không nhắc tới thì giữ nguyên: dáng ngoài, bố cục, hướng nét, chi tiết, vị trí và độ lớn của logo. Mẫu sửa xong vẫn nhận ra là mẫu cũ.",
+    "5. Góp ý không làm được trên chất liệu này thì sửa gần ý khách nhất mà vẫn sản xuất được.",
+    "",
+    i.inside
+      ? "GIỮ NGUYÊN: đường bao ngoài của biểu tượng và toàn bộ chữ của logo y như ảnh 1; không thêm tấm nền, khung hay viền ngoài."
+      : "GIỮ NGUYÊN HÌNH GỐC CỦA LOGO: biểu tượng, nét chữ, tỉ lệ và khoảng cách y như ảnh 1. KHÔNG thêm chữ, số, logo của thương hiệu khác hay màu mới.",
+    "",
+    `PHẢI SẢN XUẤT ĐƯỢC (logo thật rộng khoảng 6 đến 10 cm): ${i.kind === "CUT" ? CUT_LIMITS : ENGRAVE_LIMITS}`,
+    "",
+    `HỢP CHẤT LIỆU: ${i.advice}`,
+    "",
+    "TRẢ LỜI: chỉ MỘT khối JSON, không thêm chữ nào khác, đúng dạng:",
+    '{"summary":"đã sửa gì theo góp ý; tiếng Việt, 1 câu","styles":[{"name":"tên của mẫu cũ, giữ nguyên","desc":"một câu tiếng Việt nói mẫu này đã sửa gì","prompt":"English, 3 to 6 sentences, at most 800 characters, telling the image model how to draw the revised piece: first list every opening, line and detail seen in the earlier proposal, with its count and place, as staying, then CHANGED: exactly what is different, where and by how much"}]}',
+    "- Các phần tử đúng theo thứ tự các mẫu đã nêu.",
+  ];
+}
+
+/**
  * Lời nhờ AI chat TỰ NGHĨ Ý TƯỞNG cho riêng logo này (D218). Trước đây (D159, D162) AI phải chọn trong một danh sách kiểu của hệ
  * thống nên lần nào cũng ra chừng ấy dáng. Cố ý KHÔNG nêu ví dụ dáng tấm hay họa tiết cụ thể nào: nêu ra là AI chép đúng thứ đó.
  * Hai kiểu (D219): thiết kế tấm quanh logo (mặc định), hoặc `inside` = giữ nguyên đường bao, chỉ đổi phần cắt khắc bên trong.
@@ -441,7 +480,7 @@ export function buildStylizeMessages(i: StylizePromptInput): { system: string; u
   const n = i.count;
   const system = [
     `${STYLIZE_MARKER} Bạn là giám đốc thiết kế phụ liệu thời trang của ${i.workshopName}, xưởng khắc và cắt laser logo trên tấm chất liệu mỏng thành mác, patch. Bạn được xem: ${imageLegend(i)}.`,
-    ...(i.inside ? insideSystem(i) : plateSystem(i)),
+    ...(i.fix ? fixSystem(i) : i.inside ? insideSystem(i) : plateSystem(i)),
     `- Đúng ${n} phần tử trong "styles".`,
     i.inside && i.kind === "CUT"
       ? '- Trong "prompt" gọi chất liệu là "FRONT material", chỗ cắt thủng là "openings showing the backdrop"; không nhắc mặt sau, tên thương hiệu, không viết lại chữ của logo.'
@@ -465,8 +504,13 @@ export function buildStylizeMessages(i: StylizePromptInput): { system: string; u
   const user = [`CHẤT LIỆU:\n${facts.map((f) => `- ${f}`).join("\n")}`];
   user.push(`Logo: ${i.badge ? `dạng huy hiệu / bảng, đã có nền và khung riêng (giữ nguyên hình bảng đó${i.inside ? "" : ", thiết kế phần bên ngoài nó"})` : "dạng thường (biểu tượng và chữ đứng riêng)"}.`);
   if (i.brandName?.trim()) user.push(`Khách / thương hiệu: ${oneLine(i.brandName, 150)}`);
-  if (i.note?.trim()) user.push(`Ghi chú của nhân viên (dữ liệu): ${oneLine(i.note, 400)}`);
+  if (i.note?.trim()) user.push(`${i.fix ? "GÓP Ý CỦA KHÁCH" : "Ghi chú của nhân viên"} (dữ liệu): ${oneLine(i.note, 400)}`);
   const said = (l: { name: string; desc?: string | null }) => `"${oneLine(l.name, 60)}"${l.desc?.trim() ? ` (${oneLine(l.desc, 140)})` : ""}`;
+  if (i.fix) {
+    user.push(`CÁC MẪU CẦN SỬA (dữ liệu, xem ảnh kèm theo):\n${samples.map((s) => `- Mẫu số ${s.number}: ${said(s)}. Lời tả cũ: ${oneLine(s.prompt, FIX_PROMPT_MAX)}`).join("\n")}`);
+    user.push(`Hãy viết lại đúng ${n} lời tả, mỗi mẫu một lời.`);
+    return { system, user: user.join("\n\n") };
+  }
   if (samples.length > 0) user.push(`MẪU KHÁCH ĐÃ CHỌN (dữ liệu, xem ảnh kèm theo):\n${samples.map((s) => `- Mẫu số ${s.number}: ${said(s)}`).join("\n")}`);
   const liked = (i.liked ?? []).filter((l) => l.name?.trim()).slice(0, MAX_LIKED_IN_PROMPT);
   // đã có mẫu gốc hay ảnh mẫu thì gu nằm ngay ở ảnh đó; gu cũ là gu về tấm quanh logo nên không áp cho kiểu đổi bên trong (D219); ảnh
@@ -476,6 +520,8 @@ export function buildStylizeMessages(i: StylizePromptInput): { system: string; u
       `GU CỦA KHÁCH (dữ liệu): ở những lần trước khách này đã ưng: ${liked.map(said).join("; ")}. Dành MỘT ý tưởng đi đúng tinh thần đó (nghĩ lại cho logo và chất liệu lần này, không chép y nguyên), các ý còn lại vẫn mới để khách có thêm lựa chọn.`,
     );
   }
+  const avoid = (i.avoid ?? []).filter((a) => a.name?.trim());
+  if (avoid.length > 0) user.push(`KHÁCH ĐÃ BẢO BỎ các mẫu này (dữ liệu): ${avoid.map(said).join("; ")}. Tránh hẳn kiểu đó: không lặp lại dáng, bố cục hay chi tiết chủ đạo của chúng.`);
   const taken = (i.taken ?? []).filter((t) => t.name?.trim()).slice(0, MAX_TAKEN_IN_PROMPT);
   if (taken.length > 0) {
     user.push(`ĐÃ LÀM CHO LOGO NÀY RỒI (dữ liệu), đừng nghĩ lại các ý này hay ý gần giống:\n${taken.map((t) => `- ${oneLine(t.name, 60)}${t.direction?.trim() ? `: ${oneLine(t.direction, 120)}` : ""}`).join("\n")}`);
@@ -490,6 +536,8 @@ const DESC_MAX = 200;
 const DIRECTION_MAX = 140;
 /** Đủ cho vài câu tả dáng tấm và đường nét; ngắn quá thì AI vẽ ra mẫu đơn giản. Bốn kiểu vẫn thừa xa giới hạn lời dặn của model ảnh. */
 const PROMPT_MAX = 700;
+/** Lời tả khi SỬA mẫu (D221) phải kể đủ chi tiết giữ lại rồi mới tới chỗ đổi, cắt ngắn là mất đúng phần đổi ở cuối. */
+const FIX_PROMPT_MAX = 1000;
 
 /** Một chuỗi trong nháy kép hoặc nháy đơn (có thể chứa dấu nháy đã thoát). Hai nhóm bắt: nội dung nháy kép, nội dung nháy đơn. */
 const STR = String.raw`"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'`;
@@ -520,7 +568,7 @@ export function unwrapReply(raw: string): string {
 }
 
 /** Gọt một kiểu AI đưa ra; thiếu tên hoặc thiếu cả mô tả lẫn lời dặn thì bỏ. Chữ đưa vào lời dặn vẽ ảnh bị gò về một dòng. */
-function cleanIdea(raw: { huong?: unknown; name?: unknown; desc?: unknown; prompt?: unknown }): StylizeIdea | null {
+function cleanIdea(raw: { huong?: unknown; name?: unknown; desc?: unknown; prompt?: unknown }, promptMax = PROMPT_MAX): StylizeIdea | null {
   const str = (v: unknown) => (typeof v === "string" ? v : "");
   const direction = oneLine(str(raw.huong), DIRECTION_MAX).toLowerCase();
   const name = oneLine(str(raw.name), 200)
@@ -531,7 +579,7 @@ function cleanIdea(raw: { huong?: unknown; name?: unknown; desc?: unknown; promp
   // lời dặn cho AI vẽ: một dòng, không ngoặc nhọn / móc / dấu huyền ngược để không phá bố cục lời dặn chung
   const prompt = oneLine(str(raw.prompt), 2000)
     .replace(/[{}<>`]/g, "")
-    .slice(0, PROMPT_MAX)
+    .slice(0, promptMax)
     .trim();
   if (name.length < 2 || name.length > NAME_MAX) return null;
   if (!prompt && !desc) return null;
@@ -542,8 +590,9 @@ function cleanIdea(raw: { huong?: unknown; name?: unknown; desc?: unknown; promp
  * Đọc câu trả lời của AI chat. Model của kie.ai hay bọc thẻ hoặc viết kiểu {JSON.stringify({summary: "...", styles: [...]})}
  * với tên khóa không nháy (D121): thử JSON chuẩn trước, không được thì vớt từng khối { ... } có khóa name. Bỏ kiểu trùng tên,
  * lấy tối đa `count` kiểu. Không vớt được kiểu nào thì trả null (nơi gọi hỏi lại hoặc dùng bộ dựng sẵn).
+ * `fix` = câu trả lời SỬA mẫu (D221): mỗi phần tử ứng với một mẫu cũ theo thứ tự, trùng tên cũng phải giữ.
  */
-export function readStylize(raw: string, count: number): StylizeAnalysis | null {
+export function readStylize(raw: string, count: number, fix = false): StylizeAnalysis | null {
   const t = unwrapReply(raw);
 
   let summary = "";
@@ -572,11 +621,11 @@ export function readStylize(raw: string, count: number): StylizeAnalysis | null 
   const used = new Set<string>();
   const ideas: StylizeIdea[] = [];
   for (const item of list) {
-    const idea = cleanIdea(item);
+    const idea = cleanIdea(item, fix ? FIX_PROMPT_MAX : undefined);
     if (!idea) continue;
     const key = plain(idea.name);
     // trùng tên, hoặc hai kiểu cùng một hướng (hai ảnh na ná nhau): bỏ cái sau, nơi gọi bù bằng hướng khác
-    if (seen.has(key) || (idea.direction && used.has(idea.direction))) continue;
+    if (!fix && (seen.has(key) || (idea.direction && used.has(idea.direction)))) continue;
     seen.add(key);
     if (idea.direction) used.add(idea.direction);
     ideas.push(idea);

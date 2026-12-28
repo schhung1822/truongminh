@@ -70,6 +70,12 @@ describe("một yêu cầu cách điệu là một lệnh (D217)", () => {
     expect(check("phat_trien_mau", { mau: [3] })).toBeNull();
   });
 
+  it("sửa mẫu, làm thêm mẫu, và làm thêm mà tránh mẫu bị loại là ba việc khác nhau (D221)", () => {
+    const go = (args: Record<string, unknown>) => ({ name: "phat_trien_mau", args });
+    const r = joinStylizeCalls([go({ mau: [8] }), go({ mau: [8], sua: true }), go({ tranh: [2, 5] }), go({ mau: [8], sua: "true" })]);
+    expect(r.map((x) => x.into)).toEqual([undefined, undefined, undefined, 1]);
+  });
+
   it("kiểu đổi bên trong logo và kiểu tấm quanh logo là hai việc khác nhau (D219)", () => {
     const [a, b] = joinStylizeCalls([pick(8, { cach: "ben_trong" }), pick(4, { cach: "tam_nen" })]);
     expect([a.into, b.into]).toEqual([undefined, undefined]);

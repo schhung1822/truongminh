@@ -153,6 +153,13 @@ describe("phát triển thêm ý tưởng từ mẫu đã gửi (D218)", () => {
     expect(tool._meta.vi_du[0].goi).toEqual({ mau: [1, 8], so_kieu: 20 });
   });
 
+  it("sửa mẫu theo góp ý, loại mẫu, và số ô chất liệu đều có ví dụ (D221)", () => {
+    const calls = meta("phat_trien_mau").vi_du.map((v) => v.goi);
+    expect(calls).toContainEqual({ tranh: [2, 5] });
+    expect(calls).toContainEqual({ mau: [8], sua: true, chat_lieu: ["12"] });
+    expect(calls.some((c) => c.sua === true && !("mau" in c))).toBe(true);
+  });
+
   it("hai lệnh dễ nhầm chỉ qua lại cho nhau: chỉ khen thì lưu yêu thích, xin làm thêm thì phát triển mẫu", () => {
     expect(meta("phat_trien_mau").khong_dung.join(" | ")).toContain("luu_yeu_thich");
     expect(meta("luu_yeu_thich").khong_dung.join(" | ")).toContain("phat_trien_mau");

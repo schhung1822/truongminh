@@ -411,8 +411,12 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
         mau: intList(
           "Các số in trên ảnh cách điệu họ chọn làm gốc: số họ nói, hoặc số ở các ô họ KHOANH / đánh dấu trên ảnh họ gửi lại (đọc đúng số in ở góc ô). Họ không chỉ mẫu nào thì BỎ TRỐNG, hệ thống tự lấy: các mẫu trên đúng ảnh họ reply, không thì các mẫu họ đã khen, không có nữa thì làm thêm ý mới cho đúng logo và chất liệu đó. Không điền số chất liệu của lệnh cũ.",
         ),
+        sua: bool(
+          'true = họ GÓP Ý để CHỈNH đúng các mẫu đã có: "ruột rỗng quá, cho đặc lại", "mẫu 8 viền dày hơn", "mẫu 8 xem trên chất liệu số 12". Mỗi mẫu ra một mẫu đã sửa, phần không nhắc tới giữ nguyên; ghi_chu = đúng điều cần đổi. Bỏ trống khi họ xin thêm ý mới, hay chê cả lượt và muốn làm khác hẳn.',
+        ),
+        tranh: intList('Số các mẫu họ BẢO BỎ khi xin làm thêm ("bỏ mẫu 2 với 5, còn lại ok, ra thêm đi" thì điền [2, 5] và BỎ TRỐNG mau): ý mới sẽ tránh kiểu của chúng.'),
         so_kieu: int(`TỔNG số ý tưởng mới họ xin, 2 đến ${MAX_STYLES} ("thêm 20 ý tưởng từ 2 mẫu đó" thì điền 20, không nhân hay chia theo số mẫu gốc; "vài kiểu" là 4). Họ không nói số lượng thì BỎ TRỐNG: hệ thống làm bằng lượt trước. Gọi MỘT lần với đủ các mẫu gốc.`),
-        chat_lieu: strList("Mã chất liệu, CHỈ khi họ bảo làm trên chất liệu khác với mẫu gốc."),
+        chat_lieu: strList('Mã chất liệu, hoặc số ô trên catalog đúng như họ nói ("chất liệu số 12" thì điền "12"), CHỈ khi họ bảo làm trên chất liệu khác với mẫu gốc.'),
         thuong_hieu: str("Chỉ khi họ nói kèm tên thương hiệu."),
         phien: str("Mã P khi nói về ảnh của một phiên cũ."),
         cach: { ...CACH, description: `Chỉ điền khi họ muốn mẫu mới KHÁC kiểu mẫu gốc (bỏ trống = cùng kiểu). ${CACH.description}` },
@@ -426,7 +430,7 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
       nhom: "tao_anh",
       ton_luot: "Mỗi chất liệu một ảnh cho mỗi 4 mẫu mới.",
       can_anh: "Không cần ảnh mới; dùng số trên ảnh cách điệu trợ lý đã gửi. Họ gửi lại ảnh đó có khoanh số thì đọc số; họ gửi ảnh của nơi khác để theo thì anh_mau=true.",
-      khi_dung: ['Lượt ảnh đang nói tới là ảnh CÁCH ĐIỆU và họ xin làm thêm từ mẫu đã chọn: "ưng mẫu 1 và 8, thêm 20 ý tưởng từ 2 mẫu đó đi", "làm thêm vài kiểu giống mẫu 3", "phát triển tiếp mẫu 5"', 'Vừa gửi xong ảnh cách điệu mà họ nói "tiếp tục đi", "làm tiếp đi", "tiếp đi", "thêm nữa đi" (có hay không reply, có hay không kèm ảnh): làm luôn, không hỏi lại mẫu nào hay bao nhiêu'],
+      khi_dung: ['Lượt ảnh đang nói tới là ảnh CÁCH ĐIỆU và họ xin làm thêm từ mẫu đã chọn: "ưng mẫu 1 và 8, thêm 20 ý tưởng từ 2 mẫu đó đi", "làm thêm vài kiểu giống mẫu 3", "phát triển tiếp mẫu 5"', 'Vừa gửi xong ảnh cách điệu mà họ nói "tiếp tục đi", "làm tiếp đi", "tiếp đi", "thêm nữa đi" (có hay không reply, có hay không kèm ảnh): làm luôn, không hỏi lại mẫu nào hay bao nhiêu', 'Họ góp ý để chỉnh mẫu vừa gửi ("ruột rỗng quá, cho đặc lại", "viền dày hơn chút", "mẫu 8 sang chất liệu số 12 xem sao"): sua=true'],
       khong_dung: [
         'Họ HỎI đã xong chưa, tới đâu rồi: tien_do',
         'Đang có việc chờ xác nhận, hoặc trợ lý vừa nói còn việc chưa làm mà họ đáp "làm tiếp đi": là nói việc ấy',
@@ -442,6 +446,9 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
         { noi: "(reply vào một ảnh cách điệu, hoặc nói trống không) tiếp tục đi", goi: {} },
         { noi: "(gửi lại ảnh cách điệu có khoanh ô số 3 và 7) tiếp tục đi", goi: { mau: [3, 7] } },
         { noi: "(gửi ảnh mẫu của nơi khác) tiếp tục theo mẫu này đi", goi: { anh_mau: true } },
+        { noi: "(reply vào một ảnh cách điệu) ruột rỗng quá, cho đặc lại", goi: { sua: true, ghi_chu: "phần ruột bên trong đặc hơn, bớt chỗ rỗng" } },
+        { noi: "mẫu 8 làm sang chất liệu số 12 xem sao", goi: { mau: [8], sua: true, chat_lieu: ["12"] } },
+        { noi: "bỏ mẫu 2 với 5, mấy mẫu còn lại ok, ra thêm đi", goi: { tranh: [2, 5] } },
       ],
     },
   },
@@ -687,16 +694,16 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
   },
   {
     name: "huy",
-    title: "Bỏ việc đang chờ xác nhận",
-    description: "Người ra lệnh KHÔNG làm việc đang chờ xác nhận nữa. Không tốn lượt.",
+    title: "Thôi không làm nữa",
+    description: "Người ra lệnh bảo thôi, dừng, khỏi làm nữa: bỏ việc đang chờ xác nhận nếu có, không thì hệ thống tự trả lời đúng tình hình. Không tốn lượt.",
     inputSchema: obj({}),
     annotations: WRITES,
     _meta: {
       nhom: "sau_tao_anh",
       ton_luot: "Không tốn lượt.",
       can_anh: "Không dùng ảnh.",
-      khi_dung: ['Đang có việc chờ xác nhận và họ bảo thôi: "thôi khỏi", "để sau", "đừng làm nữa"'],
-      khong_dung: ["Không có việc nào đang chờ xác nhận", "Họ muốn dừng một việc ĐANG CHẠY: hệ thống chưa dừng được việc đang chạy, bao_khong_lam_duoc"],
+      khi_dung: ['Họ bảo thôi: "thôi khỏi", "để sau", "đừng làm nữa", "khỏi làm nữa nhé", dù có hay không có việc đang chờ xác nhận, kể cả khi muốn dừng một việc đang chạy'],
+      khong_dung: ['"Thôi" chỉ là tiếng đệm trong một yêu cầu khác ("thôi làm số 5 đi", "bỏ chữ, giữ hình thôi")'],
       vi_du: [{ noi: "thôi để sau em ạ", goi: {} }],
     },
   },
@@ -727,7 +734,7 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
     name: "bao_khong_lam_duoc",
     title: "Nói thật là hệ thống chưa làm được việc này",
     description:
-      "Họ nhờ một việc về ảnh mà KHÔNG mục nào trong bản khai làm được (ví dụ: tạo video hay ảnh động, sửa một ảnh chụp bất kỳ như xóa nền / làm nét / đổi màu, vẽ một logo hoàn toàn mới từ ý tưởng khi chưa có logo, dừng một việc đang chạy). Trợ lý nói thật, kèm việc gần nhất hệ thống làm được để họ chọn. Không cố ép yêu cầu vào một lệnh không đúng.",
+      "Họ nhờ một việc về ảnh mà KHÔNG mục nào trong bản khai làm được (ví dụ: tạo video hay ảnh động, sửa một ảnh chụp bất kỳ như xóa nền / làm nét / đổi màu, vẽ một logo hoàn toàn mới từ ý tưởng khi chưa có logo). Trợ lý nói thật, kèm việc gần nhất hệ thống làm được để họ chọn. Không cố ép yêu cầu vào một lệnh không đúng.",
     inputSchema: obj(
       { tra_loi: str('Câu trả lời ngắn bằng tiếng Việt, xưng "em", gọi "anh/chị": nói rõ việc đó em chưa làm được, rồi nêu MỘT hoặc HAI việc gần nhất em làm được. Không markdown, không emoji, không hứa điều hệ thống không có.') },
       ["tra_loi"],

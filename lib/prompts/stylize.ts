@@ -45,9 +45,20 @@ const INSIDE_LOGO_REF =
 const INSIDE_STYLISATION =
   "The piece IS the logo itself: the symbol and every letter are cut along their own outer contours and lie directly on the backdrop, arranged as in reference image 1. There is no plate, tag, badge, patch, frame, ring, outer border, halo or background shape behind or around them. The outline is identical in every panel: laid on top of each other, the silhouettes would coincide exactly. What changes from panel to panel is only the treatment inside the symbol. Draw that treatment completely and precisely, exactly as its panel describes it, following the volumes of the symbol; its marks stay inside the silhouette and never reshape it, and the small features that make the symbol recognisable stay readable. The lettering stays solid and plain in every panel unless the logo has no symbol at all. Never add words, numbers, other symbols or new colours.";
 
+/** Câu của INSIDE_LOGO_REF bảo thay hết nét bên trong; khi SỬA mẫu (D221) thì nét bên trong lấy theo mẫu cũ, không thì AI vẽ bỏ bớt. */
+const INSIDE_REPLACED = "Only the lines and shapes INSIDE the symbol's silhouette are replaced, by each panel's treatment.";
+const INSIDE_FROM_EARLIER = "The lines and shapes INSIDE the symbol's silhouette come from each panel's earlier proposal (see below), every one of them, not from this image.";
+
 /** Logo dạng huy hiệu: nền và khung sẵn có của logo là một phần của hình, phải giữ. */
 const INSIDE_BADGE =
   "This logo is a badge: its own background plate, border and lettering are part of the logo and stay exactly as they are in reference image 1, and that badge outline is the outer shape of the piece. Only the inside of the symbol on it changes; add no further plate or frame.";
+
+/**
+ * SỬA mẫu đã gửi (D221): ảnh các mẫu cũ đi kèm làm ảnh tham chiếu 3 trở đi, đúng thứ tự ô. Không có ảnh thì AI vẽ ra một mẫu khác hẳn dù
+ * lời tả giống, khách sẽ thấy là không sửa mà làm lại.
+ */
+const fixRef = (n: number) =>
+  `${n === 1 ? "Reference image 3 is our own earlier proposal" : `Reference images 3 to ${n + 2} are our own earlier proposals`} for this logo, already reviewed by the customer. ${n === 1 ? "The piece" : "Each panel"} rebuilds its earlier proposal faithfully: the same outer shape, layout, motifs, line directions and proportions, recognisable at a glance as the same design. Every opening, line and small detail visible in it is still there, in the same place and the same number, unless the treatment explicitly removes it: never drop, merge, add or move one. Change ONLY what the treatment says has changed, and make that change clearly visible. Take only the design from ${n === 1 ? "this image" : "these images"}: colours and texture always come from reference image 2, the logo's own shapes from reference image 1.`;
 
 /** Cách chụp: ảnh trình bày mẫu cho khách chứ không phải ảnh catalog đối chiếu chất liệu (D159). */
 const PRESENTATION =
@@ -68,8 +79,8 @@ function materialLimits(m: StylizeMaterialForPrompt): string {
 }
 
 /** Danh sách ô theo thứ tự đọc, có hàng / cột làm điểm neo (cùng cách với catalog, D105). */
-function panelLines(ideas: Pick<StylizeIdea, "prompt">[], cols: number, rows: number): string[] {
-  const lines = ideas.map((idea, i) => `Panel ${i + 1} (row ${Math.floor(i / cols) + 1}, column ${(i % cols) + 1}): ${clean(idea.prompt)}`);
+function panelLines(ideas: Pick<StylizeIdea, "prompt">[], cols: number, rows: number, fix?: boolean): string[] {
+  const lines = ideas.map((idea, i) => `Panel ${i + 1} (row ${Math.floor(i / cols) + 1}, column ${(i % cols) + 1})${fix ? `, revising reference image ${i + 3}` : ""}: ${clean(idea.prompt)}`);
   const total = cols * rows;
   if (ideas.length < total) {
     const first = ideas.length + 1;
@@ -92,14 +103,18 @@ export function renderStylizePrompt(input: {
   free?: boolean;
   /** chỉ đổi phần cắt khắc bên trong hình logo, giữ nguyên đường bao, không có tấm nền (D219) */
   inside?: boolean;
+  /** sửa các mẫu đã gửi, ảnh từng mẫu là ảnh tham chiếu 3 trở đi theo thứ tự ô (D221) */
+  fix?: boolean;
 }): string {
-  const { cols, rows, ideas, free, inside } = input;
+  const { cols, rows, ideas, free, inside, fix } = input;
   // cả hai chế độ đều nhắm tới một cái mác thật, tiết chế; khác nhau ở đoạn dặn cách dựng tấm
   const curated = input.curated || free;
   const n = ideas.length;
   const grid = `a strict grid of ${cols} column${cols > 1 ? "s" : ""} and ${rows} row${rows > 1 ? "s" : ""}, equal panels separated by thin white gutters`;
   const single = inside ? "cut along the logo's own outline, with a custom treatment inside the symbol" : curated ? "as a tasteful, ready-to-produce fashion label" : "with a striking custom design";
-  const many = inside
+  const many = fix
+    ? "Every panel is a revised version of one earlier design for the SAME logo, made as ONE thin flat piece from the SAME workshop material and photographed top-down, as listed below."
+    : inside
     ? "Every panel shows the SAME logo with exactly the SAME outline, at the same size and position, cut from the SAME thin flat workshop material and photographed top-down. Only the treatment inside the symbol differs from panel to panel, as listed below."
     : curated
     ? "Every panel is a different tasteful fashion label design for the SAME logo, the kind a clothing brand would really sew onto a garment, made as ONE thin flat piece from the SAME workshop material and photographed top-down, as listed below."
@@ -110,7 +125,7 @@ export function renderStylizePrompt(input: {
       : `Create one premium design-proposal board for a customer's logo: ${grid}. ${many}`;
   return [
     `${board} Never show the piece on a product, tag, card or keychain; never add holes, rings or hands.`,
-    inside ? INSIDE_LOGO_REF : LOGO_REF,
+    inside ? (fix ? INSIDE_LOGO_REF.replace(INSIDE_REPLACED, INSIDE_FROM_EARLIER) : INSIDE_LOGO_REF) : LOGO_REF,
     inside ? INSIDE_STYLISATION : free ? FREE_STYLISATION : curated ? CURATED_STYLISATION : STYLISATION,
     input.badge && inside
       ? INSIDE_BADGE
@@ -118,15 +133,18 @@ export function renderStylizePrompt(input: {
       ? "This logo is a badge: it has its own background plate and border. Where a treatment does not say otherwise, keep that badge outline as the outer shape of the piece."
       : "",
     MATERIAL_REF,
+    fix ? fixRef(n) : "",
     `What this material allows (fixed by our workshop from its production technique; it overrides any conflicting detail in a panel's treatment): ${materialLimits(input.material)}`,
-    [n === 1 ? "Treatment:" : "Treatments, panel by panel in reading order (left to right, top to bottom):", ...panelLines(ideas, cols, rows)].join("\n"),
+    [n === 1 ? "Treatment:" : "Treatments, panel by panel in reading order (left to right, top to bottom):", ...panelLines(ideas, cols, rows, fix)].join("\n"),
     FLAT_LOOK,
     PRESENTATION,
     [
       "Rules:",
       n > 1 ? "- Same camera, lighting and backdrop in every panel; each piece is centred in its panel with a little margin around it." : "",
       n > 1
-        ? inside
+        ? fix
+          ? "- Each panel stays true to its own earlier proposal; never blend two designs or make them more alike."
+          : inside
           ? "- The outline, size and lettering are the same in every panel; the insides of the symbol look clearly different from each other at a glance."
           : curated
           ? `- Each design is clearly its own, by outer shape ${free ? "and" : "or"} layout, and all of them share the same refined, wearable taste. The logo stays the same.`

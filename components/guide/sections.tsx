@@ -484,6 +484,15 @@ export function BotInGroup({ n }: { n: number }) {
             </>,
           ],
           [
+            "Sửa mẫu cách điệu đã gửi",
+            <>
+              <Cmd>@Bot mẫu 8 cho ruột đặc lại</Cmd> <span className="text-neutral-500">hoặc</span> <Cmd>@Bot mẫu 8 làm sang chất liệu số 12</Cmd>{" "}
+              <span className="text-neutral-500">
+                (mỗi mẫu ra một mẫu đã sửa, phần không nhắc tới giữ nguyên; reply vào ảnh thì không cần nói số). Muốn loại vài mẫu rồi làm thêm thì nhắn &quot;bỏ mẫu 2 và 5, ra thêm đi&quot;.
+              </span>
+            </>,
+          ],
+          [
             "Xem logo trên một sản phẩm",
             <>
               <Cmd>@Bot số 3 và 14 làm móc khóa</Cmd> <span className="text-neutral-500">(nêu tên sản phẩm thì bot đặt logo lên sản phẩm đó)</span>

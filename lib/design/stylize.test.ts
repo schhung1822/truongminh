@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  fixSizes,
   allotIdeas,
   asksForInside,
   asksForStylize,
@@ -506,5 +507,49 @@ describe("stylizeDoneText", () => {
     expect(stylizeDoneText({ brand: "Lumi", codes: ["ZY-12"], notes: ["1 ảnh bị lỗi"], link: "https://x.vn/p/1" })).toBe(
       "Xong rồi ạ. Ảnh cách điệu của Lumi, chất liệu ZY-12. Còn 1 ảnh bị lỗi (xem và tạo lại trên web).\nXem trên web: https://x.vn/p/1",
     );
+  });
+});
+
+describe("sửa mẫu đã gửi, và tránh mẫu khách bảo bỏ (D221)", () => {
+  const base = { workshopName: "Xưởng A", badge: false, advice: surfaceAdvice(PLAIN), material: { code: "HD006", name: "Đen bóng", groupName: "Decal", printTech: "Cắt", frontColor: "đen", backColor: null } };
+  const samples = [
+    { number: 5, name: "Vũ Khúc", desc: "Ba khe cong", prompt: "Three curved openings." },
+    { number: 6, name: "Hoa Cánh", desc: "Sáu lỗ", prompt: "Six petal openings." },
+  ];
+
+  it("mỗi mẫu một ô: sửa một mẫu là ảnh một ô, năm mẫu là hai ảnh", () => {
+    expect(fixSizes(1)).toEqual([1]);
+    expect(fixSizes(4)).toEqual([4]);
+    expect(fixSizes(5)).toEqual([3, 2]);
+    for (let n = 1; n <= 6; n++) expect(fixSizes(n).reduce((a, b) => a + b, 0)).toBe(n);
+  });
+
+  it("dặn sửa đúng từng mẫu theo góp ý, kèm lời tả cũ, không giao nghĩ mẫu mới", () => {
+    const { system, user } = buildStylizeMessages({ ...base, kind: "CUT", count: 2, inside: true, fix: true, samples, note: "ruột rỗng quá, cho đặc lại" });
+    expect(system).toContain(STYLIZE_MARKER);
+    expect(system).toContain("Không nghĩ mẫu mới");
+    expect(system).toContain("không thêm tấm nền, khung hay viền ngoài");
+    expect(system).toContain("ảnh 3 là mẫu số 5 cần sửa");
+    expect(user).toContain("GÓP Ý CỦA KHÁCH (dữ liệu): ruột rỗng quá, cho đặc lại");
+    expect(user).toContain("Lời tả cũ: Three curved openings.");
+    expect(user).toContain("Hãy viết lại đúng 2 lời tả");
+    expect(user).not.toContain("nghĩ ra đúng");
+  });
+
+  it("đọc lời tả sửa: trùng tên vẫn giữ đủ, lời tả dài không mất đoạn đổi ở cuối", () => {
+    const long = `${"Keep every opening. ".repeat(40)}CHANGED: narrower.`;
+    const raw = JSON.stringify({ summary: "Đặc hơn", styles: [{ name: "Hoa", desc: "a", prompt: long }, { name: "Hoa", desc: "b", prompt: "x" }] });
+    const read = readStylize(raw, 2, true)!;
+    expect(read.ideas).toHaveLength(2);
+    expect(read.ideas[0].prompt).toMatch(/CHANGED: narrower\.$/);
+    expect(readStylize(raw, 2)!.ideas).toHaveLength(1);
+  });
+
+  it("mẫu bị loại: nêu tên để tránh, vẫn là nghĩ ý mới", () => {
+    const { user } = buildStylizeMessages({ ...base, kind: "CUT", count: 4, avoid: [{ name: "Khiên núi", desc: "Đáy nhọn" }] });
+    expect(user).toContain("KHÁCH ĐÃ BẢO BỎ các mẫu này");
+    expect(user).toContain("Khiên núi");
+    expect(user).toContain("nghĩ ra đúng 4 ý tưởng");
+    expect(buildStylizeMessages({ ...base, kind: "CUT", count: 4 }).user).not.toContain("ĐÃ BẢO BỎ");
   });
 });

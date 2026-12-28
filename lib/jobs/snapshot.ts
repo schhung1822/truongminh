@@ -123,6 +123,10 @@ export type LayoutSnapshot = {
       inside?: boolean;
       /** ảnh mẫu khách gửi để làm theo phong cách của nó (D219): đường dẫn trong kho, gửi cho AI chat xem lúc nghĩ ý tưởng */
       refs?: string[];
+      /** ảnh SỬA mẫu đã gửi (D221): mỗi ô là bản sửa của một mẫu ở `from`, đúng thứ tự; ảnh các mẫu đó cũng gửi cho AI vẽ */
+      fix?: boolean;
+      /** các mẫu khách bảo bỏ: ý tưởng mới tránh kiểu của chúng (D221) */
+      avoid?: { name: string; desc: string }[];
       /** các kiểu theo gu xưởng học từ mẫu thật (D162) */
       curated?: boolean;
       /** số in trên ô đầu tiên; các mẫu đánh số liên tục qua mọi ảnh của phiên (D160). Ảnh cũ không có = đánh số từ 1 */

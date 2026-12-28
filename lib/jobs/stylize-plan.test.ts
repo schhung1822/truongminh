@@ -46,7 +46,7 @@ const stylizeOf = (id: string) => (m.images.get(id)!.layoutSnapshot as LayoutSna
 /** AI giả: trả đúng số ý được xin, tên không bao giờ trùng nhau. */
 let told = 0;
 const answer = (n: number) => ({ text: JSON.stringify({ summary: "Logo núi.", styles: Array.from({ length: n }, () => ({ huong: `dáng riêng số ${++told}`, name: `Ý tưởng ${told}`, desc: "Lấy từ sừng núi.", prompt: `Outer shape number ${told}.` })) }) });
-const asked = (input: Ask) => Number(/nghĩ ra đúng (\d+) (?:ý tưởng|cách xẻ)/.exec(input.messages[1].content[0].text!)![1]);
+const asked = (input: Ask) => Number(/(?:nghĩ ra|viết lại) đúng (\d+) (?:ý tưởng|cách xẻ|lời tả)/.exec(input.messages[1].content[0].text!)![1]);
 
 function lot(sizes: number[], extra: Partial<Stylize> = {}) {
   return sizes.map((count, index) => {
@@ -162,5 +162,50 @@ describe("ensureStylizeAnalysis: AI tự nghĩ ý tưởng cho cả lượt (D21
     expect(stylizeOf("i0").ideas).toHaveLength(4);
     expect(JSON.stringify(stylizeOf("i0").ideas)).not.toContain("rounded rectangle plate");
     expect(m.images.get("i0")!.promptUsed).toContain("Its OUTLINE is fixed");
+  });
+});
+
+describe("ensureStylizeAnalysis: sửa mẫu đã gửi, tránh mẫu bị loại (D221)", () => {
+  const old = (n: number) => ({ path: `mau-${n}.jpg`, number: n, name: `Mẫu cũ ${n}`, desc: "", prompt: `Old treatment ${n}.` });
+  /** Hai ảnh sửa 5 mẫu: mỗi ảnh chỉ giữ các mẫu của riêng nó. */
+  const fixLot = () => {
+    const rows = lot([3, 2], { fix: true });
+    [[5, 6, 7], [8, 9]].forEach((ns, i) => void (stylizeOf(`i${i}`).from = ns.map(old)));
+    return rows;
+  };
+
+  it("mỗi ảnh hỏi riêng về đúng các mẫu của nó, AI vẽ được dặn nhìn ảnh mẫu cũ", async () => {
+    const rows = fixLot();
+    await Promise.all(rows.map((img) => ensureStylizeAnalysis(img)));
+    expect(m.complete).toHaveBeenCalledTimes(2);
+    const byCall = [0, 1].map((k) => urls(k).slice(2).join()).sort();
+    expect(byCall).toEqual(["https://anh/mau-5.jpg,https://anh/mau-6.jpg,https://anh/mau-7.jpg", "https://anh/mau-8.jpg,https://anh/mau-9.jpg"]);
+    expect(stylizeOf("i0").ideas).toHaveLength(3);
+    expect(stylizeOf("i1")).toMatchObject({ count: 2, source: "ai", fix: true });
+    expect(m.images.get("i1")!.promptUsed).toContain("revising reference image 4");
+  });
+
+  it("AI trả thiếu lời tả thì hỏi lại cả lượt; hỏng hẳn thì vẽ theo lời tả cũ kèm nguyên văn góp ý", async () => {
+    m.complete.mockResolvedValueOnce(answer(2));
+    const [img] = fixLot();
+    await ensureStylizeAnalysis(img);
+    expect(m.complete).toHaveBeenCalledTimes(2);
+    expect(stylizeOf("i0").ideas).toHaveLength(3);
+
+    m.images.clear();
+    m.complete.mockReset().mockRejectedValue(new Error("hết giờ"));
+    const [again] = fixLot();
+    await ensureStylizeAnalysis({ ...again, session: { ...again.session, note: "cho đặc lại" } });
+    const st = stylizeOf("i0");
+    expect(st.source).toBe("default");
+    expect(st.ideas!.map((i) => i.name)).toEqual(["Mẫu cũ 5", "Mẫu cũ 6", "Mẫu cũ 7"]);
+    expect(st.ideas![0].prompt).toContain("Old treatment 5.");
+    expect(st.ideas![0].prompt).toContain("cho đặc lại");
+  });
+
+  it("mẫu khách bảo bỏ được nêu ra để tránh", async () => {
+    await ensureStylizeAnalysis(lot([4], { avoid: [{ name: "Khiên núi", desc: "Đáy nhọn" }] })[0]);
+    expect(userText(0)).toContain("KHÁCH ĐÃ BẢO BỎ các mẫu này");
+    expect(userText(0)).toContain("Khiên núi");
   });
 });

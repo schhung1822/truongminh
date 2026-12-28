@@ -79,6 +79,20 @@ describe("renderStylizePrompt", () => {
     expect(draw(cut)).not.toContain("TWO-LAYER");
   });
 
+  it("sửa mẫu đã gửi (D221): từng ô nhìn đúng ảnh mẫu cũ của nó, chỉ đổi chỗ được góp ý", () => {
+    const p = renderStylizePrompt({ material: engrave, badge: false, cols: 2, rows: 2, ideas: engraveIdeas, note: "", free: true, inside: true, fix: true });
+    expect(p).toContain(`Reference images 3 to ${engraveIdeas.length + 2} are our own earlier proposals`);
+    expect(p).toContain("Change ONLY what the treatment says has changed");
+    expect(p).toContain(`Panel 2 (row 1, column 2), revising reference image 4: ${engraveIdeas[1].prompt}`);
+    expect(p).toContain("never blend two designs");
+    // câu "thay hết nét bên trong" của kiểu này làm AI bỏ bớt nét của mẫu cũ
+    expect(p).toContain("come from each panel's earlier proposal");
+    expect(p).not.toContain("silhouette are replaced");
+    const one = renderStylizePrompt({ material: engrave, badge: false, cols: 1, rows: 1, ideas: engraveIdeas.slice(0, 1), note: "", free: true, fix: true });
+    expect(one).toContain("Reference image 3 is our own earlier proposal");
+    expect(renderStylizePrompt({ material: engrave, badge: false, cols: 2, rows: 2, ideas: engraveIdeas, note: "", free: true })).not.toContain("earlier proposal");
+  });
+
   it("logo dạng huy hiệu thì dặn giữ hình bảng", () => {
     const p = renderStylizePrompt({ material: engrave, badge: true, cols: 2, rows: 2, ideas: engraveIdeas, note: "" });
     expect(p).toContain("This logo is a badge");

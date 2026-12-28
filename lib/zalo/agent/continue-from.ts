@@ -26,7 +26,7 @@ export function askedStyles(asked: number | undefined, words: string | null | un
   return /(?<![\w-])(?:4|bon|vai|may|it)(?![\w-])/.test(rest) ? asked : undefined;
 }
 
-type CountedImage = { snapshot: { cells?: { materialId: string }[]; design?: { stylize?: { count?: number; ideas?: unknown[]; batch?: { sizes: number[] } } } } };
+type CountedImage = { snapshot: { cells?: { materialId: string }[]; design?: { stylize?: { count?: number; fix?: boolean; ideas?: unknown[]; batch?: { sizes: number[] } } } } };
 
 /** Lượt trước làm bao nhiêu mẫu cho mỗi chất liệu: 20 mẫu chia 5 ảnh thì là 20, kể cả khi có ảnh vẽ hỏng. Không biết thì undefined. */
 export function lastStyleCount(images: readonly CountedImage[], materialIds: readonly string[]): number | undefined {
@@ -35,6 +35,8 @@ export function lastStyleCount(images: readonly CountedImage[], materialIds: rea
       0,
       ...list.map((i) => {
         const st = i.snapshot.design?.stylize;
+        // lượt SỬA vài mẫu (D221) làm đúng số mẫu được sửa, không nói lên họ muốn bao nhiêu ý mới
+        if (st?.fix) return 0;
         return st?.batch?.sizes?.length ? st.batch.sizes.reduce((a, b) => a + b, 0) : (st?.ideas?.length ?? st?.count ?? 0);
       }),
     );

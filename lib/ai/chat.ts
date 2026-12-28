@@ -236,7 +236,7 @@ export class MockChat implements ChatProvider {
     // không nháy) bọc thẻ như model thật hay làm, để thử luôn bước vớt của bộ đọc
     if (sys.includes(STYLIZE_MARKER)) {
       const usr = input.messages.find((m) => m.role === "user")?.content.map((p) => (p.type === "text" ? p.text : "")).join(" ") ?? "";
-      const want = Number(/nghĩ ra đúng (\d+) (?:ý tưởng cách điệu|cách xẻ bên trong)/.exec(usr)?.[1] ?? 4);
+      const want = Number(/(?:nghĩ ra|viết lại) đúng (\d+) (?:ý tưởng cách điệu|cách xẻ bên trong|lời tả)/.exec(usr)?.[1] ?? 4);
       const inside = usr.includes("cách xẻ bên trong");
       // ý đã có thì đánh số tiếp, để mỗi lượt hỏi ra tên khác nhau như AI thật
       const had = (/ĐÃ LÀM CHO LOGO NÀY RỒI[^\n]*\n((?:- [^\n]*\n?)*)/.exec(usr)?.[1] ?? "").split("\n").filter(Boolean).length;

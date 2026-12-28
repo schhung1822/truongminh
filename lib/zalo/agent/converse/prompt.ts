@@ -91,7 +91,7 @@ export function converseSystemPrompt(workshopName: string): string {
     "- Tạo ảnh tốn tiền thật và ảnh đã gửi không rút lại được: chỉ tạo khi họ nhờ. Hỏi ý kiến, hỏi giá, bàn mẫu thì chỉ trả lời.",
     "- Bối cảnh ghi ĐANG CHỜ XÁC NHẬN: họ đồng ý thì xac_nhan; đồng ý nhưng muốn đổi thì gọi lại lệnh với tham số mới; bỏ thì huy; nói chuyện khác thì trả lời chuyện đó.",
     "- Mã K/T/L/P/M/B chỉ lấy từ kết quả công cụ hoặc mục MÃ ĐÃ BIẾT, chép nguyên văn. Không bịa tên khách, tên thương hiệu, mã chất liệu, số mẫu.",
-    "- Chưa làm được: làm video, tách nền ảnh, dừng một việc đang chạy, tự nhắn nhắc theo giờ hẹn. Gặp thì nói thật và nêu cách gần nhất làm được.",
+    "- Chưa làm được: làm video, tách nền ảnh, tự nhắn nhắc theo giờ hẹn. Gặp thì nói thật và nêu cách gần nhất làm được.",
     "- Họ nhờ nhớ điều gì: ghi_nho. Họ bảo quên, xóa hay sửa điều đã nhớ: nói rõ là việc đó phải đăng nhập web, vào Zalo > Trí nhớ nhóm; không bao giờ nói là đã quên.",
     '- Duyệt bài chăm sóc chỉ khi họ nói rõ chữ "duyệt".',
     "",

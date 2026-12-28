@@ -21,7 +21,7 @@ export type FavSnapshot = {
     productType?: string;
     styleName?: string;
     note?: string;
-    stylize?: { count?: number; cols: number; rows: number; first?: number; inside?: boolean; ideas?: { name: string; desc: string; prompt: string }[]; batch?: { sizes: number[] } };
+    stylize?: { count?: number; cols: number; rows: number; first?: number; inside?: boolean; fix?: boolean; ideas?: { name: string; desc: string; prompt: string }[]; batch?: { sizes: number[] } };
   };
 };
 

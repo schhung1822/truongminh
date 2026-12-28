@@ -66,3 +66,11 @@ describe("ảnh họ gửi lại (D220)", () => {
     ["", null],
   ])("đọc %j", (raw, want) => expect(parseSentBack(raw)).toEqual(want));
 });
+
+describe("lượt sửa mẫu (D221)", () => {
+  it("không nói lên họ muốn bao nhiêu ý mới: bỏ qua khi đếm lượt trước", () => {
+    const img = (count: number, fix?: boolean) => ({ snapshot: { cells: [{ materialId: "m1" }], design: { stylize: { count, ...(fix ? { fix } : {}), ideas: Array.from({ length: count }, () => ({})) } } } });
+    expect(lastStyleCount([img(4)], ["m1"])).toBe(4);
+    expect(lastStyleCount([img(1, true)], ["m1"])).not.toBe(1);
+  });
+});
