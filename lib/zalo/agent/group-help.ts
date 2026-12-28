@@ -1,13 +1,14 @@
 /**
  * Hướng dẫn ngắn của trợ lý khi nhân viên tag mà không nói gì hoặc gõ "@bot /help" trong nhóm. Phần thuần, có test.
  */
+import { MAX_STYLES } from "@/lib/design/stylize";
 
 export const AGENT_HELP_LINES = [
   "Em là trợ lý của xưởng, anh/chị tag em rồi nói việc cần làm bằng lời thường, ví dụ:",
   '• Chưa biết gõ sao: nhắn "mẫu lệnh", em gửi sẵn tin để chép rồi sửa tên.',
   '• Gõ tắt: gửi ảnh logo kèm "toàn bộ chất liệu, anh Hùng, adidas" (khách, thương hiệu). Thay chữ đầu bằng "AI chọn" để AI chỉ chọn vài chất liệu hợp logo.',
   '• "Tạo ảnh cho khách Minh theo mẫu khách từng ưng": em xem lịch sử rồi làm (việc nhiều ảnh em hỏi trước).',
-  '• "Số 3 và 14": cách điệu logo trên các mẫu đó (số in trên catalog vừa gửi, đánh liên tục qua mọi ảnh), mỗi mẫu một ảnh 4 kiểu khắc / cắt. Thêm "làm 12 mẫu" nếu muốn nhiều hơn, nói ngành hàng nếu không phải thời trang, hoặc "làm móc khóa" nếu muốn xem logo trên sản phẩm.',
+  `• "Số 3 và 14": cách điệu logo trên các mẫu đó (số in trên catalog vừa gửi, đánh liên tục qua mọi ảnh), mỗi mẫu một ảnh 4 kiểu khắc / cắt. Thêm "làm 12 mẫu" nếu muốn nhiều hơn (tối đa ${MAX_STYLES}), nói ngành hàng nếu không phải thời trang, hoặc "làm móc khóa" nếu muốn xem logo trên sản phẩm.`,
   '• "Thích mẫu 3 và 5": lưu các mẫu khách ưng (số in trên ảnh em vừa gửi) vào thư mục Yêu thích của khách, để lần sau làm đúng gu.',
   '• Logo gốc: gửi ảnh logo rồi nói "đây là logo gốc của Gió"; từ đó làm gì cho Gió em dùng bản đó, không hỏi chọn bản.',
   '• Làm logo theo ảnh mẫu: nhắn "theo mẫu", rồi gửi lần lượt ảnh mẫu, ảnh logo, tên khách và thương hiệu. Sau đó gửi ảnh sản phẩm KÈM "gắn logo lên sản phẩm này" hoặc "gắn mẫu 3 lên áo này" (thêm chỗ gắn: "ngực trái", "góc trên bên phải, nhỏ"); em không tự lấy ảnh cũ trong nhóm. Gửi ảnh sản phẩm kèm "gắn logo gốc Gió lên áo này" để gắn thẳng logo gốc; "tự tạo ảnh áo thun trắng rồi gắn logo Gió" nếu chưa có ảnh sản phẩm (em vẽ sản phẩm và gắn trong một ảnh); gửi ảnh logo kèm "xem hình logo này gắn trên tay áo khoác gió" để gắn chính hình đó; gửi cả ảnh logo lẫn ảnh sản phẩm rồi nhắn "xem logo trên gắn lên tay áo phao như ảnh" thì em tự nhìn ảnh nào là logo, ảnh nào là sản phẩm.',

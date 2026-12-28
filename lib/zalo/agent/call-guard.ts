@@ -1,3 +1,4 @@
+import { DEFAULT_STYLES, designMode, MAX_STYLES } from "@/lib/design/stylize";
 import { CREATE_TOOLS } from "../access";
 import { approvalRequested, generatedImagesRequested } from "./care-text";
 import { PRICE_ONLY_BLOCK, priceOnlyQuestion } from "./quote-text";
@@ -17,4 +18,64 @@ export function guardCall(tool: string, args: Record<string, unknown>, said: { c
     return { block: 'Người ra lệnh chưa nói rõ là duyệt bài nên chưa duyệt. Hỏi lại họ, ví dụ: anh/chị muốn duyệt thì nhắn "duyệt B1 B2".' };
   }
   return { args };
+}
+
+/* ---------- Một yêu cầu cách điệu là MỘT lệnh (D217) ---------- */
+
+/**
+ * Chế độ trò chuyện cho AI gọi nhiều lệnh trong một lượt. Xin 20 mẫu khi giới hạn là 12 thì AI tự chia thành 12 + 8: hai phiên không
+ * biết nhau, nên nhắn trùng, đánh số trùng và ra mẫu na ná nhau. Hai hàm dưới giữ cho một yêu cầu cách điệu luôn là một lệnh.
+ */
+type StylizeCall = { /** cùng logo, cùng chất liệu */ target: string; /** cùng cả ghi chú: chỉ khác số mẫu */ same: string; count: number };
+
+const STYLIZE_TOOLS: ReadonlySet<string> = new Set(["tao_thiet_ke", "tao_thiet_ke_tu_catalog"]);
+
+function stylizeCall(tool: string, args: Record<string, unknown>): StylizeCall | null {
+  if (!STYLIZE_TOOLS.has(tool)) return null;
+  const word = (v: unknown) => (typeof v === "string" ? v.trim().toLowerCase() : "");
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : v == null || v === "" ? [] : [v]);
+  const note = word(args.ghi_chu);
+  if (designMode({ product: word(args.san_pham), wantsIdeas: args.y_tuong === true || word(args.y_tuong) === "true", note, hasPins: list(args.mau).length > 0 }) !== "stylize") return null;
+  const picks = list(args.chon).map((c) => {
+    const { anh, o } = (c && typeof c === "object" ? c : {}) as { anh?: unknown; o?: unknown };
+    return [anh ?? null, list(o).map(Number)];
+  });
+  const target = JSON.stringify([tool, word(args.logo), list(args.logos).map(word), picks, list(args.ma).map(word), list(args.chat_lieu).map(word)]);
+  const asked = Number(args.so_kieu);
+  return { target, same: JSON.stringify([target, word(args.san_pham), note]), count: asked > 0 ? Math.round(asked) : DEFAULT_STYLES };
+}
+
+/**
+ * Các lời gọi AI đưa ra cùng một lúc: những lời gọi cách điệu chỉ khác nhau số mẫu được gộp vào lời gọi đầu tiên (12 + 8 thành 20).
+ * Trả về đúng số phần tử và thứ tự như đầu vào; `into` = lời gọi này đã gộp vào lời gọi thứ mấy, không chạy nữa.
+ */
+export function joinStylizeCalls(calls: readonly { name: string; args: Record<string, unknown> }[]): { args: Record<string, unknown>; into?: number }[] {
+  const first = new Map<string, number>();
+  const out: { args: Record<string, unknown>; into?: number }[] = [];
+  for (const [i, c] of calls.entries()) {
+    const s = stylizeCall(c.name, c.args);
+    const into = s ? first.get(s.same) : undefined;
+    out.push(into === undefined ? { args: c.args } : { args: c.args, into });
+    if (!s) continue;
+    if (into === undefined) first.set(s.same, i);
+    else out[into] = { args: { ...out[into].args, so_kieu: stylizeCall(calls[into].name, out[into].args)!.count + s.count } };
+  }
+  return out;
+}
+
+/** Sổ của một lượt: chặn lời gọi cách điệu thêm cho cùng logo và chất liệu khi tổng số mẫu vượt giới hạn một lần. */
+export function stylizeLedger(): { check: (tool: string, args: Record<string, unknown>) => string | null; add: (tool: string, args: Record<string, unknown>) => void } {
+  const done = new Map<string, number>();
+  return {
+    check(tool, args) {
+      const s = stylizeCall(tool, args);
+      const before = s ? (done.get(s.target) ?? 0) : 0;
+      if (!s || before === 0 || before + s.count <= MAX_STYLES) return null;
+      return `Chưa chạy: một lần tối đa ${MAX_STYLES} mẫu cách điệu cho mỗi chất liệu, mà lượt này đã gọi cho đúng logo và chất liệu này rồi (kết quả ở trên). Đừng gọi thêm. Họ muốn nhiều hơn thì mời họ nhắn tiếp khi đã nhận ảnh.`;
+    },
+    add(tool, args) {
+      const s = stylizeCall(tool, args);
+      if (s) done.set(s.target, (done.get(s.target) ?? 0) + s.count);
+    },
+  };
 }

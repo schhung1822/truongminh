@@ -2,7 +2,7 @@
  * "Cách điệu logo trên chất liệu" (docs/DECISIONS.md D154), phần thuần: không đọc CSDL, không gọi AI, có test.
  *
  * Chọn chất liệu để thiết kế giờ KHÔNG gắn tấm logo lên một sản phẩm nữa. Thay vào đó, với mỗi chất liệu khách chọn, hệ thống
- * làm vài mẫu (mặc định 4, tối đa 12, D160), mỗi ảnh tối đa 4 ô, mỗi ô là chính logo đó trên chính chất liệu đó theo một thiết
+ * làm vài mẫu (mặc định 4, tối đa 20, D160, D217), mỗi ảnh tối đa 4 ô, mỗi ô là chính logo đó trên chính chất liệu đó theo một thiết
  * kế khác hẳn. Hình gốc của logo và chất liệu được giữ nguyên; thứ thay đổi là dáng tấm cắt và các đường khắc / cắt trang trí
  * phái sinh từ logo và mang chất của ngành hàng, mặc định là thời trang may mặc (D159, D160).
  *
@@ -21,8 +21,8 @@ export type StylizeKind = "ENGRAVE" | "CUT";
 export const MIN_STYLES = 2;
 /** Một ảnh tối đa 4 mẫu: nhiều hơn thì mỗi ô quá nhỏ, AI vẽ ẩu chi tiết khắc. */
 export const PANELS_PER_IMAGE = 4;
-/** Một lần tối đa ngần này mẫu cho mỗi chất liệu; trên PANELS_PER_IMAGE thì chia thành nhiều ảnh (D160). */
-export const MAX_STYLES = 12;
+/** Một lần tối đa ngần này mẫu cho mỗi chất liệu; trên PANELS_PER_IMAGE thì chia thành nhiều ảnh (D160, D217). */
+export const MAX_STYLES = 20;
 export const DEFAULT_STYLES = 4;
 
 /** Tên kiểu phiên, hiện ở trang phiên, Lịch sử và tin bot. */

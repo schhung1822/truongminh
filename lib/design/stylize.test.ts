@@ -5,6 +5,7 @@ import {
   defaultStyles,
   designMode,
   fillStyles,
+  MAX_STYLES,
   readStylize,
   splitStyles,
   styleCount,
@@ -16,14 +17,15 @@ import {
 import { batchDirections, DIRECTIONS, SHORTLIST_SIZE, shortlistDirections, surfaceAdvice, surfaceTraits } from "./stylize-directions";
 
 describe("styleCount", () => {
-  it("mặc định 4 mẫu, luôn trong khoảng 2 đến 12", () => {
+  it("mặc định 4 mẫu, luôn trong khoảng 2 đến 20", () => {
     expect(styleCount(undefined)).toBe(4);
     expect(styleCount(null)).toBe(4);
     expect(styleCount(Number.NaN)).toBe(4);
     expect(styleCount(3)).toBe(3);
     expect(styleCount(1)).toBe(2);
     expect(styleCount(10)).toBe(10);
-    expect(styleCount(40)).toBe(12);
+    expect(styleCount(20)).toBe(20);
+    expect(styleCount(40)).toBe(20);
   });
 });
 
@@ -33,6 +35,7 @@ describe("splitStyles", () => {
     expect(splitStyles(5)).toEqual([3, 2]);
     expect(splitStyles(10)).toEqual([4, 3, 3]);
     expect(splitStyles(12)).toEqual([4, 4, 4]);
+    expect(splitStyles(20)).toEqual([4, 4, 4, 4, 4]);
     for (let n = 2; n <= 12; n++) {
       const parts = splitStyles(n);
       expect(parts.reduce((a, b) => a + b), String(n)).toBe(n);
@@ -43,11 +46,11 @@ describe("splitStyles", () => {
 });
 
 describe("validateStylizeRequest", () => {
-  it("cần ít nhất một chất liệu, tối đa 10, số mẫu 2 đến 12", () => {
+  it("cần ít nhất một chất liệu, tối đa 10, số mẫu 2 đến 20", () => {
     expect(validateStylizeRequest({ materialCount: 0, count: 4 })).toContain("ít nhất một chất liệu");
     expect(validateStylizeRequest({ materialCount: 11, count: 4 })).toContain("tối đa 10");
-    expect(validateStylizeRequest({ materialCount: 2, count: 13 })).toContain("từ 2 đến 12");
-    expect(validateStylizeRequest({ materialCount: 2, count: 2.5 })).toContain("từ 2 đến 12");
+    expect(validateStylizeRequest({ materialCount: 2, count: 21 })).toContain("từ 2 đến 20");
+    expect(validateStylizeRequest({ materialCount: 2, count: 2.5 })).toContain("từ 2 đến 20");
     expect(validateStylizeRequest({ materialCount: 10, count: 12 })).toBeNull();
   });
 });
@@ -183,7 +186,7 @@ describe("batchDirections: nhiều ảnh cho một chất liệu (D160)", () => 
   it("mọi số mẫu, mọi chất liệu: ảnh nào cũng đủ hướng và không hướng nào nằm ở hai ảnh", () => {
     for (const kind of ["ENGRAVE", "CUT"] as const) {
       for (const traits of SURFACES) {
-        for (let total = 5; total <= 12; total++) {
+        for (let total = 5; total <= MAX_STYLES; total++) {
           const sizes = splitStyles(total);
           const parts = sizes.map((_, i) => batchDirections(kind, traits, "seed", sizes, i));
           parts.forEach((p, i) => {
@@ -202,6 +205,16 @@ describe("batchDirections: nhiều ảnh cho một chất liệu (D160)", () => 
     const all = sizes.flatMap((n, i) => defaultStyles(batchDirections("CUT", { busy: true, rough: true, shiny: false }, "s", sizes, i), n));
     expect(all).toHaveLength(12);
     expect(new Set(all.map((s) => s.name)).size).toBe(12);
+  });
+  it("20 mẫu mà thư viện không đủ hướng thì bù bằng bản biến tấu, vẫn 20 thiết kế khác nhau (D217)", () => {
+    const sizes = splitStyles(20);
+    for (const kind of ["ENGRAVE", "CUT"] as const) {
+      const all = sizes.flatMap((n, i) => defaultStyles(batchDirections(kind, { busy: true, rough: true, shiny: false }, "s", sizes, i), n));
+      expect(all).toHaveLength(20);
+      expect(new Set(all.map((s) => s.name)).size).toBe(20);
+      expect(new Set(all.map((s) => s.prompt)).size).toBe(20);
+      expect(all.some((s) => s.name.includes("biến tấu"))).toBe(true);
+    }
   });
   it("bề mặt bóng: hướng bắt sáng được chia cho nhiều ảnh, không dồn vào ảnh đầu", () => {
     const shiny = { busy: false, rough: false, shiny: true };

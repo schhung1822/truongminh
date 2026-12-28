@@ -1192,7 +1192,7 @@ async function planForEach(ctx: ToolCtx, names: readonly string[], planOne: (sub
         tasks: done.reduce((n, d) => n + d.part.plan.tasks, 0),
         summary: [`Em làm cho ${done.length} logo, mỗi logo gửi thành một album riêng:`, ...done.map((d) => `• ${d.part.plan.summary}`)].join("\n"),
       },
-      { inferred, oldImage, notice: notices.join("\n") || undefined },
+      { inferred, oldImage, notice: [...new Set(notices)].join("\n") || undefined },
     );
   }
   return "final" in out && skippedText ? { final: `${out.final}${skippedText}` } : out;
@@ -1275,7 +1275,9 @@ const taoTheoLichSu: ToolDef<HistoryArgs> = {
 
 /** Lời mô tả dùng chung cho hai lệnh thiết kế: khi nào để trống san_pham, khi nào bật y_tuong. */
 const DESIGN_HINT =
-  'MẶC ĐỊNH là CÁCH ĐIỆU: họ chọn chất liệu rồi bảo "thiết kế", "cách điệu", "làm mẫu", "cho vài ý tưởng", "làm vài kiểu" mà KHÔNG nêu tên một sản phẩm thì BỎ TRỐNG cả san_pham lẫn y_tuong; chương trình tự xem logo và chất liệu, nghĩ các kiểu khắc / cắt khác nhau của chính logo đó (so_kieu = số mẫu cho MỖI chất liệu, 2 đến 12, mặc định 4; họ nói "10 mẫu", "12 kiểu" thì so_kieu = số đó; mỗi ảnh chứa tối đa 4 mẫu). san_pham = MỘT sản phẩm cụ thể họ nêu ("móc khóa", "mũ lưỡi trai") thì mới đặt logo lên sản phẩm đó, mỗi chất liệu so_phuong_an ảnh. Họ hỏi gợi ý SẢN PHẨM ("chất liệu này làm được sản phẩm gì", "gợi ý vài sản phẩm phù hợp") mà không nói cách điệu: "y_tuong": true và bỏ trống san_pham. Đừng chép câu của họ vào san_pham; ngành hàng của thương hiệu ("hãng cà phê", "đồ thể thao") và ý về kiểu dáng ("sang trọng", "tối giản", "có khung tròn") ghi vào ghi_chu.';
+  'MẶC ĐỊNH là CÁCH ĐIỆU: họ chọn chất liệu rồi bảo "thiết kế", "cách điệu", "làm mẫu", "cho vài ý tưởng", "làm vài kiểu" mà KHÔNG nêu tên một sản phẩm thì BỎ TRỐNG cả san_pham lẫn y_tuong; chương trình tự xem logo và chất liệu, nghĩ các kiểu khắc / cắt khác nhau của chính logo đó (so_kieu = số mẫu cho MỖI chất liệu, 2 đến ' +
+  `${MAX_STYLES}, mặc định 4; ` +
+  'họ nói "10 mẫu", "20 ý tưởng" thì so_kieu = số đó, gọi MỘT lần, đừng chia thành nhiều lệnh; mỗi ảnh chứa tối đa 4 mẫu). san_pham = MỘT sản phẩm cụ thể họ nêu ("móc khóa", "mũ lưỡi trai") thì mới đặt logo lên sản phẩm đó, mỗi chất liệu so_phuong_an ảnh. Họ hỏi gợi ý SẢN PHẨM ("chất liệu này làm được sản phẩm gì", "gợi ý vài sản phẩm phù hợp") mà không nói cách điệu: "y_tuong": true và bỏ trống san_pham. Đừng chép câu của họ vào san_pham; ngành hàng của thương hiệu ("hãng cà phê", "đồ thể thao") và ý về kiểu dáng ("sang trọng", "tối giản", "có khung tròn") ghi vào ghi_chu.';
 
 type DesignWants = { san_pham?: string; y_tuong?: boolean; so_phuong_an?: number; so_kieu?: number; ghi_chu?: string };
 
@@ -1288,11 +1290,12 @@ function stylizeNote(args: DesignWants): string {
 }
 
 /** Số mẫu và số ảnh của một lệnh cách điệu, kèm câu nói trước cho người ra lệnh vì mỗi ảnh tốn một lượt (D160). */
-function stylizeShape(asked: number | undefined, materials: number): { count: number; images: number; text: string } {
+function stylizeShape(asked: number | undefined, materials: number): { count: number; images: number; text: string; /** họ xin quá mức: câu nói thật là làm bao nhiêu, đứng trước lời nhận việc */ notice?: string } {
   const count = styleCount(asked);
   const images = splitStyles(count).length * materials;
-  const capped = (asked ?? 0) > MAX_STYLES ? ` (một lần tối đa ${MAX_STYLES} mẫu cho mỗi chất liệu)` : "";
-  return { count, images, text: `mỗi chất liệu ${count} mẫu khắc / cắt khác nhau${capped}, tổng ${images} ảnh` };
+  const over = (asked ?? 0) > MAX_STYLES;
+  const capped = over ? ` (một lần tối đa ${MAX_STYLES} mẫu cho mỗi chất liệu)` : "";
+  return { count, images, text: `mỗi chất liệu ${count} mẫu khắc / cắt khác nhau${capped}, tổng ${images} ảnh`, ...(over ? { notice: `Một lần em làm tối đa ${MAX_STYLES} mẫu cho mỗi chất liệu ạ.` } : {}) };
 }
 
 const ASK_PRODUCT = 'Anh/chị muốn thiết kế sản phẩm gì ạ? Nói tên sản phẩm (ví dụ "móc khóa"), hoặc bảo em "gợi ý vài sản phẩm phù hợp" để em tự đề xuất theo chất liệu.';
@@ -1359,7 +1362,7 @@ const taoThietKe: ToolDef<DesignArgs> = {
           tasks: shape.images,
           summary: `Em sẽ cách điệu ${l.label} trên chất liệu ${materials.map((m) => m.code).join(", ")}: ${shape.text}.`,
         },
-        { inferred: false },
+        { inferred: false, notice: shape.notice },
       );
     }
     const ideas = await ideaPlanFor(args, materials.map((m) => m.id), l.brandName);
@@ -2094,7 +2097,7 @@ const taoThietKeTuCatalog: ToolDef<PickArgs> = {
           tasks: shape.images,
           summary: `Em sẽ cách điệu logo${found.brandName ? ` "${found.brandName}"` : ""} trên ${picked.materials.length} chất liệu: ${labels.join("; ")}. Em làm ${shape.text}.`,
         },
-        { inferred: false, label: found.brandName || undefined },
+        { inferred: false, label: found.brandName || undefined, notice: shape.notice },
       );
     }
     const parent = await db.consultSession.findUnique({ where: { id: last.sessionId }, select: { logo: { select: { brand: { select: { name: true } } } } } });

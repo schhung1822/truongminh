@@ -383,11 +383,14 @@ export function shortlistDirections(kind: StylizeKind, traits: SurfaceTraits, se
 /**
  * Nhiều ảnh cho cùng một chất liệu (D160): mỗi ảnh nhận một phần RIÊNG của thư viện nên không hai mẫu nào cùng một hướng.
  * Các ảnh dùng chung một `seed`; chia vòng tròn để hướng bắt sáng không dồn hết vào ảnh đầu. Ảnh nào cũng được ít nhất bằng
- * số mẫu của nó (`sizes`), thư viện còn dư thì chia thêm để AI có cái mà chọn theo logo và ngành hàng.
+ * số mẫu của nó (`sizes`), thư viện còn dư thì chia thêm để AI có cái mà chọn theo logo và ngành hàng; thư viện không đủ cho cả bộ
+ * (20 mẫu trong khi hàng cắt chỉ có 14 hướng, D217) thì thêm các bản biến tấu.
  */
 export function batchDirections(kind: StylizeKind, traits: SurfaceTraits, seed: string, sizes: number[], index: number): Direction[] {
-  return dealDirections(shortlistDirections(kind, traits, seed, DIRECTIONS.length), sizes, index);
+  return dealDirections(withVariations(shortlistDirections(kind, traits, seed, DIRECTIONS.length), sum(sizes)), sizes, index);
 }
+
+const sum = (sizes: number[]) => sizes.reduce((total, n) => total + n, 0);
 
 /** Phát vòng tròn các hướng cho từng ảnh của một bộ và trả về phần của ảnh `index`. */
 function dealDirections(ordered: Direction[], sizes: number[], index: number): Direction[] {
@@ -414,12 +417,30 @@ function dealDirections(ordered: Direction[], sizes: number[], index: number): D
 /** Một gu đã học, theo các cột của bảng stylize_styles. */
 export type LearnedRow = { id: string; name: string; description: string; recipe: string; fine: boolean };
 
-/** Gu ít hơn số mẫu cần thì biến tấu thêm từ chính các gu đó, theo lần lượt các cách này. */
+/** Gu (hoặc hướng dựng sẵn) ít hơn số mẫu cần thì biến tấu thêm từ chính các gu đó, theo lần lượt các cách này. */
 const VARIATIONS = [
   { vi: "đổi dáng ngoài của miếng (ngang thành đứng, vuông thành bo tròn)", en: "Variation: give the piece a clearly different outer shape or orientation while keeping the same style language." },
   { vi: "đổi cách xếp viền và chi tiết phụ quanh logo", en: "Variation: keep the style language but arrange the border and the secondary details differently around the logo." },
   { vi: "làm bản tối giản hơn, bớt chi tiết, thêm khoảng trống", en: "Variation: a quieter take on the same style, with fewer details and more empty space." },
 ];
+
+/** Danh sách đủ `total` hướng khác nhau: hết hướng gốc thì nối thêm bản biến tấu của từng hướng, lần lượt theo VARIATIONS. */
+function withVariations(base: readonly Direction[], total: number): Direction[] {
+  const out = [...base];
+  for (let i = 0; base.length > 0 && out.length < total; i++) {
+    const source = base[i % base.length];
+    const round = Math.floor(i / base.length);
+    const variation = VARIATIONS[round % VARIATIONS.length];
+    out.push({
+      ...source,
+      id: `${source.id}-v${round + 2}`,
+      name: `${source.name} (biến tấu ${round + 1})`,
+      how: `Biến tấu của "${source.name}": ${variation.vi}. ${source.how}`,
+      prompt: `${source.prompt} ${variation.en}`,
+    });
+  }
+  return out;
+}
 
 /**
  * Các hướng đưa cho một ảnh. Xưởng chưa có gu nào hợp thì dùng thư viện dựng sẵn như trước. Đã có gu thì CHỈ dùng gu của
@@ -447,19 +468,5 @@ export function pickDirections(input: {
   const base: Direction[] = [...(sturdy.length ? sturdy : learned)]
     .sort((a, b) => hash(`${seed}:${a.id}`) - hash(`${seed}:${b.id}`))
     .map((g) => ({ id: `gu-${g.id}`, kind, name: g.name, desc: g.description, how: `${g.description} Công thức: ${g.recipe}`, prompt: g.recipe, fine: g.fine }));
-  const total = sizes.reduce((sum, n) => sum + n, 0);
-  const ordered = [...base];
-  for (let i = 0; ordered.length < total; i++) {
-    const source = base[i % base.length];
-    const round = Math.floor(i / base.length);
-    const variation = VARIATIONS[round % VARIATIONS.length];
-    ordered.push({
-      ...source,
-      id: `${source.id}-v${round + 2}`,
-      name: `${source.name} (biến tấu ${round + 1})`,
-      how: `Biến tấu của "${source.name}": ${variation.vi}. ${source.how}`,
-      prompt: `${source.prompt} ${variation.en}`,
-    });
-  }
-  return { directions: dealDirections(ordered, sizes, batch?.index ?? 0), curated: true };
+  return { directions: dealDirections(withVariations(base, sum(sizes)), sizes, batch?.index ?? 0), curated: true };
 }

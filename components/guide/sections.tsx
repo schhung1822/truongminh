@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MAX_STYLES } from "@/lib/design/stylize";
 import { BOT_ACCESS_DESC, BOT_ACCESS_LABELS, BOT_ACCESS_LEVELS } from "@/lib/zalo/access";
 import { BOT_ROLE_DESC, BOT_ROLE_LABEL, BOT_ROLES } from "@/lib/zalo/bot-roles";
 import { COMMAND_INFO, TOGGLEABLE_COMMANDS } from "@/lib/zalo/commands";
@@ -458,7 +459,7 @@ export function BotInGroup({ n }: { n: number }) {
           [
             "Cách điệu logo theo chất liệu khách chọn",
             <>
-              <Cmd>@Bot số 3 và 14</Cmd> <span className="text-neutral-500">(số in trên ảnh catalog, đánh liên tục qua mọi ảnh; mỗi mẫu ra một ảnh gồm 4 kiểu khắc / cắt khác nhau của chính logo đó, bot nhắc lại mã và tên mẫu; nói thêm &quot;làm 12 mẫu&quot; để có nhiều hơn; mặc định thiết kế cho ngành thời trang may mặc, ngành khác thì nói thêm)</span>
+              <Cmd>@Bot số 3 và 14</Cmd> <span className="text-neutral-500">(số in trên ảnh catalog, đánh liên tục qua mọi ảnh; mỗi mẫu ra một ảnh gồm 4 kiểu khắc / cắt khác nhau của chính logo đó, bot nhắc lại mã và tên mẫu; nói thêm &quot;làm 12 mẫu&quot; để có nhiều hơn, tối đa {MAX_STYLES}; mặc định thiết kế cho ngành thời trang may mặc, ngành khác thì nói thêm)</span>
             </>,
           ],
           [

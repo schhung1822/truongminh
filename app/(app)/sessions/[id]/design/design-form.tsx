@@ -65,7 +65,7 @@ export function DesignForm({
   const [pending, startTransition] = useTransition();
 
   const stylize = mode === "stylize";
-  // cách điệu: mỗi ảnh (một lượt) chứa tối đa 4 mẫu, nên 12 mẫu của một chất liệu là 3 ảnh
+  // cách điệu: mỗi ảnh (một lượt) chứa tối đa 4 mẫu, nên 20 mẫu của một chất liệu là 5 ảnh
   const imagesPerMaterial = splitStyles(styles).length;
   const total = selected.length * (stylize ? imagesPerMaterial : variants);
   const preferredTechniques = useMemo(() => {

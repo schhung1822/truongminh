@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ChatError } from "@/lib/ai/chat-error";
 import type { ChatInput, ChatResult } from "@/lib/ai/chat";
+import { joinStylizeCalls } from "../call-guard";
 import { DODGE_FALLBACK } from "../protocol";
 import { PRICE_FALLBACK } from "./guards";
 import { talk, TALK_MAX_CALLS, TALK_MAX_STEPS, type TalkInput, type ToolReply } from "./talk";
@@ -145,5 +146,21 @@ describe("AI hỏng", () => {
 
   it("trả lời rỗng thì không gửi tin trống", async () => {
     expect(await run([say("  ")]).result).toMatchObject({ ok: false });
+  });
+});
+
+describe("gộp việc bị chia nhỏ (D217)", () => {
+  const pick = (so_kieu: number, more?: boolean): [string, Record<string, unknown>] => ["tao_thiet_ke_tu_catalog", { chon: [{ anh: null, o: [59] }], so_kieu, ...(more ? { noi_tiep: true } : {}) }];
+
+  it("20 mẫu gọi thành 12 + 8: chạy đúng một lệnh 20 mẫu, nhắn đúng một câu", async () => {
+    const r = run([use(pick(12), pick(8))], () => ({ kind: "final", text: "Đang làm 20 mẫu." }), { join: joinStylizeCalls });
+    expect(await r.result).toEqual({ ok: true, text: "", finals: [{ tool: "tao_thiet_ke_tu_catalog", text: "Đang làm 20 mẫu." }] });
+    expect(r.calls).toEqual([["tao_thiet_ke_tu_catalog", { chon: [{ anh: null, o: [59] }], so_kieu: 20 }]]);
+  });
+
+  it("AI xin viết tiếp: lời gọi đã gộp vẫn có kết quả trả lại, đủ một kết quả cho mỗi lời gọi", async () => {
+    const r = run([use(pick(12), pick(8, true)), say(".")], () => ({ kind: "final", text: "Đang làm 20 mẫu." }), { join: joinStylizeCalls });
+    expect(await r.result).toMatchObject({ ok: true, text: "" });
+    expect(r.seen[1].at(-1)!.toolOutputs!.map((o) => o.id)).toEqual(["t0", "t1"]);
   });
 });

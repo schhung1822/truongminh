@@ -7,6 +7,7 @@
  * lấy từ hằng số của trợ lý để đổi một chỗ là /help đổi theo.
  */
 import type { ZaloBotAccess } from "@/generated/prisma/enums";
+import { MAX_STYLES } from "@/lib/design/stylize";
 import { PENDING_MAX_AGE_MS } from "./agent/plan";
 import { MAX_DESIGN_MATERIALS } from "./agent/parse";
 import { MAX_QUOTE_MATERIALS, MAX_QUOTE_QUANTITIES } from "./agent/quote-text";
@@ -224,7 +225,7 @@ const TOPIC_TEXT: Record<HelpTopic, (c: HelpCtx) => string> = {
       "   số 3 và 14",
       "   Bot nhắc lại số đó là mã gì, tên gì rồi mới làm.",
       "   Bot xem logo và chất liệu, nghĩ 4 kiểu khắc / cắt khác nhau rồi vẽ chung vào một ảnh cho mỗi chất liệu (hình logo và chất liệu giữ nguyên).",
-      "   Mẫu mặc định theo ngành thời trang may mặc. Muốn nhiều mẫu hơn, hoặc ngành khác, cứ nói thêm: số 14 làm 12 mẫu, thương hiệu cà phê",
+      `   Mẫu mặc định theo ngành thời trang may mặc. Muốn nhiều mẫu hơn, hoặc ngành khác, cứ nói thêm: số 14 làm 12 mẫu (tối đa ${MAX_STYLES}), thương hiệu cà phê`,
       "   Muốn xem logo trên một món đồ: số 3 và 14 làm móc khóa",
       "   Chưa biết làm món gì: số 14, gợi ý vài sản phẩm phù hợp",
       "4) Bằng mã chất liệu (không cần catalog):",

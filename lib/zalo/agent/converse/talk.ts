@@ -34,6 +34,8 @@ export type TalkInput = {
   /** tin đầu của người dùng: bối cảnh, ảnh, câu vừa nhận */
   first: ChatPart[];
   exec: (name: string, args: Record<string, unknown>) => Promise<ToolReply>;
+  /** gộp các lời gọi là một việc bị AI chia nhỏ (joinStylizeCalls, D217); `into` = đã gộp vào lời gọi thứ mấy, không chạy nữa */
+  join?: (calls: { name: string; args: Record<string, unknown> }[]) => { args: Record<string, unknown>; into?: number }[];
   /** nhóm có thể có khách đọc: giá không có nguồn thì không bao giờ được gửi */
   guarded: boolean;
   timeoutMs: number;
@@ -113,20 +115,29 @@ export async function talk(input: TalkInput): Promise<TalkResult> {
 
     const outputs: ChatToolOutput[] = [];
     let goOn = false;
+    const asked = calls.map((call) => {
+      const raw = call.input && typeof call.input === "object" && !Array.isArray(call.input) ? (call.input as Record<string, unknown>) : {};
+      const { [CONTINUE_KEY]: more, ...args } = raw;
+      return { name: call.name, args, more: more === true || more === "true" };
+    });
+    const joined = input.join?.(asked.map(({ name, args }) => ({ name, args })));
     for (const [i, call] of calls.entries()) {
       const id = call.id ?? `call_${step}_${i}`;
+      if (joined?.[i].into !== undefined) {
+        if (asked[i].more) goOn = true;
+        outputs.push({ id, content: [t("Đã gộp vào lời gọi cùng việc ở trên, kết quả nằm ở đó.")] });
+        continue;
+      }
       if (i >= TALK_MAX_CALLS) {
         goOn = true;
         outputs.push({ id, content: [t(`Chưa chạy: mỗi lượt tối đa ${TALK_MAX_CALLS} công cụ. Còn cần thì gọi lại.`)], isError: true });
         continue;
       }
-      const raw = call.input && typeof call.input === "object" && !Array.isArray(call.input) ? (call.input as Record<string, unknown>) : {};
-      const { [CONTINUE_KEY]: more, ...args } = raw;
-      const reply = await input.exec(call.name, args);
+      const reply = await input.exec(call.name, joined?.[i].args ?? asked[i].args);
       if (reply.kind === "final") {
         ran++;
         finals.push({ tool: call.name, text: reply.text });
-        if (more === true || more === "true") goOn = true;
+        if (asked[i].more) goOn = true;
         const said = reply.text ? `Đã xong. Hệ thống sẽ gửi họ nguyên văn:\n«${reply.text}»\nĐừng chép lại.` : "Đã xong, kết quả tự gửi vào nhóm.";
         sources.push(reply.text);
         outputs.push({ id, content: [t(`${said} Không còn gì để nói thêm thì viết đúng một dấu chấm.`)] });

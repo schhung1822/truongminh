@@ -4,7 +4,7 @@ import { addCells, costUsd, type UsageCell } from "@/lib/ai/anthropic-usage-core
 import { recordKnowledgeUse } from "@/lib/knowledge";
 import { extractUnknown } from "@/lib/knowledge/rules";
 import { CREATE_TOOLS } from "../../access";
-import { guardCall } from "../call-guard";
+import { guardCall, joinStylizeCalls, stylizeLedger } from "../call-guard";
 import type { IssueKind } from "../issue-kinds";
 import { imageLabel, kindsFromAnalysis, LOOK_TOOL, readAnalysis, rolesFromAnalysis, buildBrief, type BriefInput } from "../mcp/analysis";
 import { ANALYSIS_KEY } from "../mcp/manifest";
@@ -81,6 +81,7 @@ export async function converseTurn(input: {
   const offered = new Set(toolSpecsFor(ctx).map((s) => s.name));
   const pendingAtStart = thread.pending;
   const calledBefore = new Set<string>();
+  const stylized = stylizeLedger();
   const before = lastSaid(thread.state.messages);
 
   const exec = async (name: string, raw: Record<string, unknown>): Promise<ToolReply> => {
@@ -107,6 +108,8 @@ export async function converseTurn(input: {
       await input.note("WRONG_TOOL", { tool: name, detail: call, model });
       return no(checked.block);
     }
+    const tooMany = stylized.check(name, checked.args);
+    if (tooMany) return no(tooMany);
     // lệnh lấy ảnh trong nhóm mà AI chưa nhìn ảnh nào: đưa ảnh cho nó nhìn rồi gọi lại
     if (images && images.ids.length > 0 && !ctx.seenImages && needsSight(name, rest)) {
       const parts = await look();
@@ -130,6 +133,7 @@ export async function converseTurn(input: {
       ctx.seenRoles = undefined;
     }
     if ("final" in outcome) {
+      stylized.add(name, checked.args);
       // đã giao một việc tạo ảnh khác: bỏ việc logo theo mẫu đang chờ, để tên nhắn sau đó không bị hiểu là của nó (D164)
       if (CREATE_TOOLS.has(name) && name !== "tao_logo_theo_mau") thread.state.flow = null;
       steps.push({ r: "t", c: `${TOOL_RESULT_PREFIX} ${name}] hệ thống đã ${outcome.final ? `gửi người ra lệnh: ${clip(outcome.final, 700)}` : "bắt đầu gửi ảnh vào cuộc chat"}` });
@@ -169,6 +173,7 @@ export async function converseTurn(input: {
       tools: converseTools(toolSpecsFor(ctx), toolInputSchema),
       first: [{ type: "text", text: brief.before }, ...(attached ?? []), { type: "text", text: brief.after }],
       exec,
+      join: joinStylizeCalls,
       guarded: guarded(ctx),
       timeoutMs: TIMEOUT_MS,
       onResult: (res) => {

@@ -8,6 +8,7 @@
  *   nguyên rồi thay các chỗ trong [ ]. Tin mẫu không kèm chữ "@tên bot": chữ dán vào chưa chắc thành tag thật, mà trong nhóm
  *   không có tag thì bot không nhận được tin, nên lời dặn bảo họ tự gõ @ chọn bot.
  */
+import { MAX_STYLES } from "@/lib/design/stylize";
 import { fold } from "../text";
 
 /* ---------- Lệnh rút gọn ---------- */
@@ -236,7 +237,7 @@ export function templateFor(topic: Exclude<TemplateTopic, "ref">, w: Where): Tem
       };
     case "stylize":
       return {
-        intro: join(w.lead, "📋 CÁCH ĐIỆU LOGO (sau khi em đã gửi catalog)", `Chép tin bên dưới, ${paste(w)}, thay số in trên ảnh (ví dụ: 3 và 14) và số kiểu muốn xem (2 đến 12), rồi gửi.`),
+        intro: join(w.lead, "📋 CÁCH ĐIỆU LOGO (sau khi em đã gửi catalog)", `Chép tin bên dưới, ${paste(w)}, thay số in trên ảnh (ví dụ: 3 và 14) và số kiểu muốn xem (2 đến ${MAX_STYLES}), rồi gửi.`),
         body: "cách điệu số [số mẫu], mỗi chất liệu [số lượng] kiểu",
       };
     case "price":

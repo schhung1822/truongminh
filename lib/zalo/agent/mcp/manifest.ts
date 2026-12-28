@@ -13,6 +13,7 @@
  *
  * File thuần (không đụng CSDL, không gọi mạng), dùng được ở cả trang quản trị để hiện bản khai cho quản trị viên đọc.
  */
+import { MAX_STYLES } from "@/lib/design/stylize";
 
 /** Lược đồ JSON của một tham số (đủ dùng cho bản khai; không dùng ràng buộc số hay độ dài, máy chủ tự kiểm bằng zod ở tools.ts). */
 export type JsonProp = {
@@ -70,7 +71,7 @@ const DESIGN_MODES =
   "Có BA cách, chọn theo lời họ: (1) CÁCH ĐIỆU, mặc định: họ không nêu tên một sản phẩm nào (\"thiết kế\", \"cách điệu\", \"làm vài mẫu\", \"cho vài ý tưởng\") thì bỏ trống cả san_pham lẫn y_tuong; hệ thống giữ nguyên logo và chất liệu, vẽ nhiều kiểu khắc / cắt khác nhau, mỗi ảnh tối đa 4 kiểu có đánh số. (2) ĐẶT LÊN MỘT SẢN PHẨM: họ nêu một sản phẩm cụ thể (\"móc khóa\", \"mũ lưỡi trai\") thì san_pham = sản phẩm đó. (3) GỢI Ý SẢN PHẨM: họ hỏi chất liệu này làm được sản phẩm gì thì y_tuong = true và bỏ trống san_pham.";
 const SAN_PHAM = str('MỘT sản phẩm cụ thể họ nêu ("móc khóa", "tem nhãn"). Không nêu thì bỏ trống (= cách điệu). Không chép cả câu của họ vào đây.');
 const Y_TUONG = bool("true CHỈ khi họ xin gợi ý SẢN PHẨM phù hợp với chất liệu; khi đó bỏ trống san_pham.");
-const SO_KIEU = int('Cách điệu: số kiểu cho MỖI chất liệu, 2 đến 12, mặc định 4 ("10 mẫu", "12 kiểu" thì điền số đó).');
+const SO_KIEU = int(`Cách điệu: số kiểu cho MỖI chất liệu, 2 đến ${MAX_STYLES}, mặc định 4 ("10 mẫu", "20 ý tưởng" thì điền số đó). Gọi MỘT lần với đủ số họ xin, kể cả khi quá ${MAX_STYLES} (hệ thống tự giới hạn và báo họ); đừng chia thành nhiều lời gọi.`);
 const GHI_CHU_THIET_KE = str('Ý về kiểu dáng hoặc ngành hàng họ nói thêm ("sang trọng", "tối giản", "hãng cà phê", "có khung tròn").');
 
 /** Các logo bước phân tích NHÌN THẤY trong ảnh đính kèm: khuôn chung của tao_catalog_tu_anh_chup (D202) và luu_logo (D209). */
