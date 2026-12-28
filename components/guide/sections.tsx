@@ -459,7 +459,7 @@ export function BotInGroup({ n }: { n: number }) {
           [
             "Cách điệu logo theo chất liệu khách chọn",
             <>
-              <Cmd>@Bot số 3 và 14</Cmd> <span className="text-neutral-500">(số in trên ảnh catalog, đánh liên tục qua mọi ảnh; mỗi mẫu ra một ảnh gồm 4 kiểu khắc / cắt khác nhau của chính logo đó, bot nhắc lại mã và tên mẫu; nói thêm &quot;làm 12 mẫu&quot; để có nhiều hơn, tối đa {MAX_STYLES}; mặc định thiết kế cho ngành thời trang may mặc, ngành khác thì nói thêm). AI tự xem logo rồi nghĩ ý tưởng, mỗi mẫu một lối: logo mọc thêm chi tiết, đổi bên trong, vẽ lại bằng nét khác, ý đột phá; phần lớn không có khuôn. Muốn logo nằm trên tấm, nhãn, khung thì nói thêm &quot;đặt trên tấm nền&quot;.</span>
+              <Cmd>@Bot số 3 và 14</Cmd> <span className="text-neutral-500">(số in trên ảnh catalog, đánh liên tục qua mọi ảnh; mỗi mẫu ra một ảnh gồm 4 kiểu khắc / cắt khác nhau của chính logo đó, bot nhắc lại mã và tên mẫu; nói thêm &quot;làm 12 mẫu&quot; để có nhiều hơn, tối đa {MAX_STYLES}; mặc định thiết kế cho ngành thời trang may mặc, ngành khác thì nói thêm). AI tự xem logo rồi nghĩ ý tưởng, logo gốc giữ nguyên, mỗi mẫu thêm một ý: cảnh hay chi tiết bên ngoài, nét khắc bên trong, một điểm nhấn nhỏ; phần lớn không có khuôn. Muốn logo nằm trên tấm, nhãn, khung thì nói thêm &quot;đặt trên tấm nền&quot;.</span>
             </>,
           ],
           [
@@ -681,7 +681,7 @@ export function WebTasks({ n }: { n: number }) {
         </li>
         <li>Hệ thống chuyển sang trang phiên và bắt đầu tạo ảnh. Để trang mở, trang tự cập nhật khi xong.</li>
         <li>
-          Ở trang kết quả, các mẫu được <B>đánh số liên tục qua mọi ảnh</B> (ảnh 1 là 1 đến 8, ảnh 2 là 9 đến 16...); mã và tên từng mẫu xem ở <B>Danh sách mẫu</B> bên phải. <B>Bấm số dưới ảnh</B> hoặc bấm một dòng trong danh sách để chọn mẫu khách ưng, rồi sang <B>Bước 2</B>. Mặc định hệ thống <B>cách điệu</B>: AI xem logo và chất liệu, nghĩ 4 ý tưởng, mỗi ý một lối biến hóa logo, rồi vẽ chung vào một ảnh có đánh số từng mẫu. Muốn giữ đúng dáng logo thì ở ô <B>Cách làm</B> chọn <B>chỉ đổi cắt xẻ bên trong</B>; muốn logo nằm trên tấm, nhãn, khung thì chọn <B>đặt logo trên tấm nền</B>. Muốn xem logo trên một món đồ thì chọn <B>Đặt lên sản phẩm</B>.
+          Ở trang kết quả, các mẫu được <B>đánh số liên tục qua mọi ảnh</B> (ảnh 1 là 1 đến 8, ảnh 2 là 9 đến 16...); mã và tên từng mẫu xem ở <B>Danh sách mẫu</B> bên phải. <B>Bấm số dưới ảnh</B> hoặc bấm một dòng trong danh sách để chọn mẫu khách ưng, rồi sang <B>Bước 2</B>. Mặc định hệ thống <B>cách điệu</B>: AI xem logo và chất liệu, giữ nguyên logo gốc và nghĩ 4 ý tưởng, mỗi ý thêm một chi tiết khác nhau, rồi vẽ chung vào một ảnh có đánh số từng mẫu. Chỉ muốn đổi bên trong, không thêm gì ở ngoài thì ở ô <B>Cách làm</B> chọn <B>chỉ đổi cắt xẻ bên trong</B>; muốn logo nằm trên tấm, nhãn, khung thì chọn <B>đặt logo trên tấm nền</B>. Muốn xem logo trên một món đồ thì chọn <B>Đặt lên sản phẩm</B>.
         </li>
         <li>
           Gửi khách: bấm biểu tượng <B>Copy</B> dưới ảnh rồi dán (Ctrl+V) vào Zalo, hoặc lấy cả bộ bằng nút <B>ZIP</B>, <B>PDF</B>, <B>Copy</B> ở góc trên bên phải.

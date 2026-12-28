@@ -7,7 +7,7 @@
  * tấu theo hình khối của chính logo.
  */
 import type { StylizeKind } from "./stylize";
-import type { Approach } from "./stylize-approaches";
+import { keepsLogo, type Approach, type KeepApproach } from "./stylize-approaches";
 
 export type Direction = {
   id: string;
@@ -495,7 +495,7 @@ export function pickDirections(input: {
   const { kind, traits, learned, imageId, batch } = input;
   const variations = input.inside || (input.free && !input.samples?.length) ? INSIDE_VARIATIONS : VARIATIONS;
   if (input.samples?.length) {
-    const origin: Direction[] = input.samples.map((s) => ({ id: `mau-${s.number}`, kind, name: s.name, desc: s.desc, how: s.desc, prompt: s.prompt, ...(input.free ? { approach: s.approach ?? "DOT_PHA" } : {}) }));
+    const origin: Direction[] = input.samples.map((s) => ({ id: `mau-${s.number}`, kind, name: s.name, desc: s.desc, how: s.desc, prompt: s.prompt, ...(input.free ? { approach: spareApproach(s.approach) } : {}) }));
     const own = batch?.sizes ?? [input.count];
     // bỏ chính các mẫu gốc: khách đã có chúng rồi
     return { directions: dealDirections(withVariations(origin, origin.length + sum(own), variations).slice(origin.length), own, batch?.index ?? 0), curated: true };
@@ -503,7 +503,7 @@ export function pickDirections(input: {
   if (input.inside || input.free) {
     const own = batch?.sizes ?? [input.count];
     const seed = batch?.seed ?? imageId;
-    const base = insideDirections(kind).map((d): Direction => (input.free ? { ...d, approach: "BEN_TRONG" } : d)).sort((a, b) => hash(`${seed}:${a.id}`) - hash(`${seed}:${b.id}`));
+    const base = insideDirections(kind).map((d): Direction => (input.free ? { ...d, approach: "DOI_TRONG" } : d)).sort((a, b) => hash(`${seed}:${a.id}`) - hash(`${seed}:${b.id}`));
     return { directions: dealDirections(withVariations(base, sum(own), variations), own, batch?.index ?? 0), curated: true };
   }
   if (learned.length === 0) {
@@ -517,4 +517,10 @@ export function pickDirections(input: {
     .sort((a, b) => hash(`${seed}:${a.id}`) - hash(`${seed}:${b.id}`))
     .map((g) => ({ id: `gu-${g.id}`, kind, name: g.name, desc: g.description, how: `${g.description} Công thức: ${g.recipe}`, prompt: g.recipe, fine: g.fine }));
   return { directions: dealDirections(withVariations(base, sum(sizes)), sizes, batch?.index ?? 0), curated: true };
+}
+
+/** Lối cho bản biến tấu của một mẫu gốc: mẫu trước D222 là mẫu trên tấm; mẫu vẽ lại logo của D222 thì chỉ giữ phần thêm, logo về đúng gốc. */
+function spareApproach(own: Approach | undefined): KeepApproach {
+  if (!own) return "TAM_THEO";
+  return keepsLogo(own) ? own : "THEM_NGOAI";
 }

@@ -37,9 +37,9 @@ const pick = (value: string) =>
     way()!.dispatchEvent(new Event("change", { bubbles: true }));
   });
 
-it("mặc định tự do, mỗi mẫu một lối (D222)", async () => {
+it("mặc định giữ logo, mỗi mẫu thêm một ý (D222, D223)", async () => {
   expect(way()!.value).toBe("free");
-  expect(box.textContent).toContain("Phần lớn không có khuôn");
+  expect(box.textContent).toContain("Logo gốc giữ nguyên, phần lớn không có khuôn");
   await click("Bắt đầu cách điệu");
   expect(m.create.mock.calls[0][0]).toMatchObject({ mode: "stylize", way: "free", materialIds: ["m1"] });
 });

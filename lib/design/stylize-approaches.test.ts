@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { APPROACH_NOTE, approachGuide, approachOf, APPROACHES, approachSlots, dealSparks, looseLimits } from "./stylize-approaches";
+import { APPROACH_NOTE, approachGuide, approachOf, APPROACHES, approachSlots, dealSparks, keepsLogo, looseLimits } from "./stylize-approaches";
 
 describe("chia lối cho các ý của một lượt (D222)", () => {
   it("bốn mẫu đầu là bốn lối khác nhau, không có khuôn; 20 mẫu chỉ có hai khuôn", () => {
     const four = approachSlots(4);
     expect(new Set(four).size).toBe(4);
-    expect(four).not.toContain("KHUON");
+    expect(four).not.toContain("TAM_THEO");
     const twenty = approachSlots(20);
-    expect(twenty.filter((a) => a === "KHUON")).toHaveLength(2);
+    expect(twenty.filter((a) => a === "TAM_THEO")).toHaveLength(2);
     expect(new Set(twenty)).toEqual(new Set(APPROACHES));
   });
 
@@ -26,16 +26,24 @@ describe("chia lối cho các ý của một lượt (D222)", () => {
 });
 
 it("approachOf: đọc mã lối kể cả khi AI viết thường hay dùng dấu cách; mã lạ thì bỏ", () => {
-  expect([" moc_ra ", "Dot pha", "KHUON", "tấm", "", 3, undefined].map(approachOf)).toEqual(["MOC_RA", "DOT_PHA", "KHUON", undefined, undefined, undefined, undefined]);
+  expect([" them_ngoai ", "Diem nhan", "TAM_THEO", "DUNG_LAI", "tấm", "", 3, undefined].map(approachOf)).toEqual(["THEM_NGOAI", "DIEM_NHAN", "TAM_THEO", undefined, undefined, undefined, undefined, undefined]);
 });
 
 it("approachGuide: chỉ tả các lối được giao", () => {
   expect(approachGuide()).toHaveLength(APPROACHES.length);
-  expect(approachGuide(["KHUON", "KHUON"])).toHaveLength(1);
+  expect(approachGuide(["TAM_THEO", "TAM_THEO"])).toHaveLength(1);
 });
 
 it("mọi lối đều có lời nhắc cho AI vẽ; hàng cắt không nhắc tới hai màu", () => {
   for (const a of APPROACHES) expect(APPROACH_NOTE[a].length).toBeGreaterThan(20);
   expect(looseLimits("ENGRAVE")).toContain("Hai màu");
   expect(looseLimits("CUT")).not.toContain("Hai màu");
+});
+
+it("mọi lối đang giao đều giữ nguyên logo; các lối vẽ lại của D222 chỉ còn để đọc ảnh cũ (D223)", () => {
+  for (const x of APPROACHES) {
+    expect(keepsLogo(x)).toBe(true);
+    expect(APPROACH_NOTE[x]).toMatch(/traced unchanged/);
+  }
+  expect((["MOC_RA", "BEN_TRONG", "DUNG_LAI", "DOT_PHA", "VIEN_DANG", "KHUON", undefined] as const).map((x) => keepsLogo(x))).toEqual(Array(7).fill(false));
 });

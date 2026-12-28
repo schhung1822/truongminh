@@ -8,7 +8,7 @@ export const AGENT_HELP_LINES = [
   '• Chưa biết gõ sao: nhắn "mẫu lệnh", em gửi sẵn tin để chép rồi sửa tên.',
   '• Gõ tắt: gửi ảnh logo kèm "toàn bộ chất liệu, anh Hùng, adidas" (khách, thương hiệu). Thay chữ đầu bằng "AI chọn" để AI chỉ chọn vài chất liệu hợp logo.',
   '• "Tạo ảnh cho khách Minh theo mẫu khách từng ưng": em xem lịch sử rồi làm (việc nhiều ảnh em hỏi trước).',
-  `• "Số 3 và 14": cách điệu logo trên các mẫu đó (số in trên catalog vừa gửi, đánh liên tục qua mọi ảnh), mỗi mẫu một ảnh 4 ý tưởng, mỗi ý một lối. Thêm "làm 12 mẫu" nếu muốn nhiều hơn (tối đa ${MAX_STYLES}), nói ngành hàng nếu không phải thời trang, hoặc "làm móc khóa" nếu muốn xem logo trên sản phẩm.`,
+  `• "Số 3 và 14": cách điệu logo trên các mẫu đó (số in trên catalog vừa gửi, đánh liên tục qua mọi ảnh), mỗi mẫu một ảnh 4 ý tưởng, logo gốc giữ nguyên, mỗi ý thêm một chi tiết khác nhau. Thêm "làm 12 mẫu" nếu muốn nhiều hơn (tối đa ${MAX_STYLES}), nói ngành hàng nếu không phải thời trang, hoặc "làm móc khóa" nếu muốn xem logo trên sản phẩm.`,
   '• "Thích mẫu 3 và 5": lưu các mẫu khách ưng (số in trên ảnh em vừa gửi) vào thư mục Yêu thích của khách, để lần sau làm đúng gu.',
   '• "Thêm 10 ý tưởng từ mẫu 1 và 8": em xem đúng các mẫu đó rồi nghĩ tiếp. Nhắn gọn "3 và 7, tiếp tục đi" hay chỉ "tiếp tục đi" cũng được: không nói số lượng thì em làm bằng lượt trước.',
   '• "Mẫu 8 cho ruột đặc lại", "mẫu 8 làm sang chất liệu số 12": em sửa đúng mẫu đó, phần khác giữ nguyên. "Bỏ mẫu 2 và 5, ra thêm đi": em nghĩ ý mới, tránh kiểu hai mẫu đó.',

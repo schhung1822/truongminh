@@ -47,7 +47,7 @@ const stylizeOf = (id: string) => (m.images.get(id)!.layoutSnapshot as LayoutSna
 
 /** AI giả: trả đúng số ý được xin, tên không bao giờ trùng nhau. */
 let told = 0;
-const LOI = ["MOC_RA", "BEN_TRONG", "DUNG_LAI", "DOT_PHA"];
+const LOI = ["THEM_NGOAI", "DOI_TRONG", "DIEM_NHAN", "VIEN_THEO"];
 const answer = (n: number) => ({ text: JSON.stringify({ summary: "Logo núi.", styles: Array.from({ length: n }, () => ({ loi: LOI[told % LOI.length], huong: `dáng riêng số ${++told}`, name: `Ý tưởng ${told}`, desc: "Lấy từ sừng núi.", prompt: `Outer shape number ${told}.` })) }) });
 const asked = (input: Ask) => Number(/(?:nghĩ ra|viết lại) đúng (\d+) (?:ý tưởng|cách xẻ|lời tả)/.exec(input.messages[1].content[0].text!)![1]);
 
@@ -87,7 +87,7 @@ describe("ensureStylizeAnalysis: AI tự nghĩ ý tưởng cho cả lượt (D21
       expect(r!.promptUsed).toContain(`Outer shape number ${i * 4 + 1}.`);
       // mỗi ý giữ lối của nó, nhờ đó AI vẽ biết ô nào không có tấm nền (D222)
       expect(stylizeOf(`i${i}`).ideas!.map((x) => x.approach)).toEqual(LOI);
-      expect(r!.promptUsed).toContain("NO plate behind it");
+      expect(r!.promptUsed).toContain("NO plate; the logo traced unchanged");
     }
     // chỉ xem logo một lần cho cả lượt, và lượt hỏi nào cũng được cho biết logo vẽ gì
     expect(m.see).toHaveBeenCalledTimes(1);
@@ -130,14 +130,14 @@ describe("ensureStylizeAnalysis: AI tự nghĩ ý tưởng cho cả lượt (D21
     expect(stylizeOf("i1").free).toBeUndefined();
     expect(new Set(all.map((i) => i.name)).size).toBe(8);
     // dự phòng của kiểu tự do cũng không rơi về khuôn (D222)
-    expect(all.every((i) => i.approach === "BEN_TRONG")).toBe(true);
+    expect(all.every((i) => i.approach === "DOI_TRONG")).toBe(true);
   });
 
   it("AI quên ghi lối thì lấy lối đã giao; xem logo lỗi thì vẫn nghĩ được (D222)", async () => {
     m.see.mockRejectedValueOnce(new Error("hết giờ"));
     m.complete.mockImplementationOnce(async (input: Ask) => ({ text: answer(asked(input)).text.replace(/"loi":"[A-Z_]+",/g, "") }));
     await ensureStylizeAnalysis(lot([4])[0]);
-    expect(stylizeOf("i0").ideas!.map((i) => i.approach)).toEqual(["MOC_RA", "BEN_TRONG", "DUNG_LAI", "DOT_PHA"]);
+    expect(stylizeOf("i0").ideas!.map((i) => i.approach)).toEqual(LOI);
     expect(userText(0)).not.toContain("dãy núi");
   });
 
@@ -147,7 +147,7 @@ describe("ensureStylizeAnalysis: AI tự nghĩ ý tưởng cho cả lượt (D21
     expect(userText(0)).toContain("Khiên núi");
     expect(userText(0)).not.toContain("Đuôi lửa");
     expect(r!.promptUsed).toContain("never swap it for a simpler stock shape");
-    expect(r!.promptUsed).not.toContain("NO plate behind it");
+    expect(r!.promptUsed).not.toContain("NO plate; the logo traced unchanged");
   });
 
   it("AI nghĩ thiếu: ảnh đầu đủ ý của AI, phần thiếu bù bằng biến tấu của mẫu khách chọn", async () => {
@@ -174,11 +174,13 @@ describe("ensureStylizeAnalysis: AI tự nghĩ ý tưởng cho cả lượt (D21
     expect(userText(0)).not.toContain("GU CỦA KHÁCH");
     expect(stylizeOf("i0")).toMatchObject({ inside: true, refs: ["mau-a.jpg", "mau-b.jpg"], source: "ai", free: true });
     expect(r!.promptUsed).toContain("Its OUTLINE is fixed");
-    // kiểu tự do gồm cả đổi bên trong nên nhắc hết (D222)
+    // kiểu mặc định gồm cả đổi bên trong nên nhắc hết, trừ mẫu vẽ lại logo của D222: đề tài đó được làm lại với logo giữ nguyên (D223)
     m.images.clear();
+    m.past.push({ layoutSnapshot: { design: { stylize: { ideas: [{ name: "Cừu lông xù", desc: "", prompt: "", approach: "DUNG_LAI" }] } } } });
     await ensureStylizeAnalysis(lot([4])[0]);
     expect(userText(1)).toContain("Khiên núi");
     expect(userText(1)).toContain("Sọc chéo");
+    expect(userText(1)).not.toContain("Cừu lông xù");
   });
 
   it("AI hỏng hẳn ở kiểu bên trong: dùng cách xẻ dựng sẵn, không rơi về tấm nền", async () => {

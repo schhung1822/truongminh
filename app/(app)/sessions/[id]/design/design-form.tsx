@@ -24,7 +24,7 @@ import { PinterestStylePicker } from "./pinterest-picker";
 import type { PickerPin } from "./pinterest-actions";
 
 const WAY_HINT: Record<StylizeWay, string> = {
-  free: "Phần lớn không có khuôn: logo mọc thêm chi tiết, đổi bên trong, vẽ lại bằng nét khác hoặc một ý đột phá.",
+  free: "Logo gốc giữ nguyên, phần lớn không có khuôn. Mỗi mẫu thêm một ý: cảnh hay chi tiết bên ngoài, nét khắc bên trong, hoặc một điểm nhấn nhỏ.",
   inside: "Đường viền ngoài và chữ của logo giữ nguyên, không thêm tấm nền.",
   plate: "Hình logo giữ nguyên, mỗi mẫu một dáng tấm.",
 };
@@ -63,7 +63,7 @@ export function DesignForm({
   // mặc định là CÁCH ĐIỆU (D154): mỗi chất liệu một ảnh gồm vài kiểu khắc / cắt; "product" là cách cũ, đặt logo lên sản phẩm
   const [mode, setMode] = useState<"stylize" | "product">("stylize");
   const [styles, setStyles] = useState(DEFAULT_STYLES);
-  // cách điệu kiểu nào: tự do mỗi mẫu một lối (mặc định, D222), chỉ đổi phần cắt khắc bên trong (D219), hay đặt logo trên tấm
+  // cách điệu kiểu nào: giữ logo, mỗi mẫu thêm một ý (mặc định, D222, D223), chỉ đổi phần cắt khắc bên trong (D219), hay đặt logo trên tấm
   const [way, setWay] = useState<StylizeWay>("free");
   const [productType, setProductType] = useState("");
   const [variants, setVariants] = useState(DEFAULT_VARIANTS);
@@ -185,7 +185,7 @@ export function DesignForm({
             <div className="flex flex-col gap-1.5 sm:max-w-md">
               <Label htmlFor="stylize-way">Cách làm</Label>
               <NativeSelect id="stylize-way" value={way} onChange={(e) => setWay(e.target.value as StylizeWay)}>
-                <option value="free">Tự do, mỗi mẫu một lối sáng tạo</option>
+                <option value="free">Giữ logo gốc, mỗi mẫu thêm một ý khác nhau</option>
                 <option value="inside">Giữ nguyên dáng logo, chỉ đổi cắt xẻ bên trong</option>
                 <option value="plate">Đặt logo trên tấm nền, nhãn, khung</option>
               </NativeSelect>

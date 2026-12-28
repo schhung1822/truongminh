@@ -139,6 +139,12 @@ describe("wayNamed: chốt cách làm từ điều AI trợ lý ghi và lời h�
     expect(said("tam_nen", "đừng cho vào khuôn nữa")).toBe("free");
     expect(wayNamed("tam_nen", ["ý tôi là thế này"], true)).toBe("plate");
   });
+  it("chỉ dặn giữ logo gốc thì vẫn là kiểu mặc định, dù AI trợ lý ghi là chỉ đổi bên trong (D223)", () => {
+    for (const t of ["số 50 cách điệu lại, giữ 90% logo gốc", "biến tấu hơi quá rồi, giữ nguyên logo gốc giúp anh", "giữ nguyên logo, thêm vài chi tiết bên ngoài", "đừng vẽ khác logo gốc", "giu nguyen logo goc di em"]) expect(said("ben_trong", t), t).toBe("free");
+    for (const t of ["giữ nguyên logo, chỉ đổi cắt xẻ bên trong", "giữ nguyên con gà, ruột cho đặc lại", "giu nguyen logo, chi doi cat xe", "tiếp tục đi"]) expect(said("ben_trong", t), t).toBe("inside");
+    expect(wayNamed("ben_trong", ["giữ nguyên logo, làm như ảnh này"], true)).toBe("inside");
+  });
+
   it("họ than khuôn, hay xin thêm cả ngoài lẫn trong, thì là tự do dù AI có ghi hay không", () => {
     const tired = "mấy mẫu này toàn cho logo vào khuôn, công nghiệp quá, làm lại 12 mẫu";
     expect([said("tu_do", tired), said(undefined, tired), said("tam_nen", tired)]).toEqual(["free", "free", "free"]);
@@ -325,7 +331,7 @@ describe("mẫu dựng sẵn", () => {
   });
 });
 
-describe("buildStylizeMessages: tự do, mỗi mẫu một lối, là mặc định (D222)", () => {
+describe("buildStylizeMessages: giữ logo, mỗi mẫu thêm một ý theo một lối, là mặc định (D222, D223)", () => {
   const base = { workshopName: "Xưởng A", badge: false, count: 10, advice: surfaceAdvice(PLAIN), material: { code: "ZY-12", name: "Decal bạc gương", groupName: "Decal", printTech: "Khắc laser", frontColor: "bạc gương", backColor: "đen" } };
   it("giao từng ý một lối, phần lớn không có khuôn; không đưa thư viện dựng sẵn", () => {
     const { system, user } = buildStylizeMessages({ ...base, kind: "ENGRAVE", seed: "lo-1" });
@@ -333,8 +339,11 @@ describe("buildStylizeMessages: tự do, mỗi mẫu một lối, là mặc đ�
     expect(system).toContain("TỰ NGHĨ RA đúng 10 Ý TƯỞNG");
     const jobs = [...system.matchAll(/^\d+\. ([A-Z_]+): /gm)].map((x) => x[1]);
     expect(jobs).toHaveLength(10);
-    expect(jobs.filter((j) => j === "KHUON")).toHaveLength(1);
-    expect(system).toContain("KHÔNG đạt: logo để nguyên nằm giữa một tấm hình học");
+    expect(jobs.filter((j) => j === "TAM_THEO")).toHaveLength(1);
+    expect(system).toContain("KHÔNG đạt: logo bị vẽ lại; logo nằm giữa một tấm hình học");
+    // lần đầu cho biến hóa tự do, AI vẽ hẳn một con vật khác: chủ dự án đòi giữ ít nhất 90% logo gốc
+    expect(system).toContain("LOGO GỐC GIỮ NGUYÊN ÍT NHẤT 90%");
+    expect(system).toContain("NEVER describe the logo itself and never name its subject");
     expect(system).toContain('"loi"');
     expect(system).toContain("Nét khắc rộng ít nhất 0,3 mm");
     for (const d of DIRECTIONS) expect(system, d.id).not.toContain(d.name);
@@ -342,10 +351,10 @@ describe("buildStylizeMessages: tự do, mỗi mẫu một lối, là mặc đ�
   });
   it("xin ít mẫu thì chỉ nói các lối được giao, không nhắc tới khuôn; hỏi tiếp thì lối đi tiếp", () => {
     const { system } = buildStylizeMessages({ ...base, kind: "ENGRAVE", count: 4, seed: "lo-1" });
-    expect(system).not.toContain("KHUON");
+    expect(system).not.toContain("TAM_THEO");
     const next = buildStylizeMessages({ ...base, kind: "ENGRAVE", count: 2, seed: "lo-1", offset: 9 }).system;
-    expect(next).toContain("1. KHUON: ");
-    expect(next).toContain("2. MOC_RA: ");
+    expect(next).toContain("1. TAM_THEO: ");
+    expect(next).toContain("2. THEM_NGOAI: ");
   });
   it("cho AI biết logo vẽ gì khi đã xem riêng", () => {
     expect(buildStylizeMessages({ ...base, kind: "CUT", subject: "con cừu đang bước (sừng cuộn)" }).user).toContain("con cừu đang bước (sừng cuộn)");
@@ -357,6 +366,7 @@ describe("buildStylizeMessages: tự do, mỗi mẫu một lối, là mặc đ�
     expect(system).toContain("PHÁT TRIỂN TỪ MẪU KHÁCH ĐÃ CHỌN (mẫu 1 và 8)");
     expect(system).toContain("chia đều cho từng mẫu gốc");
     expect(system).toContain("bước hẳn ra khỏi khuôn");
+    expect(system).toContain("Mẫu gốc có vẽ lại hay làm biến dạng logo thì KHÔNG theo chỗ đó");
     expect(buildStylizeMessages({ ...base, kind: "ENGRAVE", refs: 1 }).system).not.toContain("GIAO VIỆC");
   });
 });

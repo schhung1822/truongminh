@@ -1281,10 +1281,10 @@ const taoTheoLichSu: ToolDef<HistoryArgs> = {
 
 /** Lời mô tả dùng chung cho hai lệnh thiết kế: khi nào để trống san_pham, khi nào bật y_tuong. */
 const DESIGN_HINT =
-  'MẶC ĐỊNH là CÁCH ĐIỆU: họ chọn chất liệu rồi bảo "thiết kế", "cách điệu", "làm mẫu", "cho vài ý tưởng", "làm vài kiểu" mà KHÔNG nêu tên một sản phẩm thì BỎ TRỐNG cả san_pham lẫn y_tuong; chương trình tự xem logo và chất liệu, tự nghĩ các ý tưởng biến hóa chính logo đó, mỗi mẫu một lối (so_kieu = số mẫu cho MỖI chất liệu, 2 đến ' +
+  'MẶC ĐỊNH là CÁCH ĐIỆU: họ chọn chất liệu rồi bảo "thiết kế", "cách điệu", "làm mẫu", "cho vài ý tưởng", "làm vài kiểu" mà KHÔNG nêu tên một sản phẩm thì BỎ TRỐNG cả san_pham lẫn y_tuong; chương trình tự xem logo và chất liệu, giữ nguyên logo gốc và tự nghĩ mỗi mẫu một ý thêm vào (so_kieu = số mẫu cho MỖI chất liệu, 2 đến ' +
   `${MAX_STYLES}, mặc định 4; ` +
   'họ nói "10 mẫu", "20 ý tưởng" thì so_kieu = số đó, gọi MỘT lần, đừng chia thành nhiều lệnh; mỗi ảnh chứa tối đa 4 mẫu). san_pham = MỘT sản phẩm cụ thể họ nêu ("móc khóa", "mũ lưỡi trai") thì mới đặt logo lên sản phẩm đó, mỗi chất liệu so_phuong_an ảnh. Họ hỏi gợi ý SẢN PHẨM ("chất liệu này làm được sản phẩm gì", "gợi ý vài sản phẩm phù hợp") mà không nói cách điệu: "y_tuong": true và bỏ trống san_pham. Đừng chép câu của họ vào san_pham; ngành hàng của thương hiệu ("hãng cà phê", "đồ thể thao") và ý về kiểu dáng ("sang trọng", "tối giản", "có khung tròn") ghi vào ghi_chu. ' +
-  'cach: BỎ TRỐNG là tự do, nhiều kiểu, luôn dùng khi họ không dặn gì. "ben_trong" khi họ dặn giữ nguyên hình logo, chỉ đổi cách cắt / khắc BÊN TRONG hình ("không thay đổi hình thức logo, chỉ thay đổi cắt xẻ bên trong"). "tam_nen" CHỈ khi chính họ nói muốn đặt logo trên tấm, nhãn, khung. "tu_do" khi họ chê khuôn, khung hoặc bảo sáng tạo hơn, bỏ kiểu cũ. anh_mau = true khi họ vừa gửi, hoặc đang trả lời vào, một ẢNH MẪU và bảo làm theo phong cách ảnh đó.';
+  'cach: BỎ TRỐNG là giữ nguyên logo gốc, mỗi mẫu thêm một ý khác nhau ở ngoài hay ở trong, luôn dùng khi họ không dặn gì. "ben_trong" khi họ dặn giữ nguyên hình logo, chỉ đổi cách cắt / khắc BÊN TRONG hình ("không thay đổi hình thức logo, chỉ thay đổi cắt xẻ bên trong"). "tam_nen" CHỈ khi chính họ nói muốn đặt logo trên tấm, nhãn, khung. "tu_do" là đúng kiểu mặc định đó, ghi rõ khi họ chê khuôn, khung, chê vẽ khác logo gốc quá, hoặc bảo sáng tạo hơn, bỏ kiểu cũ. anh_mau = true khi họ vừa gửi, hoặc đang trả lời vào, một ẢNH MẪU và bảo làm theo phong cách ảnh đó.';
 
 type DesignWants = { san_pham?: string; y_tuong?: boolean; so_phuong_an?: number; so_kieu?: number; ghi_chu?: string; cach?: string; anh_mau?: boolean };
 
@@ -1307,7 +1307,7 @@ function stylizeShape(asked: number | undefined, materials: number): { count: nu
 
 /* ---------- Cách điệu kiểu nào, theo ảnh mẫu nào (D219) ---------- */
 
-const ASK_WAY = "Anh/chị muốn em giữ nguyên dáng logo rồi chỉ đổi phần cắt xẻ bên trong, đặt logo trên tấm nền, hay để em tự do nhiều kiểu ạ?";
+const ASK_WAY = "Anh/chị muốn em giữ nguyên dáng logo rồi chỉ đổi phần cắt xẻ bên trong, đặt logo trên tấm nền, hay giữ logo rồi mỗi mẫu thêm một ý khác nhau ạ?";
 const PRODUCT_IGNORES_SAMPLE = "Ảnh đặt lên sản phẩm em chưa làm theo ảnh mẫu được, em thiết kế theo lời anh/chị dặn ạ.";
 
 /**

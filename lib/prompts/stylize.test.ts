@@ -79,7 +79,32 @@ describe("renderStylizePrompt", () => {
     expect(draw(cut)).not.toContain("TWO-LAYER");
   });
 
-  it("mỗi mẫu một lối (D222): logo chỉ là điểm xuất phát, từng ô nói rõ có tấm hay không", () => {
+  it("mặc định (D223): logo được đồ lại y nguyên ở mọi ô, chỉ phần thêm là khác nhau", () => {
+    const ideas = [
+      { name: "Sóng núi", desc: "", prompt: "Three layered waves under the lowest points.", approach: "THEM_NGOAI" as const },
+      { name: "Vân gỗ", desc: "", prompt: "Woodcut strokes in the largest shape.", approach: "DOI_TRONG" as const },
+      { name: "Giọt đồng", desc: "", prompt: "A teardrop plate.", approach: "TAM_THEO" as const },
+    ];
+    const draw = (over = {}) => renderStylizePrompt({ material: engrave, badge: false, cols: 3, rows: 1, ideas, note: "", free: true, ...over });
+    const p = draw();
+    const panel = (n: number) => p.split("\n").find((l) => l.includes(`Panel ${n} (`))!;
+    expect(p).toContain("TRACE it");
+    expect(p).toContain("at least nine tenths of it is untouched");
+    expect(p).toContain("never add a face, eye, mouth");
+    expect(p).toContain("that complete lettering is present in EVERY panel");
+    expect(p).toContain("the logo itself is identical in all of them");
+    expect(p).not.toMatch(/starting point/i);
+    expect(panel(1)).toContain("NO plate; the logo traced unchanged");
+    expect(panel(2)).toContain("only the surface inside those shapes");
+    expect(panel(3)).toContain("on a plate of exactly the shape described");
+    expect(draw({ badge: true })).toContain("Never put it on a further plate");
+    // một ảnh lẫn ý cũ và ý mới thì cả ảnh giữ logo
+    expect(draw({ ideas: [ideas[0], { ...ideas[1], approach: "DUNG_LAI" as const }, ideas[2]] })).toContain("TRACE it");
+    // kiểu chỉ đổi bên trong có lời dặn riêng
+    expect(draw({ inside: true })).not.toContain("TRACE it");
+  });
+
+  it("sửa mẫu làm theo các lối vẽ lại logo cũ (D222): vẫn theo lời dặn cũ, từng ô nói rõ có tấm hay không", () => {
     const ideas = [
       { name: "Đuôi lửa", desc: "", prompt: "The tail opens into flames.", approach: "MOC_RA" as const },
       { name: "Nét liền", desc: "", prompt: "One continuous line.", approach: "DUNG_LAI" as const },

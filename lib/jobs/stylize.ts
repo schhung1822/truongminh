@@ -28,7 +28,7 @@ import {
   type StylizePromptInput,
 } from "@/lib/design/stylize";
 import { logoSubjectPrompt, parseLogoSubject } from "@/lib/design/logo-subject";
-import { dealSparks } from "@/lib/design/stylize-approaches";
+import { dealSparks, keepsLogo } from "@/lib/design/stylize-approaches";
 import { pickDirections, surfaceAdvice, surfaceTraits } from "@/lib/design/stylize-directions";
 import { loadOptions } from "@/lib/materials/options";
 import { optionLabel } from "@/lib/materials/option-types";
@@ -383,12 +383,14 @@ async function planIdeas(img: StylizeJob): Promise<void> {
     model: zalo.chatModel,
     total,
     urls: [logoUrl, materialUrl, ...samples.map((s) => s.url), ...refs],
-    // chỉ nhắc ý cùng loại (D219): dáng tấm đã làm không nói gì về cách xẻ bên trong, và ngược lại; kiểu tự do gồm cả hai nên nhắc hết
+    // chỉ nhắc ý cùng loại (D219): dáng tấm đã làm không nói gì về cách xẻ bên trong, và ngược lại; kiểu mặc định gồm cả hai nên nhắc hết, trừ
+    // các mẫu vẽ lại logo của D222: đề tài của chúng vẫn được làm lại với logo giữ nguyên (D223)
     taken: takenOf(
       past.flatMap((p) => {
         const old = (p.layoutSnapshot as unknown as LayoutSnapshot | null)?.design?.stylize;
-        if (!old || mode === "free") return old?.ideas ?? [];
-        return (old.ideas ?? []).filter((i) => (old.inside || i.approach === "BEN_TRONG" ? mode === "inside" : mode === "plate" && (!i.approach || i.approach === "KHUON")));
+        const ideas = (old?.ideas ?? []).filter((i) => !i.approach || keepsLogo(i.approach));
+        if (!old || mode === "free") return ideas;
+        return ideas.filter((i) => (old.inside || i.approach === "DOI_TRONG" ? mode === "inside" : mode === "plate" && (!i.approach || i.approach === "TAM_THEO")));
       }),
     ),
     prompt: {
@@ -529,7 +531,7 @@ async function askIdeas(input: {
   let summary = "";
   const { prompt } = input;
   // kiểu tự do (D222): ý nào cũng phải có lối, đó là thứ cho AI vẽ biết ô này không có tấm nền. AI quên ghi thì lấy lối đã giao; không giao
-  // lối (theo mẫu gốc, ảnh mẫu) thì lấy DOT_PHA, lời dặn của lối này là cứ vẽ đúng lời tả
+  // lối (theo mẫu gốc, ảnh mẫu) thì lấy THEM_NGOAI, logo vẫn giữ nguyên và lời tả nói thêm gì thì vẽ nấy
   const free = !prompt.fix && wayOfFlags(prompt) === "free";
   const dealt = free && !prompt.samples?.length && !prompt.refs;
   const startedAt = Date.now();
@@ -559,7 +561,7 @@ async function askIdeas(input: {
         console.error(`${where}: sửa ${count} mẫu mà chỉ có ${read.ideas.length} lời tả.`);
         continue;
       }
-      const got = free ? read.ideas.map((idea, k) => ({ ...idea, approach: idea.approach ?? slots[k]?.approach ?? ("DOT_PHA" as const) })) : read.ideas.map(withoutApproach);
+      const got = free ? read.ideas.map((idea, k) => ({ ...idea, approach: idea.approach ?? slots[k]?.approach ?? ("THEM_NGOAI" as const) })) : read.ideas.map(withoutApproach);
       ideas = mergeIdeas(ideas, got, input.total);
       summary ||= read.summary;
     } catch (e) {
