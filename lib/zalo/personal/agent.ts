@@ -7,6 +7,7 @@ import { handleAgentMessage } from "../agent";
 import { logIssue } from "../agent/issues";
 import { tagNames } from "../agent/parse";
 import { sayToChat } from "../agent/tasks";
+import { loadThread } from "../agent/thread";
 import { commandEnabled, runCommand } from "../bot";
 import { BOT_ROLE_CAPS, isBotRole } from "../bot-roles";
 import { parseCommand } from "../commands";
@@ -14,11 +15,13 @@ import { getChatClient } from "../index";
 import { getZaloSettings, type ZaloSettings } from "../settings";
 import { activeBotNames } from "../staff";
 import { quoteFromMessage, withReplyTo } from "./client-core";
-import { resolveQuoted } from "./quoted";
+import { quotedBotText, resolveQuoted } from "./quoted";
+import { readQuoteRef } from "./quote-ref";
+import { GROUP_THREAD_KEY } from "./commander";
 import { resolveCommander } from "./commander-load";
 import { serialAgent, type IngestedMessage } from "./ingest";
-import { COMMAND_WINDOW_MS, GROUP_COMMANDS_PER_WINDOW, OncePer, PERSON_COMMANDS_PER_WINDOW, SlidingLimiter } from "./limits";
-import { triage } from "./triage";
+import { CHAT_GROUP_PER_WINDOW, CHAT_PERSON_PER_WINDOW, COMMAND_WINDOW_MS, GROUP_COMMANDS_PER_WINDOW, OncePer, PERSON_COMMANDS_PER_WINDOW, SlidingLimiter } from "./limits";
+import { replyIsCommand, triage } from "./triage";
 
 /**
  * Đưa tin của một tài khoản Zalo cá nhân cho trợ lý (D165, D166). Gọi SAU khi tin đã lưu xong (dispatch.ts), chạy nền.
@@ -30,6 +33,7 @@ import { triage } from "./triage";
  * 2. AI trong nhóm @tag tài khoản cũng là lệnh (D199, thay quy tắc "chỉ nhân viên đã ghép nối" của D166): nhân viên đã ghép nối chạy
  *    dưới tài khoản của mình; người chưa ghép nối chạy dưới tài khoản người phụ trách nhóm, ở mức quyền quản trị viên chọn (Cài đặt
  *    chung > Nhóm; chọn "Không nhận" là quay về quy tắc cũ). Tin thường của ai cũng im. Cả nhóm dùng chung một mạch việc.
+ *    TRẢ LỜI (reply) vào một tin của trợ lý cũng là gọi trợ lý, không cần tag (D214); trả lời chỉ để cảm ơn hay khen thì trợ lý im.
  * 3. Tin trả lời đầu tiên của một lệnh trích dẫn đúng tin của người ra lệnh; tin báo việc xong gắn @tên người giao việc.
  * 4. Chỉ dùng ảnh do người ra lệnh, hoặc người đang cùng ra lệnh trong mạch việc của nhóm, gửi (không lấy ảnh của người chưa từng ra lệnh).
  * 5. Nhóm có khách: trợ lý giấu thông tin nội bộ (không liệt kê khách khác, báo giá không kèm giá vốn).
@@ -60,6 +64,7 @@ export async function routePersonalAgent(accountId: string, message: Message, re
     mentions: isGroup ? (message.data as TGroupMessage).mentions : undefined,
     ownUid: account.uid,
     names: [account.name, ...tagNames(s.agentTagName)],
+    quoteOwner: isGroup ? (readQuoteRef(message.data.quote)?.ownerId ?? null) : null,
   });
   const chatId = `p:${accountId}:${message.threadId}`;
   if (t.act === "ignore") {
@@ -73,6 +78,7 @@ export async function routePersonalAgent(accountId: string, message: Message, re
     // đọc lại hội thoại: lệnh trước đó trong hàng đợi có thể vừa đổi vai trò người này (ghép nối), hoặc quản trị viên vừa bật / tắt nhóm
     const contact = await db.zaloContact.findUnique({ where: { id: rec.contactId } });
     if (!contact || contact.role === "BLOCKED") return;
+    if (t.act === "reply" && !(await repliesToAssistant(s, accountId, account.uid ?? "", contact, message, t.text))) return;
     if (t.act === "direct") await handleDirect(s, contact, rec);
     else await handleGroup(s, accountId, account.uid ?? "", contact, message, rec, t.text);
   });
@@ -114,7 +120,16 @@ async function handleDirect(s: ZaloSettings, contact: ZaloContact, rec: Ingested
   );
 }
 
-/** Tin @tag tài khoản trong một nhóm. */
+/** Tin không tag ai, trả lời (reply) vào một tin của tài khoản: tin gốc có đúng là của trợ lý, và lời này có cần trợ lý làm gì không (D214). */
+async function repliesToAssistant(s: ZaloSettings, accountId: string, ownUid: string, group: ZaloContact, message: Message, text: string): Promise<boolean> {
+  if (!s.agent || (group.agentMode !== "CUSTOMER" && group.agentMode !== "INTERNAL")) return false;
+  const botText = await quotedBotText({ groupId: group.id, accountId, ownUid, quote: message.data.quote });
+  if (botText === null) return false;
+  const waiting = botText.includes("?") || !!(await loadThread(group.chatId, GROUP_THREAD_KEY)).pending;
+  return replyIsCommand(text, waiting);
+}
+
+/** Tin @tag tài khoản trong một nhóm, hoặc trả lời (reply) vào tin của trợ lý. */
 async function handleGroup(s: ZaloSettings, accountId: string, ownUid: string, group: ZaloContact, message: Message, rec: IngestedMessage, text: string): Promise<void> {
   if (!s.agent) return;
   // Nhóm chưa được bật: im lặng hoàn toàn, không trả lời trong nhóm và cũng không nhắn riêng người vừa tag (chủ dự án 22/12/2026, D196).
@@ -129,8 +144,8 @@ async function handleGroup(s: ZaloSettings, accountId: string, ownUid: string, g
 
   // chốt an toàn: nhóm đang ồn (hoặc có lỗi lặp) thì không để trợ lý nói liên tục
   const now = Date.now();
-  const inGroup = groupLimiter().hit(group.chatId, now);
-  const byPerson = inGroup.allowed ? personLimiter().hit(`${group.chatId}:${senderUid}`, now) : { allowed: true, first: false };
+  const inGroup = groupLimiter().hit(group.chatId, now, group.chatOn ? CHAT_GROUP_PER_WINDOW : undefined);
+  const byPerson = inGroup.allowed ? personLimiter().hit(`${group.chatId}:${senderUid}`, now, group.chatOn ? CHAT_PERSON_PER_WINDOW : undefined) : { allowed: true, first: false };
   if (!inGroup.allowed || !byPerson.allowed) {
     if (inGroup.first || byPerson.first) await sayToChat(group.chatId, "Em đang nhận nhiều việc trong nhóm này quá, anh/chị chờ vài phút rồi tag em lại giúp em ạ.");
     return;

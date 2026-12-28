@@ -2,8 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { logActivity } from "@/lib/activity";
+import { isAnthropicModel } from "@/lib/ai/anthropic-chat";
+import { anthropicReady } from "@/lib/ai/chat";
 import { requireAdmin } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
+import { internalTrial } from "@/lib/zalo/agent/converse/usage";
 import { BOT_ROLE_LABEL, isBotRole, type BotRole } from "@/lib/zalo/bot-roles";
 import { syncPersonalCareGroups } from "@/lib/zalo/care-personal-load";
 import { ensureGroupFolder } from "@/lib/zalo/personal/folder";
@@ -69,10 +72,10 @@ export async function setAccountAgentAction(id: string, role: string | null): Pr
  * Danh sách nhóm của một tài khoản kèm chi tiết từng nhóm; `careOn` / `autoRun` = kịch bản chăm sóc và tự đăng đang bật,
  * `agentRole` = vai trò trợ lý của tài khoản (trống = đang tắt), `guestAccess` = mức quyền của người chưa ghép nối (D199).
  */
-export async function listAccountGroupsAction(accountId: string): Promise<{ error?: string; groups?: PersonalGroup[]; careOn?: boolean; autoRun?: boolean; agentRole?: string | null; guestAccess?: "FULL" | "LOOKUP" | "NONE" }> {
+export async function listAccountGroupsAction(accountId: string): Promise<{ error?: string; groups?: PersonalGroup[]; careOn?: boolean; autoRun?: boolean; agentRole?: string | null; guestAccess?: "FULL" | "LOOKUP" | "NONE"; chatDailyMax?: number; chatTrial?: { turns: number; failed: number } }> {
   await requireAdmin();
-  const [groups, s, account] = await Promise.all([loadAccountGroups(accountId), getZaloSettings(), db.zaloAccount.findUnique({ where: { id: accountId }, select: { agentRole: true } })]);
-  return { groups, careOn: s.enabled && s.care, autoRun: s.careAutoRun, agentRole: account?.agentRole ?? null, guestAccess: s.groupGuestAccess };
+  const [groups, s, account, chatTrial] = await Promise.all([loadAccountGroups(accountId), getZaloSettings(), db.zaloAccount.findUnique({ where: { id: accountId }, select: { agentRole: true } }), internalTrial()]);
+  return { groups, chatDailyMax: s.chatDailyMax, chatTrial, careOn: s.enabled && s.care, autoRun: s.careAutoRun, agentRole: account?.agentRole ?? null, guestAccess: s.groupGuestAccess };
 }
 
 /**
@@ -127,6 +130,30 @@ export async function setGroupSampleFeedAction(contactId: string, on: boolean): 
   });
   refresh();
   return { ok: on ? `Nhóm "${group.displayName}" sẽ nhận mẫu mới.` : `Nhóm "${group.displayName}" không nhận mẫu mới nữa.` };
+}
+
+/**
+ * Bật tắt chế độ trò chuyện tự nhiên cho một nhóm (D215). Chỉ bật được khi nhóm đang bật trợ lý và hệ thống gọi được Claude: thiếu một
+ * trong hai thì công tắc bật cũng không có tác dụng, nên nói ngay lúc bấm.
+ */
+export async function setGroupChatAction(contactId: string, on: boolean): Promise<Result> {
+  const admin = await requireAdmin();
+  const group = await db.zaloContact.findFirst({ where: { id: contactId, accountId: { not: null }, chatType: "GROUP" }, select: { displayName: true, agentMode: true, account: { select: { name: true } } } });
+  if (!group) return { error: "Không tìm thấy nhóm này." };
+  if (on) {
+    if (group.agentMode !== "CUSTOMER" && group.agentMode !== "INTERNAL") return { error: "Nhóm chưa bật trợ lý. Chọn Nhóm có khách hoặc Nhóm nội bộ trước." };
+    const s = await getZaloSettings();
+    if (!isAnthropicModel(s.analysisModel) || !(await anthropicReady())) return { error: "Trò chuyện tự nhiên cần Claude mà hệ thống chưa có khóa. Nhập khóa ở Kết nối > Claude (Anthropic) trước." };
+  }
+  await db.zaloContact.update({ where: { id: contactId }, data: { chatOn: on } });
+  await logActivity({
+    actor: admin,
+    action: "ZALO_GROUP_AGENT",
+    target: `${group.displayName} (${group.account?.name ?? "Zalo cá nhân"})`,
+    detail: on ? "Bật trò chuyện tự nhiên" : "Tắt trò chuyện tự nhiên",
+  });
+  refresh();
+  return { ok: on ? `Trợ lý trò chuyện tự nhiên trong nhóm "${group.displayName}".` : `Nhóm "${group.displayName}" về kiểu trả lời theo lệnh.` };
 }
 
 export async function renameAccountAction(id: string, name: string): Promise<Result> {

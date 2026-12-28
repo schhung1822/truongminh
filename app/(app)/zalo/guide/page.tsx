@@ -229,6 +229,18 @@ export default async function ZaloGuidePage() {
                     người trước (ví dụ <Cmd>làm tiếp mẫu 3</Cmd>), trợ lý làm lần lượt từng lệnh và theo lời mới nhất khi hai người nói trái nhau. Tag kèm <Cmd>/reset</Cmd> để bỏ việc đang dở. Người chưa
                     ghép nối được làm tới đâu và được tạo bao nhiêu ảnh mỗi ngày do quản trị viên đặt ở Kết nối &gt; Zalo &gt; Cài đặt chung &gt; Trợ lý AI.
                   </Note>
+                  <Note tone="info" title="Nhóm của Zalo cá nhân: trợ lý nhớ chuyện cũ.">
+                    Trả lời (reply) vào tin của trợ lý thì không cần tag. Trợ lý tự ghi nhớ gu của khách, điều đã chốt, việc còn dở; hỏi lại được như <Cmd>hôm trước mình chốt mẫu nào</Cmd>, hoặc dặn{" "}
+                    <Cmd>nhớ giúp là khách chỉ thích màu vàng đồng</Cmd>. Xem, sửa, xóa ở <Link href="/zalo/memory" className="underline">Zalo &gt; Trí nhớ nhóm</Link>; trong nhóm không xóa được.
+                  </Note>
+                  <Note tone="info" title="Nhóm khách: xem chân dung khách trước khi tư vấn.">
+                    Ở <Link href="/zalo/memory" className="underline">Zalo &gt; Trí nhớ nhóm</Link>, mỗi nhóm khách có phần Chân dung khách: họ là ai, gu thế nào, sắp cần gì, nên làm gì tiếp. Mỗi ý ghi rõ khách nói hay AI đoán và có căn cứ để
+                    kiểm lại. Ý đúng thì bấm dấu tích để giữ, ý sai thì bỏ, AI sẽ không viết lại. Mục về giá và gợi ý cho nhân viên chỉ hiện trên web.
+                  </Note>
+                  <Note tone="info" title="Nhóm bật trò chuyện tự nhiên (thử nghiệm).">
+                    Quản trị viên bật cho từng nhóm ở Kết nối &gt; Zalo &gt; Zalo cá nhân &gt; Quản lý nhóm. Trong nhóm đó cứ nói chuyện bình thường, không cần đúng mẫu câu: hỏi ý kiến, nhờ xem ảnh, nhờ vài việc trong một tin.
+                    Vẫn phải tag hoặc trả lời tin của trợ lý, và giá luôn lấy từ bảng giá của xưởng.
+                  </Note>
                 </div>
                 <Figure
                   name="zalo-tag-bot-nhom"

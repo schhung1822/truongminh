@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GROUP_CONTEXT_MAX_AGE_MS, GROUP_CONTEXT_MAX_MESSAGES, groupContextText, type ContextRow } from "./group-context";
+import { EARLIER_MAX_LINES, earlierContextText, GROUP_CONTEXT_MAX_AGE_MS, GROUP_CONTEXT_MAX_MESSAGES, groupContextText, type ContextRow } from "./group-context";
 
 const NOW = Date.parse("2026-12-14T10:30:00Z");
 const at = (minAgo: number) => new Date(NOW - minAgo * 60_000);
@@ -111,5 +111,27 @@ describe("groupContextText", () => {
     const album = (minAgo: number) => Array.from({ length: 8 }, (_, i) => row({ direction: "OUT", author: "BOT", kind: "IMAGE", text: null, senderName: null, createdAt: new Date(at(minAgo).getTime() + i) }));
     const t = groupContextText([row({ createdAt: at(12), text: "làm catalog hai logo này" }), ...album(8), ...album(5), row({ createdAt: at(1), text: "cách điệu số 50" })], NOW, clock)!;
     expect(t.split("\n")).toEqual(["12p Minh: làm catalog hai logo này", "8p Em (trợ lý): [gửi 16 ảnh]", "1p Minh: cách điệu số 50"]);
+  });
+});
+
+describe("earlierContextText (D214)", () => {
+  const said = (min: number, text: string) => row({ createdAt: at(min), text });
+
+  it("chỉ gồm tin trước đoạn 'tin gần đây', trong 24 giờ", () => {
+    const rows = [said(5, "vừa nói"), said(40, "lúc nãy"), said(23 * 60, "hôm qua"), said(25 * 60, "quá cũ")];
+    expect(earlierContextText(rows, NOW, clock)).toBe("1380p Minh: hôm qua\n40p Minh: lúc nãy");
+  });
+  it("tin trong 30 phút mà không lọt vào 10 dòng gần nhất thì nằm ở đây, không mất và không lặp", () => {
+    const rows = Array.from({ length: 13 }, (_, i) => said(13 - i, `tin ${i}`));
+    const recent = groupContextText(rows, NOW, clock)!.split("\n");
+    const earlier = earlierContextText(rows, NOW, clock)!.split("\n");
+    expect(recent).toHaveLength(GROUP_CONTEXT_MAX_MESSAGES);
+    expect(earlier.map((l) => l.replace(/^.*: /, ""))).toEqual(["tin 0", "tin 1", "tin 2"]);
+  });
+  it("không có gì thì null; nhiều quá thì giữ các dòng mới nhất", () => {
+    expect(earlierContextText([said(5, "vừa nói")], NOW, clock)).toBeNull();
+    const many = earlierContextText(Array.from({ length: 40 }, (_, i) => said(100 + i, `t${i}`)), NOW, clock)!.split("\n");
+    expect(many).toHaveLength(EARLIER_MAX_LINES);
+    expect(many.at(-1)).toContain("t0");
   });
 });

@@ -102,7 +102,21 @@ export async function toAnthropicRequest(
   const out: Anthropic.MessageParam[] = [];
   for (const m of messages) {
     if (m.role === "system") continue;
+    // câu trả lời trước của AI trong cùng lượt gọi công cụ: gửi lại nguyên văn, không sửa khối nào (khối nghĩ bị sửa là Anthropic từ chối)
+    if (m.role === "assistant" && Array.isArray(m.raw)) {
+      out.push({ role: "assistant", content: m.raw as Anthropic.ContentBlockParam[] });
+      continue;
+    }
     const blocks: Anthropic.ContentBlockParam[] = [];
+    // kết quả công cụ phải đứng trước mọi khối khác của tin
+    for (const r of m.role === "user" ? (m.toolOutputs ?? []) : []) {
+      const content: (Anthropic.TextBlockParam | Anthropic.ImageBlockParam)[] = [];
+      for (const p of r.content) {
+        if (p.type === "image_url") content.push({ type: "image", source: await resolveImage(p.image_url.url) });
+        else if (p.text.trim()) content.push({ type: "text", text: p.text });
+      }
+      blocks.push({ type: "tool_result", tool_use_id: r.id, ...(content.length > 0 ? { content } : {}), ...(r.isError ? { is_error: true } : {}) });
+    }
     for (const p of m.content) {
       if (p.type === "text") {
         if (p.text.trim()) blocks.push({ type: "text", text: p.text });
@@ -116,6 +130,15 @@ export async function toAnthropicRequest(
   if (out[0].role !== "user") out.unshift({ role: "user", content: [{ type: "text", text: "(bắt đầu cuộc trò chuyện)" }] });
   if (out[out.length - 1].role !== "user") out.push({ role: "user", content: [{ type: "text", text: "Tiếp tục." }] });
   return { system, messages: out };
+}
+
+/** Đặt mốc lưu đệm ở khối cuối của tin cuối: bước sau của cùng lượt đọc lại toàn bộ phần trước từ bộ đệm (D215). */
+export function withCachedTail(messages: Anthropic.MessageParam[]): Anthropic.MessageParam[] {
+  const last = messages.at(-1);
+  if (!last || last.role !== "user" || !Array.isArray(last.content) || last.content.length === 0) return messages;
+  const content = [...last.content];
+  content[content.length - 1] = { ...content[content.length - 1], cache_control: { type: "ephemeral" } } as Anthropic.ContentBlockParam;
+  return [...messages.slice(0, -1), { ...last, content }];
 }
 
 /**
@@ -208,7 +231,7 @@ export class AnthropicChat implements ChatProvider {
           // Anthropic dựng yêu cầu theo thứ tự tools → system → messages, nên một mốc lưu đệm đặt ở lời dặn hệ thống giữ được cả
           // phần khai báo công cụ đứng trước nó (D200). Phần đó phải giống hệt nhau giữa các lượt thì mới đọc lại được từ bộ đệm.
           ...(system ? { system: input.cacheSystem ? [{ type: "text" as const, text: system, cache_control: { type: "ephemeral" as const, ...(input.cacheSystem === "1h" ? { ttl: "1h" as const } : {}) } }] : system } : {}),
-          messages,
+          messages: input.cacheMessages ? withCachedTail(messages) : messages,
           // Không ép AI phải gọi công cụ (tool_choice any / tool): họ model 5.5 trở lên từ chối tham số đó. AI tự chọn; lời dặn
           // bảo nó luôn gọi, và nơi dùng kiểm lại là đã có lời gọi.
           ...(tools ? { tools } : {}),
@@ -231,16 +254,23 @@ export class AnthropicChat implements ChatProvider {
       .trim();
     // Lời gọi công cụ chỉ đáng tin khi lượt dừng lại ĐỂ gọi công cụ: dừng vì lý do khác (hết số token, bị cắt) có thể để lại một
     // lời gọi viết dở, không được chạy.
-    const toolCalls = stop === "tool_use" ? res.content.flatMap((b) => (b.type === "tool_use" ? [{ name: b.name, input: b.input as unknown }] : [])) : [];
+    const toolCalls = stop === "tool_use" ? res.content.flatMap((b) => (b.type === "tool_use" ? [{ name: b.name, input: b.input as unknown, id: b.id }] : [])) : [];
     if (!out && toolCalls.length === 0) throw new ChatError("AI không trả về nội dung.", 200, true);
     const u = res.usage;
     const cached = u?.cache_read_input_tokens ?? 0;
-    if (u && this.onUsage) {
-      // Anthropic tách phần ghi bộ đệm theo thời hạn giữ (giá khác nhau); không tách thì coi là loại 5 phút
-      const w1h = u.cache_creation?.ephemeral_1h_input_tokens ?? 0;
-      const w5m = u.cache_creation ? (u.cache_creation.ephemeral_5m_input_tokens ?? 0) : (u.cache_creation_input_tokens ?? 0);
+    // Anthropic tách phần ghi bộ đệm theo thời hạn giữ (giá khác nhau); không tách thì coi là loại 5 phút
+    const billed: AnthropicUsage | null = u
+      ? {
+          input: u.input_tokens ?? 0,
+          cacheWrite5m: u.cache_creation ? (u.cache_creation.ephemeral_5m_input_tokens ?? 0) : (u.cache_creation_input_tokens ?? 0),
+          cacheWrite1h: u.cache_creation?.ephemeral_1h_input_tokens ?? 0,
+          cacheRead: cached,
+          output: u.output_tokens ?? 0,
+        }
+      : null;
+    if (billed && this.onUsage) {
       try {
-        this.onUsage(input.model, { input: u.input_tokens ?? 0, cacheWrite5m: w5m, cacheWrite1h: w1h, cacheRead: cached, output: u.output_tokens ?? 0 });
+        this.onUsage(input.model, billed);
       } catch {
         /* ghi sổ hỏng không được làm hỏng lượt chat */
       }
@@ -251,6 +281,8 @@ export class AnthropicChat implements ChatProvider {
       completionTokens: u?.output_tokens ?? 0,
       ...(toolCalls.length > 0 ? { toolCalls } : {}),
       ...(cached > 0 ? { cachedTokens: cached } : {}),
+      ...(tools ? { raw: res.content as unknown } : {}),
+      ...(billed ? { billed } : {}),
     };
   }
 }

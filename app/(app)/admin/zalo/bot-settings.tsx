@@ -290,14 +290,25 @@ export function BotSettings({ initial, tokenSet, ai, abilities }: { initial: Zal
             title="Phân tích yêu cầu tạo ảnh trước khi làm"
             desc="Mỗi lệnh trong nhóm thêm một lượt hỏi Claude có kèm ảnh, thường 5 đến 20 giây."
           />
-          <BrainPicker label="Model phân tích" value={v.analysisModel} onChange={(m) => set("analysisModel", m)} only="anthropic" onTest={testAi} testing={testing} />
+          <BrainPicker label="Model phân tích và trò chuyện" value={v.analysisModel} onChange={(m) => set("analysisModel", m)} only="anthropic" onTest={testAi} testing={testing} />
           <SaveButton onClick={() => save(["analysisModel"])} saving={saving}>
-            Lưu model phân tích
+            Lưu model
           </SaveButton>
+          <div className="flex flex-col gap-1.5 sm:max-w-xs">
+            <Label htmlFor="chatDailyMax">Số tin trò chuyện mỗi nhóm mỗi ngày</Label>
+            <div className="flex gap-2">
+              <Input id="chatDailyMax" type="number" min={0} max={2000} value={v.chatDailyMax} onChange={numberChange(set, "chatDailyMax")} className="h-10" />
+              <SaveButton onClick={() => save(["chatDailyMax"])} saving={saving}>
+                Lưu
+              </SaveButton>
+            </div>
+            <p className="text-xs text-muted-foreground">Chỉ tính nhóm bật Trò chuyện tự nhiên. Đủ số này thì trợ lý trả lời theo lệnh tới hết ngày. 0 = không giới hạn.</p>
+          </div>
           <More>
             <p>Claude đối chiếu lệnh với bản khai năng lực bên dưới để chọn việc và điền tham số. Việc hệ thống không có thì trợ lý nói thật; AI chưa chắc thì trợ lý hỏi xác nhận trước khi tốn lượt.</p>
             <p>Lệnh được chọn vẫn qua đủ các chốt cũ: quyền của người ra lệnh, hạn mức, thư mục khách của nhóm. Lệnh gõ theo mẫu, tin chỉ trả lời &quot;ok&quot; và tin hỏi giá không qua bước này.</p>
             <p>Tắt, hoặc bước này hỏng (Claude lỗi, hết hạn mức), thì trợ lý làm theo cách cũ: bộ não ở thẻ trên tự chọn lệnh, không nhìn ảnh.</p>
+            <p>Nhóm bật &quot;Trò chuyện tự nhiên&quot; (Zalo cá nhân &gt; Quản lý nhóm) dùng model này để trả lời và không qua bước phân tích, nên công tắc trên không ảnh hưởng tới nhóm đó.</p>
             <p>
               Model phải là của Claude. Opus hiểu ý và nhìn ảnh kỹ nhất; Sonnet rẻ khoảng một nửa; Haiku rẻ nhất nhưng dễ nhầm ở ca khó (nhiều logo, ảnh mẫu kèm ảnh logo). claude-opus-5-6 cần tài khoản Anthropic để chế độ lưu dữ liệu 30 ngày
               (mặc định).

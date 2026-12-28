@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSystemPrompt, claimsNoAccess, commandJson, confirmIntent, isStalling, parseAction, skipsTools, spoken, refFor, refLegend, resolveRef, toolResultMessage, trimThread, ASSISTANT_MARKER, TOOL_RESULT_PREFIX, type RefTable, type ThreadMsg, type ToolSpec } from "./protocol";
+import { buildSystemPrompt, claimsNoAccess, commandJson, confirmIntent, isStalling, lastSaid, parseAction, skipsTools, spoken, refFor, refLegend, resolveRef, toolResultMessage, trimThread, ASSISTANT_MARKER, THREAD_IDLE_RESET_MS, TOOL_RESULT_PREFIX, type RefTable, type ThreadMsg, type ToolSpec } from "./protocol";
 
 const TOOLS = new Set(["tim_khach", "tao_catalog", "xac_nhan"]);
 
@@ -372,5 +372,45 @@ describe("mạch việc chung của nhóm (D199)", () => {
     ];
     expect(trimThread(msgs, 80).length).toBe(1);
     expect(trimThread(msgs, 200).length).toBe(3);
+  });
+});
+
+describe("mạch của nhóm được giữ nhiều ngày (D214)", () => {
+  const now = Date.parse("2026-12-28T03:00:00Z");
+  const old = { now, clock: () => "14:20 26/12" };
+
+  it("lời đã nói quá 2 giờ được ghi giờ, lời mới và lời của bot thì không", () => {
+    const at = now - THREAD_IDLE_RESET_MS - 1;
+    expect(spoken({ r: "u", c: "chốt mẫu 3", w: "Bình", at }, old)).toBe("(nhắn lúc 14:20 26/12) Bình: chốt mẫu 3");
+    expect(spoken({ r: "u", c: "chốt mẫu 3", w: "Bình", at: now - 1000 }, old)).toBe("Bình: chốt mẫu 3");
+    expect(spoken({ r: "a", c: "{}", at }, old)).toBe("{}");
+    expect(spoken({ r: "u", c: "chốt mẫu 3", w: "Bình", at })).toBe("Bình: chốt mẫu 3");
+  });
+  it("lời gần nhất chỉ tính trong 2 giờ: 'duyệt' của hôm qua không đi với lệnh hôm nay", () => {
+    const said = (at?: number): ThreadMsg[] => [{ r: "u", c: "duyệt B1", ...(at ? { at } : {}) }, { r: "a", c: "{}" }];
+    expect(lastSaid(said(now - 60_000), now)).toBe("duyệt B1");
+    expect(lastSaid(said(now - THREAD_IDLE_RESET_MS - 1), now)).toBeNull();
+    expect(lastSaid(said(), now)).toBe("duyệt B1");
+    expect(lastSaid([], now)).toBeNull();
+  });
+});
+
+describe("lời dặn có trí nhớ dài hạn (D214)", () => {
+  const facts = { workshopName: "Gió", staffName: "Bình", staffRole: "Sale", groupName: "Nhóm A", sharedThread: true, hasRecentImage: false, lastCatalogImages: 0, sheetNames: [], pending: null, knownRefs: [], now: "hôm nay" };
+  const tool = (name: string): ToolSpec => ({ name, usage: "", description: "" });
+  const memory = { portrait: ["[Khách là ai] Chủ quán cà phê (em đoán, chưa chắc)"], notes: ["[Gu, sở thích] Lan: thích vàng đồng (26/12/2026)"], hidden: 0, days: ["26/12: Lan hỏi giá"], earlier: null };
+
+  it("có trí nhớ: đưa vào bối cảnh, kèm cách trả lời chuyện cũ và cách từ chối khi đòi xóa", () => {
+    const p = buildSystemPrompt([tool("ghi_nho"), tool("tim_tin_cu")], { ...facts, memory });
+    expect(p).toContain("| [Gu, sở thích] Lan: thích vàng đồng (26/12/2026)");
+    expect(p).toContain("| 26/12: Lan hỏi giá");
+    expect(p).toContain("| [Khách là ai] Chủ quán cà phê");
+    expect(p).toContain("KHÔNG kể cho họ nghe");
+    expect(p).toContain("không bao giờ nói là đã quên hay đã xóa");
+    expect(p).toContain("(nhắn lúc ...)");
+  });
+  it("không có trí nhớ (bot, nhóm tắt trí nhớ): lời dặn không nhắc tới", () => {
+    const p = buildSystemPrompt([tool("tinh_gia")], facts);
+    for (const w of ["TRÍ NHỚ", "NHẬT KÝ", "ghi_nho", "tim_tin_cu", "(nhắn lúc"]) expect(p).not.toContain(w);
   });
 });

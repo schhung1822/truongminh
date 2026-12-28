@@ -78,31 +78,33 @@ export function shiftDay(day: string, delta: number): string {
 /* ---------- Bảng giá ---------- */
 
 /** USD cho một triệu token đọc vào / trả ra, theo bảng giá niêm yết của Anthropic (tháng 12/2026). Model lạ thì chưa có giá. */
-const PRICES: { re: RegExp; input: number; output: number }[] = [
-  { re: /^claude-(fable|mythos)-5-2/, input: 8, output: 40 },
+const PRICES: { re: RegExp; input: number; output: number; /** đọc từ bộ đệm bằng mấy phần giá đọc thường; bỏ trống = 0,1 */ read?: number }[] = [
+  { re: /^claude-(fable|mythos)-5-2/, input: 8, output: 40, read: 0.025 },
+  { re: /^claude-(fable|mythos)-5-1/, input: 10, output: 50, read: 0.025 },
   { re: /^claude-(fable|mythos)-5/, input: 10, output: 50 },
-  { re: /^claude-opus-5-[56]/, input: 4, output: 20 },
+  { re: /^claude-opus-5-[56]/, input: 4, output: 20, read: 0.05 },
   { re: /^claude-opus-(5|4-[678])/, input: 5, output: 25 },
+  { re: /^claude-sonnet-5-[56]/, input: 2, output: 10, read: 0.05 },
   { re: /^claude-sonnet-5/, input: 2, output: 10 },
   { re: /^claude-sonnet-4-6/, input: 3, output: 15 },
   { re: /^claude-haiku-5-5/, input: 0.1, output: 0.5 },
   { re: /^claude-haiku-4-5/, input: 1, output: 5 },
 ];
 
-export function priceOf(model: string): { input: number; output: number } | null {
+export function priceOf(model: string): { input: number; output: number; read: number } | null {
   const m = model.trim().toLowerCase();
   const hit = PRICES.find((p) => p.re.test(m));
-  return hit ? { input: hit.input, output: hit.output } : null;
+  return hit ? { input: hit.input, output: hit.output, read: hit.read ?? 0.1 } : null;
 }
 
 /**
  * Tiền ước tính (USD) của một ô. Ghi vào bộ đệm đắt hơn đọc thường (loại giữ 5 phút gấp 1,25 lần, loại 1 giờ gấp 2 lần), đọc từ bộ
- * đệm bằng 0,1 lần. null = model chưa có trong bảng giá.
+ * đệm bằng 0,1 lần (Opus và Sonnet 5.5, 5.6: 0,05 lần). null = model chưa có trong bảng giá.
  */
 export function costUsd(model: string, c: UsageCell): number | null {
   const p = priceOf(model);
   if (!p) return null;
-  const inTokens = c.input + c.cacheWrite5m * 1.25 + c.cacheWrite1h * 2 + c.cacheRead * 0.1;
+  const inTokens = c.input + c.cacheWrite5m * 1.25 + c.cacheWrite1h * 2 + c.cacheRead * p.read;
   return (inTokens * p.input + c.output * p.output) / 1_000_000;
 }
 

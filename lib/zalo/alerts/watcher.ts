@@ -2,6 +2,7 @@ import "server-only";
 import os from "node:os";
 import { chatVendor } from "@/lib/ai/vendor";
 import { getEnv } from "@/lib/env";
+import { countChatGroups } from "../agent/converse/usage";
 import { getZaloSettings, type ZaloSettings } from "../settings";
 import { sendAlertText } from "./deliver";
 import { runAlertCycle } from "./engine";
@@ -29,8 +30,9 @@ const g = globalThis as unknown as { __alertWatcher?: Runtime };
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 200);
 
-/** Có việc nào đang gọi Claude không (bộ não chính, dự phòng, hoặc bước Claude nhìn ảnh): không dùng thì không báo chuyện hạn mức của Claude. */
-const usesClaude = (s: ZaloSettings) => chatVendor(s.chatModel) === "anthropic" || (!!s.chatFallbackModel && chatVendor(s.chatFallbackModel) === "anthropic") || s.requestAnalysis;
+/** Có việc nào đang gọi Claude không (bộ não chính, dự phòng, bước Claude nhìn ảnh, hoặc nhóm bật trò chuyện): không dùng thì không báo chuyện hạn mức của Claude. */
+const usesClaude = async (s: ZaloSettings) =>
+  chatVendor(s.chatModel) === "anthropic" || (!!s.chatFallbackModel && chatVendor(s.chatFallbackModel) === "anthropic") || s.requestAnalysis || (await countChatGroups().catch(() => 0)) > 0;
 
 function formatter() {
   const f = new Intl.DateTimeFormat("vi-VN", { timeZone: getEnv().APP_TIMEZONE, hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", hourCycle: "h23" });
@@ -80,7 +82,7 @@ async function tick(rt: Runtime): Promise<void> {
     config: settings,
     slots: state.slots,
     probes: {
-      credits: creditsProbe(settings, { withBalance: due(10), claudeInUse: usesClaude(settings) }),
+      credits: creditsProbe(settings, { withBalance: due(10), claudeInUse: await usesClaude(settings) }),
       accounts: accountsProbe(settings),
       kie: due(5) ? kieProbe(settings, now) : undefined,
       system: systemProbe({ now, fmt, checkStorage: due(5), boots: boot.boots, restart: boot.restart }),

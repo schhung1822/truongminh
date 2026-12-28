@@ -264,6 +264,8 @@ Khi bật **Trợ lý nhận lệnh** (Cài đặt Zalo > Trợ lý AI), nhân v
 2. Mỗi tin bot hỏi AI (model chat của kie.ai, đặt ở Cài đặt Zalo > Trợ lý AI) 1-3 lượt, mỗi lượt khoảng 5.000 token và 5-15 giây. Cần `IMAGE_PROVIDER="kie"`; ở chế độ `mock` bot chỉ đoán theo từ khóa để thử luồng.
 3. Trong nhóm bot chỉ tra khách khi gõ đúng tên khách hoặc thương hiệu, và không nhắc khách khác. Bot không nêu giá.
 4. AI có thể hiểu chưa đúng: câu đề xuất của bot luôn ghi rõ tên khách, thương hiệu, chất liệu, số ảnh để soát trước khi `ok`. Bot hiểu lẫn chuyện cũ thì nhắn riêng `/reset`.
+   Nhóm của Zalo cá nhân có trí nhớ dài hạn (D214): cứ 10 phút máy chủ đọc tin mới rồi ghi nhớ. Xem, sửa, xóa ở **Zalo > Trí nhớ nhóm**; `/reset` trong nhóm chỉ bỏ việc đang dở. Nhóm khách có thêm **Chân dung khách** (D216), tự viết lại nhiều nhất mỗi ngày một lần; mục về giá và gợi ý cho nhân viên chỉ hiện trên web.
+   Từng nhóm bật được **Trò chuyện tự nhiên** (D215, mặc định tắt) ở **Kết nối > Zalo > Zalo cá nhân > Quản lý nhóm**: Claude trả lời tự do, xem ảnh và tự gọi lệnh. Cần khóa Anthropic; tiền ước tính, thời gian trả lời và số lỗi 30 ngày của nhóm hiện ngay dưới công tắc; mỗi nhóm tối đa 100 tin một ngày (đổi ở Cài đặt chung > Trợ lý AI). Claude lỗi hay hết hạn mức thì nhóm tự về kiểu trả lời theo lệnh.
 5. Thiết kế, lý do không dùng MCP và các chốt chống lỗi của model: D129 trong `docs/DECISIONS.md`. Mã ở `lib/zalo/agent/`.
 
 ### Nhiều tài khoản Zalo cá nhân trong một Hộp thư (thử nghiệm)

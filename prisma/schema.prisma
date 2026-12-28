@@ -730,7 +730,7 @@ model ZaloContact {
   // THƯ MỤC KHÁCH của nhóm (D171): nhóm của tài khoản Zalo cá nhân được bật cho trợ lý thì có một khách hàng mang tên nhóm; mọi lệnh
   // trong nhóm chỉ làm trong thư mục này. Khách bị xóa thì nhóm không còn thư mục (trợ lý sẽ lập lại khi có lệnh kế tiếp).
   customerId      String?
-  // "Bài học" của nhóm do AI tự rút từ tin nhắn gần đây: khách là ai, hay cần gì, nói chuyện kiểu gì. learnedMsgs = số tin của nhóm lúc rút.
+  // Nhận xét kiểu cũ về nhóm (một đoạn chữ, D171): chỉ còn dùng tạm tới khi nhóm có chân dung (bảng zalo_insights, D216), sau đó để trống.
   learnedInsight  String?         @db.Text
   learnedAt       DateTime?
   learnedMsgs     Int             @default(0)
@@ -738,6 +738,15 @@ model ZaloContact {
   // Nhóm nhận "mẫu mới" (D172): pin mới ở board bật groupFeed được dùng để vẽ lại logo trong thư mục khách của nhóm rồi gửi vào nhóm.
   // Mặc định bật; chỉ có tác dụng với nhóm đang bật trợ lý "Có khách" và đã có thư mục khách.
   sampleFeed      Boolean         @default(true)
+  // TRÍ NHỚ DÀI HẠN của trợ lý về nhóm (D214): tắt thì trợ lý không đọc tin để ghi nhớ và không dùng điều đã nhớ (điều đã nhớ vẫn còn
+  // trên web). memoryReadAt = đã đọc tin tới mốc nào, memoryRanAt = lượt đọc gần nhất.
+  memoryOn        Boolean         @default(true)
+  memoryReadAt    DateTime?
+  memoryRanAt     DateTime?
+  // CHÂN DUNG NHÓM KHÁCH (D216): lần cuối AI viết lại; trống = chưa viết, hoặc điều gốc vừa bị xóa hay sửa nên phải viết lại
+  insightAt       DateTime?
+  // TRÒ CHUYỆN TỰ NHIÊN (D215): Claude trả lời tự do và tự gọi lệnh trong nhóm này. Mặc định tắt: trợ lý trả lời theo kiểu lệnh như cũ.
+  chatOn          Boolean         @default(false)
   avatarUrl       String?         @db.VarChar(500)
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
@@ -751,6 +760,10 @@ model ZaloContact {
   careGroup ZaloGroup? // nhóm này trong kịch bản chăm sóc (D180)
   messages ZaloMessage[]
   feedDeliveries PinterestGroupDelivery[]
+  memories       ZaloMemory[]
+  memoryDays     ZaloMemoryDay[]
+  chatTurns      ZaloChatTurn[]
+  insights       ZaloInsight[]
 
   @@index([accountId, lastMessageAt])
   @@index([customerId])
@@ -785,6 +798,81 @@ model ZaloMessage {
   @@index([contactId, createdAt])
   @@index([author, createdAt])
   @@map("zalo_messages")
+}
+
+// Một điều trợ lý nhớ lâu dài về MỘT nhóm Zalo cá nhân (D214): gu, điều đã chốt, việc còn dở, thông tin. Xóa và sửa chỉ làm trên web.
+model ZaloMemory {
+  id        String   @id @default(cuid())
+  contactId String
+  kind      String   @db.VarChar(10) // GU | CHOT | VIEC | TIN
+  person    String?  @db.VarChar(60) // điều này về ai trong nhóm; trống = cả nhóm
+  text      String   @db.VarChar(500)
+  source    String   @db.VarChar(10) // STATED (nói rõ) | INFERRED (AI đoán) | ASKED (được nhờ nhớ) | STAFF (nhân viên ghi hoặc sửa trên web)
+  status    String   @default("ACTIVE") @db.VarChar(10) // ACTIVE | DONE (việc đã xong) | ARCHIVED (đã có điều mới thay)
+  byName    String?  @db.VarChar(150) // người nhờ nhớ (ASKED) hoặc nhân viên đã ghi / sửa (STAFF)
+  saidAt    DateTime // lúc điều này được nói ra
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  contact ZaloContact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@index([contactId, status, saidAt])
+  @@map("zalo_memories")
+}
+
+// Nhật ký của nhóm: mỗi ngày có tin một đoạn tóm tắt do AI viết (D214).
+model ZaloMemoryDay {
+  id        String   @id @default(cuid())
+  contactId String
+  day       String   @db.VarChar(10) // YYYY-MM-DD theo múi giờ của xưởng
+  text      String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  contact ZaloContact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@unique([contactId, day])
+  @@map("zalo_memory_days")
+}
+
+// Chân dung nhóm khách (D216): từng ý rút ra từ sổ ghi nhớ, nhật ký và lịch sử làm việc. Mục GIA và GOIY chỉ hiện cho nhân viên trên web.
+model ZaloInsight {
+  id        String   @id @default(cuid())
+  contactId String
+  aspect    String   @db.VarChar(10) // LA | QUYET | GU | CACH | CAN | GIA | GOIY (lib/zalo/agent/insight.ts)
+  text      String   @db.VarChar(500)
+  source    String   @db.VarChar(10) // STATED (khách nói rõ) | DATA (lịch sử trên hệ thống) | INFERRED (AI đoán) | STAFF (nhân viên ghi, sửa, xác nhận)
+  status    String   @default("ACTIVE") @db.VarChar(10) // ACTIVE | REJECTED (nhân viên bảo sai: AI không viết lại)
+  basis     Json // căn cứ: [{ ref, label }]
+  byName    String?  @db.VarChar(150) // nhân viên đã ghi, sửa hay xác nhận
+  saidAt    DateTime // ngày của căn cứ mới nhất
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  contact ZaloContact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@index([contactId, status])
+  @@map("zalo_insights")
+}
+
+// Sổ chi phí của chế độ trò chuyện (D215): mỗi lượt một dòng, chỉ có số đếm, không chép nội dung tin. Dòng quá 90 ngày tự dọn.
+model ZaloChatTurn {
+  id           String   @id @default(cuid())
+  contactId    String
+  model        String   @db.VarChar(100)
+  steps        Int // số lần hỏi AI
+  tools        String   @db.VarChar(300) // tên các công cụ đã chạy, cách nhau bằng dấu phẩy
+  inputTokens  Int
+  cachedTokens Int // phần của inputTokens đọc từ bộ đệm
+  outputTokens Int
+  costUsd      Float? // tiền ước tính theo bảng giá niêm yết; trống = model chưa có giá
+  ms           Int // từ lúc nhận tới lúc có câu trả lời
+  createdAt    DateTime @default(now())
+
+  contact ZaloContact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@index([contactId, createdAt])
+  @@map("zalo_chat_turns")
 }
 
 enum ZaloPostKind {

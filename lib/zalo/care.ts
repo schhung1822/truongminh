@@ -33,6 +33,7 @@ import {
   type MediaSource,
   type WeatherDay,
 } from "./care-plan";
+import { portraitOf } from "./agent/insight-store";
 import { ZaloError } from "./client";
 import { getBotClient, getChatClient, NO_BOT_MESSAGE } from "./index";
 import { getZaloSettings } from "./settings";
@@ -157,7 +158,7 @@ function nowLabel(tz: string): string {
 export async function generateCarePlan(groupId: string, opts?: { includeToday?: boolean; days?: number; brief?: string | null; useGenerated?: boolean; actorId?: string | null }): Promise<PlanResult> {
   const s = await getZaloSettings();
   if (!s.enabled || !s.care) return { ok: false, error: "Kịch bản chăm sóc đang tắt (Quản trị > Zalo)." };
-  const group = await db.zaloGroup.findUnique({ where: { id: groupId }, include: { contact: { select: { agentMode: true, learnedInsight: true, customerId: true } } } });
+  const group = await db.zaloGroup.findUnique({ where: { id: groupId }, include: { contact: { select: { id: true, agentMode: true, memoryOn: true, learnedInsight: true, customerId: true } } } });
   if (!group) return { ok: false, error: "Không tìm thấy nhóm." };
   if (group.contactId && group.contact?.agentMode !== "CUSTOMER") return { ok: false, error: 'Nhóm Zalo cá nhân này không còn bật chế độ "Có khách" nên không lên kịch bản.' };
 
@@ -220,9 +221,9 @@ export async function generateCarePlan(groupId: string, opts?: { includeToday?: 
   if (slotList.length === 0) return { ok: true, created: 0, kept, notes: ["Các ngày này đã có bài chờ đăng nên chưa lên thêm bài nào."] };
   const planDays = slotList.map((d) => d.date);
   const slots = new Map(slotList.map((d) => [d.date, d.times]));
-  // mô tả người nhập, cộng bài học AI tự rút từ tin nhắn của nhóm Zalo cá nhân (D171)
-  const chatLesson = group.contact?.learnedInsight?.trim();
-  const insight = [group.insight?.trim(), chatLesson ? `Ghi nhận từ tin nhắn trong nhóm: ${chatLesson}` : ""].filter(Boolean).join("\n");
+  // mô tả người nhập, cộng chân dung nhóm khách AI rút từ tin nhắn (D216; không có mục về giá và gợi ý cho nhân viên)
+  const portrait = group.contact?.memoryOn ? await portraitOf(group.contact).catch(() => []) : [];
+  const insight = [group.insight?.trim(), portrait.length > 0 ? `Ghi nhận từ tin nhắn trong nhóm (để chọn nội dung, không nhắc lại trong bài):\n${portrait.join("\n")}` : ""].filter(Boolean).join("\n");
 
   const choices: MediaChoice[] = media.map((m) => ({ code: m.code, kind: m.kind, label: m.label, source: m.source }));
   const { system, user } = buildPlanPrompt({

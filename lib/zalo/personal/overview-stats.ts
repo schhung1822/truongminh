@@ -36,14 +36,17 @@ export type PersonalGroup = {
   /** tin người khác gửi trong nhóm 7 ngày qua */
   messages7d: number;
   sampleFeed: boolean;
+  /** trò chuyện tự nhiên (D215), và mức dùng 30 ngày qua (tiền ước tính, đô la; số lần lỗi; `today` = số tin hôm nay) */
+  chatOn: boolean;
+  chat30d: { turns: number; usd: number; avgSec: number; failed: number; blocked: number; today: number };
   /** thư mục khách của nhóm (D171); logoId = logo mới nhất, để mở thư mục */
   folder: { name: string; logos: number; logoId: string | null } | null;
-  /** điều trợ lý tự ghi nhận từ tin nhắn của nhóm */
-  chatLesson: string | null;
+  /** chân dung nhóm khách (D216), mỗi ý một dòng */
+  portrait: string[];
   care: GroupCare | null;
 };
 
-export type GroupFilter = "all" | "on" | "customer" | "internal" | "off" | "care" | "waiting";
+export type GroupFilter = "all" | "on" | "customer" | "internal" | "off" | "chat" | "care" | "waiting";
 
 export const GROUP_FILTERS: { value: GroupFilter; label: string }[] = [
   { value: "all", label: "Tất cả" },
@@ -51,6 +54,7 @@ export const GROUP_FILTERS: { value: GroupFilter; label: string }[] = [
   { value: "customer", label: "Có khách" },
   { value: "internal", label: "Nội bộ" },
   { value: "off", label: "Đang tắt" },
+  { value: "chat", label: "Trò chuyện" },
   { value: "care", label: "Đang chăm sóc" },
   { value: "waiting", label: "Chờ duyệt" },
 ];
@@ -67,6 +71,8 @@ export function matchesFilter(g: PersonalGroup, filter: GroupFilter): boolean {
       return g.mode === "INTERNAL";
     case "off":
       return g.mode === null;
+    case "chat":
+      return g.mode !== null && g.chatOn;
     // nhóm đã tắt hay đổi sang nội bộ thì dòng chăm sóc còn đó nhưng không chạy nữa
     case "care":
       return g.mode === "CUSTOMER" && !!g.care?.careEnabled;
@@ -79,7 +85,7 @@ export function matchesFilter(g: PersonalGroup, filter: GroupFilter): boolean {
 export type GroupSummary = Record<GroupFilter, number> & { waitingPosts: number };
 
 export function summarizeGroups(groups: PersonalGroup[]): GroupSummary {
-  const out = { all: 0, on: 0, customer: 0, internal: 0, off: 0, care: 0, waiting: 0, waitingPosts: 0 };
+  const out = { all: 0, on: 0, customer: 0, internal: 0, off: 0, chat: 0, care: 0, waiting: 0, waitingPosts: 0 };
   for (const g of groups) {
     for (const f of GROUP_FILTERS) if (matchesFilter(g, f.value)) out[f.value]++;
     if (g.mode === "CUSTOMER") out.waitingPosts += g.care?.waiting ?? 0;
@@ -104,4 +110,17 @@ export function keepOrder(shown: PersonalGroup[], fresh: PersonalGroup[]): Perso
   const out = shown.map((g) => byId.get(g.id)).filter((g): g is PersonalGroup => !!g);
   const seen = new Set(out.map((g) => g.id));
   return [...out, ...fresh.filter((g) => !seen.has(g.id))];
+}
+
+/** Từ mức này trở lên thì số liệu của nhóm nội bộ mới đủ để kết luận. */
+const TRIAL_TURNS = 20;
+
+/** Có nên bật trò chuyện cho một nhóm CÓ KHÁCH chưa, dựa trên các nhóm nội bộ đã thử (D216). Chỉ là lời khuyên, không chặn. */
+export function chatAdvice(trial: { turns: number; failed: number }): { ready: boolean; text: string } {
+  const { turns, failed } = trial;
+  if (turns === 0) return { ready: false, text: "Chưa thử ở nhóm nội bộ nào. Nên thử ở đó vài ngày rồi mới bật cho nhóm có khách." };
+  const tried = `Nhóm nội bộ đã thử ${turns.toLocaleString("vi-VN")} tin trong 30 ngày, ${failed > 0 ? `${failed.toLocaleString("vi-VN")} lần Claude lỗi` : "không lần nào lỗi"}.`;
+  if (failed * 10 > turns) return { ready: false, text: `${tried} Xem lý do lỗi ở Kết nối > Zalo > Hoạt động trước khi bật ở đây.` };
+  if (turns < TRIAL_TURNS) return { ready: false, text: `${tried} Còn ít, nên thử thêm.` };
+  return { ready: true, text: `${tried} Bật ở đây được, nên bật từng nhóm một.` };
 }

@@ -57,6 +57,17 @@ export const ISSUE_KINDS = {
     visible: true,
     advice: "Xem tin gốc: nếu nhân viên đang gọi bot thì mở bot đó ở Kết nối > Zalo và điền đúng tên bot hiện trên Zalo vào ô Tên bot trên Zalo, hay gặp sau khi đổi bot hoặc đổi tên bot. Nếu họ tag người khác khi trả lời tin của bot thì bỏ qua.",
   },
+  CONVERSE_FAILED: {
+    label: "Trò chuyện bằng Claude không chạy được (trợ lý làm theo cách cũ)",
+    visible: false,
+    advice:
+      "Người trong nhóm vẫn được trả lời, chỉ là theo kiểu cũ. Đọc chi tiết để biết lỗi gốc: hết tiền hoặc sai khóa thì xử lý ở Hệ thống > Kết nối > Claude (Anthropic). Lẻ tẻ thì bỏ qua.",
+  },
+  PRICE_UNSOURCED: {
+    label: "Trò chuyện: AI nêu số tiền chưa tra (đã chặn)",
+    visible: false,
+    advice: "Trợ lý đã bắt AI tính lại bằng bảng giá của xưởng trước khi trả lời. Lặp lại nhiều với cùng một kiểu câu hỏi thì báo người phát triển kèm dòng này.",
+  },
   BAD_FORMAT: {
     label: "AI trả lời sai quy ước (đã nhắc lại)",
     visible: false,

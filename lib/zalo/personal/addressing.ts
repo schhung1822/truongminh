@@ -8,8 +8,8 @@ import { stripTag } from "../agent/parse";
  * - ưu tiên danh sách "mentions" Zalo gắn vào tin (người gõ @ rồi chọn đúng tên trong gợi ý), có mã người dùng nên không
  *   nhầm tên;
  * - người gõ tay "@Tên" (không chọn gợi ý) thì Zalo không gắn mention: nhận theo tên tài khoản, bắt buộc có dấu @ ngay trước.
- * Trả lời (quote) tin của tài khoản KHÔNG tính là gọi: tin chính chủ gõ tay trên điện thoại cũng nằm trong cuộc chat, nhân viên
- * trả lời chính chủ không phải là ra lệnh cho trợ lý.
+ * Trả lời (reply) vào tin của tài khoản được xét riêng ở triage.ts và agent.ts (D214): chỉ tính là gọi khi tin gốc do TRỢ LÝ gửi. Tin
+ * chính chủ gõ tay trên điện thoại cũng mang mã của tài khoản này, mà trả lời chính chủ thì không phải là ra lệnh cho trợ lý.
  */
 
 export type MentionRef = { uid: string; pos: number; len: number; type?: number };

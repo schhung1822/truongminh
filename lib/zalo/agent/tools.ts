@@ -27,7 +27,8 @@ import type { LayoutSnapshot } from "@/lib/jobs/snapshot";
 import { mapLimit } from "@/lib/jobs/async";
 import { shared } from "@/lib/jobs/throttle";
 import { chatErrorNotice } from "@/lib/ai/chat";
-import { answerWithKnowledge } from "@/lib/knowledge";
+import { answerWithKnowledge, getKnowledgeForAI, getMaterialsText, type recordKnowledgeUse } from "@/lib/knowledge";
+import { UNKNOWN_MARKER } from "@/lib/knowledge/rules";
 import { createLogoFromBuffer, LogoError } from "@/lib/logos/create";
 import { extractLogoFromPhoto } from "@/lib/logos/extract";
 import { clearOriginalLogo, setOriginalLogo } from "@/lib/logos/original";
@@ -42,6 +43,7 @@ import type { ComplexityLevel } from "@/lib/quoting/types";
 import type { SaleQuoteView } from "@/lib/quoting/view";
 import { getEnv } from "@/lib/env";
 import { getSettings } from "@/lib/settings";
+import { dayKey } from "@/lib/time";
 import { countSheetTasks } from "@/lib/sheets/split";
 import { getStorage } from "@/lib/storage";
 import { refImageKey } from "@/lib/storage/keys";
@@ -71,7 +73,9 @@ import { isCommandPair, namedInWords, swapFromKinds } from "./ref-pair";
 import type { ImageKind } from "./mcp/manifest";
 import { addCarePost, approveCare, editCarePost, planCare, preparePublish, showCare, skipCarePosts } from "./care-tools";
 import { confirmQuestion, DONE_TAIL, execCapability, HISTORY_AI_MATERIALS, joinStarted, matchGroups, needsConfirm, planFromHistory, rankMaterials, whyMaterial, type DeliveryTarget, type PendingPlan, type PhotoLogoItem, type PlanExec, type SinglePlanExec } from "./plan";
-import { clip, refFor, resolveRef, type RefType, type ToolSpec } from "./protocol";
+import { clip, lastSaid, refFor, resolveRef, type RefType, type ToolSpec } from "./protocol";
+import { MEMORY_KINDS, memoryPerson, isMemoryKind, readDay, searchTerms, type MemoryKind } from "./memory";
+import { rememberNote, searchGroupTalk } from "./memory-store";
 import {
   cmToMm,
   groupQuoteText,
@@ -192,6 +196,13 @@ export type ToolCtx = {
    * làm logo mặc định khi lệnh không nêu logo, để "cách điệu số 50" nói vào ảnh catalog nào thì làm đúng catalog đó.
    */
   quotedBrand?: string | null;
+  /** nhóm này dùng trí nhớ dài hạn (D214): có thì trợ lý mới được thấy lệnh ghi_nho và tim_tin_cu */
+  memory?: boolean;
+  /**
+   * Đang trong chế độ TRÒ CHUYỆN (D215): Claude tự viết câu trả lời, nên lệnh hỏi kiến thức đưa tài liệu cho nó đọc thay vì nhờ một AI
+   * khác trả lời hộ. Các bài đã đưa được ghi vào `used`, để lượt xong thì ghi sổ kho kiến thức.
+   */
+  converse?: { used: Omit<Parameters<typeof recordKnowledgeUse>[0], "unknown">[] } | null;
   /**
    * Chế độ GOM VIỆC (D208, planForEach): có giá trị thì planOrRun không chạy và không lưu việc chờ, chỉ bỏ việc đã lập vào đây.
    * Dùng khi một lệnh làm cùng một việc cho nhiều logo: lập đủ từng việc rồi mới gộp thành một việc, kiểm hạn mức và chạy một lần.
@@ -2614,12 +2625,29 @@ const hanMuc: ToolDef<Record<string, never>> = {
   },
 };
 
+/**
+ * Tài liệu của xưởng cho chế độ trò chuyện (D215). Trong nhóm có khách, người chưa ghép nối chỉ được nghe kiến thức CÔNG KHAI; nhân viên
+ * hỏi thì đọc được cả phần nội bộ như trước, kèm lời nhắc là khách cũng đọc câu trả lời.
+ */
+async function knowledgeForChat(ctx: ToolCtx, question: string) {
+  const open = guarded(ctx);
+  const role = open && ctx.asker?.guest !== false ? "DRAFT_REPLY" : "SALE_ASSISTANT";
+  const [k, materials] = await Promise.all([getKnowledgeForAI({ role, question }), getMaterialsText(role, question)]);
+  ctx.converse?.used.push({ role, question, usedIds: k.usedIds, droppedIds: k.droppedIds, userId: ctx.user.id });
+  return {
+    tai_lieu: k.text || "(chưa có tài liệu nào)",
+    chat_lieu: materials || "(chưa có chất liệu nào)",
+    cach_dung: `Trả lời bằng lời của em, chỉ theo tài liệu này: không bịa thông số, thời gian, số lượng tối thiểu hay chính sách. Tài liệu không có điều họ hỏi thì nói thật là chưa có thông tin, mời họ hỏi người phụ trách, và viết thêm đúng dấu ${UNKNOWN_MARKER} ở cuối câu (hệ thống tự gỡ dấu này).${open && role === "SALE_ASSISTANT" ? " Nhóm có thể có khách đọc: đừng nhắc điều chỉ để nội bộ biết." : ""}`,
+  };
+}
+
 const hoiKienThuc: ToolDef<{ cau_hoi: string }> = {
   name: "hoi_kien_thuc",
   usage: "cau_hoi*",
   description: "Trả lời câu hỏi kỹ thuật hoặc thông tin về xưởng (độ dày, cắt/khắc được không, chất liệu nào hợp, chính sách...) theo kho kiến thức.",
   schema: z.object({ cau_hoi: text(1500).min(1) }),
   async run(ctx, args) {
+    if (ctx.converse) return { data: await knowledgeForChat(ctx, args.cau_hoi) };
     const recent = await db.zaloMessage.findMany({ where: { contactId: ctx.chat.id, failed: false, createdAt: { gt: ctx.chat.contextResetAt ?? new Date(0) } }, orderBy: { createdAt: "desc" }, take: 8 });
     const lines = recent.reverse().filter((m) => m.text).map((m) => `- ${m.author === "CONTACT" ? "Người trong nhóm" : "Bot"}: ${preview(m.text, 200)}`);
     const who = ctx.asker?.guest ? `Người hỏi là ${ctx.asker.name}, một người trong nhóm.` : `Người hỏi là nhân viên ${ctx.staff.displayName}.`;
@@ -3379,7 +3407,7 @@ const ganLogoLenSanPham: ToolDef<OnProductArgs> = {
     //    logo trên gắn lên áo phao như ảnh") mà thứ tự tới nơi không nói được ảnh nào là gì. Vì vậy nhờ AI NHÌN ảnh phân vai;
     //    AI không nhìn ra thì theo cờ như trước. Có ảnh sản phẩm vừa gửi thì gắn lên đúng sản phẩm đó, không vẽ cái khác.
     const said = ctx.commandText;
-    const before = said !== undefined && said.length <= 60 ? ctx.thread.state.messages.filter((m) => m.r === "u").at(-1)?.c : null;
+    const before = said !== undefined && said.length <= 60 ? lastSaid(ctx.thread.state.messages) : null;
     const hints = {
       hintSource: sentIsSource,
       hintSelfMade: !!args.tu_tao,
@@ -3515,6 +3543,45 @@ const ganLogoLenSanPham: ToolDef<OnProductArgs> = {
   },
 };
 
+/* ---------- Trí nhớ dài hạn của nhóm (D214) ---------- */
+
+const ghiNho: ToolDef<{ noi_dung: string; ve_ai?: string; loai?: MemoryKind }> = {
+  name: "ghi_nho",
+  usage: "noi_dung* (một câu đủ ý, kèm ngày hay tên nếu có), ve_ai (tên người trong nhóm; bỏ trống = cả nhóm), loai: GU | CHOT | VIEC | TIN",
+  description:
+    'Ghi nhớ lâu dài một điều về nhóm này khi họ NHỜ NHỚ ("nhớ giúp là khách chỉ thích màu vàng đồng", "từ nay logo bên này luôn để viền", "ghi lại là thứ Sáu giao mẫu"). GU = sở thích, CHOT = điều đã chốt, VIEC = việc còn dở, TIN = thông tin khác. Chép đúng ý họ, không thêm bớt. Lệnh tự trả lời. Không dùng để xóa hay sửa điều đã nhớ. Họ nhờ NHẮN NHẮC vào một lúc nào đó ("thứ Sáu nhắc chị nhé"): đừng gọi lệnh này, nói thật là em chưa tự nhắn nhắc theo giờ hẹn được, và hỏi họ có muốn em ghi nhớ việc đó không.',
+  schema: z.object({
+    noi_dung: text(1500).min(1),
+    ve_ai: opt(100),
+    loai: z.preprocess((v) => (typeof v === "string" ? v.trim().toUpperCase() : v), z.enum(MEMORY_KINDS).optional()).catch(undefined),
+  }),
+  async run(ctx, args) {
+    const note = await rememberNote({ contactId: ctx.chat.id, kind: isMemoryKind(args.loai) ? args.loai : "TIN", person: memoryPerson(args.ve_ai), text: args.noi_dung, byName: ctx.asker?.name ?? ctx.staff.displayName });
+    if (note === "empty") return { error: "Chưa có nội dung cần nhớ. Hỏi lại họ muốn nhớ điều gì." };
+    if (note === "full") return { final: "Dạ, sổ ghi nhớ của nhóm này đầy rồi nên em chưa ghi thêm được. Anh/chị nhờ nhân viên của xưởng vào web, mục Zalo > Trí nhớ nhóm, xóa bớt điều cũ giúp em ạ." };
+    return { final: note.existed ? `Dạ điều này em đang nhớ rồi ạ: ${note.text}` : `Dạ em nhớ rồi ạ: ${note.text}` };
+  },
+};
+
+const timTinCu: ToolDef<{ tu_khoa?: string; nguoi?: string; tu_ngay?: string; den_ngay?: string }> = {
+  name: "tim_tin_cu",
+  usage: "tu_khoa (vài từ chính), nguoi (tên người nói), tu_ngay, den_ngay (YYYY-MM-DD)",
+  description:
+    'Tìm lại các tin nhắn CŨ của chính nhóm này và điều đã ghi nhớ ("hôm trước chốt mẫu nào", "anh Hùng dặn gì về logo", "tuần trước mình bàn gì"). Điền tu_khoa là vài từ có khả năng nằm trong tin (tên logo, mã chất liệu, "chốt"), không chép cả câu hỏi; hỏi theo khoảng thời gian thì điền ngày. Trả về các tin tìm thấy, bạn đọc rồi trả lời ngắn gọn kèm ngày và tên người nói. Không thấy thì thử từ khác một lần, vẫn không có thì nói thật.',
+  schema: z.object({ tu_khoa: opt(300), nguoi: opt(100), tu_ngay: opt(20), den_ngay: opt(20) }),
+  async run(ctx, args) {
+    const today = dayKey(new Date(), getEnv().APP_TIMEZONE);
+    const terms = searchTerms(args.tu_khoa ?? "");
+    const from = readDay(args.tu_ngay, today);
+    const to = readDay(args.den_ngay, today);
+    if (terms.length === 0 && !args.nguoi && !from && !to) return { error: "Cần ít nhất một từ khóa, tên người, hoặc ngày để tìm." };
+    return { data: await searchGroupTalk({ contactId: ctx.chat.id, terms, person: args.nguoi ?? null, from, to, excludeId: ctx.messageId ?? null }) };
+  },
+};
+
+/** Lệnh chỉ có ở nhóm dùng trí nhớ dài hạn. */
+const MEMORY_TOOLS: ReadonlySet<string> = new Set(["ghi_nho", "tim_tin_cu"]);
+
 /* ---------- Danh sách công cụ ---------- */
 
 const duyetBai: ToolDef<{ bai?: string[]; nhom?: string; bo_duyet?: boolean }> = {
@@ -3527,7 +3594,7 @@ const duyetBai: ToolDef<{ bai?: string[]; nhom?: string; bo_duyet?: boolean }> =
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mỗi công cụ có kiểu tham số riêng; kiểu được kiểm bằng schema lúc chạy
-const TOOLS: ToolDef<any>[] = [timKhach, xemLichSu, timLogoGiong, taoTheoLichSu, taoThietKe, taoCatalog, taoCatalogTuAnhChup, luuLogo, datLogoGoc, taoThietKeTuCatalog, taoLogoTheoMau, ganLogoLenSanPham, suaThuongHieu, xacNhan, huy, tinhGia, luuBaoGia, luuYeuThich, xemKichBan, lenKichBan, suaBai, themBai, boBai, duyetBai, dangBai, guiLaiAnh, guiMauPinterest, tienDo, hanMuc, xemChatLieu, hoiKienThuc];
+const TOOLS: ToolDef<any>[] = [timKhach, xemLichSu, timLogoGiong, taoTheoLichSu, taoThietKe, taoCatalog, taoCatalogTuAnhChup, luuLogo, datLogoGoc, taoThietKeTuCatalog, taoLogoTheoMau, ganLogoLenSanPham, suaThuongHieu, xacNhan, huy, tinhGia, luuBaoGia, luuYeuThich, xemKichBan, lenKichBan, suaBai, themBai, boBai, duyetBai, dangBai, guiLaiAnh, guiMauPinterest, tienDo, hanMuc, xemChatLieu, hoiKienThuc, timTinCu, ghiNho];
 
 /** Các lệnh chỉ model NHÌN ĐƯỢC ẢNH (bước phân tích, D200) mới điền nổi tham số (D202): không đưa vào lời dặn của model chỉ đọc chữ. */
 export const SIGHT_TOOLS: ReadonlySet<string> = new Set(["tao_catalog_tu_anh_chup"]);
@@ -3535,7 +3602,19 @@ export const SIGHT_TOOLS: ReadonlySet<string> = new Set(["tao_catalog_tu_anh_chu
 export const TOOL_SPECS: ToolSpec[] = TOOLS.map(({ name, usage, description }) => ({ name, usage, description }));
 export const TOOL_NAMES: ReadonlySet<string> = new Set(TOOLS.map((t) => t.name));
 
-type Who = Pick<ToolCtx, "botRole" | "access" | "isGroup" | "guarded">;
+/**
+ * Lược đồ JSON của tham số một lệnh, đọc thẳng từ lược đồ zod mà máy chủ dùng để kiểm (chế độ trò chuyện, D215). Bắt buộc = các tham số
+ * có dấu * trong `usage` ("a hoặc b*" = một trong hai, không ép cái nào): danh sách bỏ trống được mà zod vẫn coi là bắt buộc vì nó có giá trị mặc định.
+ */
+export function toolInputSchema(name: string): { type: "object"; properties: Record<string, unknown>; required: string[] } | null {
+  const tool = TOOLS.find((t) => t.name === name);
+  if (!tool) return null;
+  const s = z.toJSONSchema(tool.schema, { io: "input", unrepresentable: "any" }) as { properties?: Record<string, unknown> };
+  const properties = s.properties ?? {};
+  return { type: "object", properties, required: Object.keys(properties).filter((k) => new RegExp(`(^|, )${k}\\*`).test(tool.usage)) };
+}
+
+type Who = Pick<ToolCtx, "botRole" | "access" | "isGroup" | "guarded" | "memory">;
 
 /**
  * Các lệnh có kết quả là ẢNH gửi vào cuộc chat. Ở chat riêng chúng nhận thêm tham số chung "gui_nhom" (D151): tên nhóm Zalo
@@ -3579,6 +3658,7 @@ export function toolSpecsFor(who: Who): ToolSpec[] {
   return TOOLS.filter((t) => {
     if (t.name === "xac_nhan" || t.name === "huy") return canPend;
     if (!roleAllows(role, t.name) || !toolAllowed(access, t.name)) return false;
+    if (MEMORY_TOOLS.has(t.name) && !who.memory) return false;
     return !(guarded(who) && TOOL_CAPABILITY[t.name] === "CARE"); // kịch bản chăm sóc: chat riêng hoặc nhóm nội bộ (D180)
   }).map(({ name, usage, description }) => ({
     name,
@@ -3608,6 +3688,7 @@ export async function runTool(ctx: ToolCtx, name: string, rawArgs: Record<string
     if (ctx.asker?.guest) return { final: `Việc ${what} trong nhóm này em chỉ nhận từ nhân viên của xưởng đã ghép nối với em. Anh/chị nhờ nhân viên phụ trách tag em giúp ạ.` };
     return { final: `Tài khoản của ${ctx.user.name} đang ở quyền "${BOT_ACCESS_LABELS.LOOKUP}" nên em chưa ${what} qua Zalo được. Nhờ quản trị viên đổi ở Kết nối > Zalo > Nhân viên và quyền.` };
   }
+  if (MEMORY_TOOLS.has(name) && !ctx.memory) return { error: "Cuộc chat này không dùng trí nhớ dài hạn nên không ghi nhớ hay tìm tin cũ được. Nói thật với họ như vậy." };
   // Nơi nhận kết quả (D151): mặc định là cuộc chat này; đồng ý một việc đang chờ thì theo nơi nhận đã chốt lúc hỏi; lệnh ra ảnh
   // có "gui_nhom" thì tìm nhóm đó. Đặt lại ở MỖI lệnh để nơi nhận của lệnh trước trong cùng lượt không dính sang lệnh sau.
   ctx.target = name === "xac_nhan" ? (ctx.thread.pending?.target ?? null) : null;

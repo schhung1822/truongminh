@@ -272,21 +272,24 @@ describe("sổ mức dùng Claude (D207)", () => {
   });
 
   it("bảng giá theo họ model; model lạ thì chưa có giá", () => {
-    expect(priceOf("claude-opus-5-6")).toEqual({ input: 4, output: 20 });
-    expect(priceOf("claude-opus-5")).toEqual({ input: 5, output: 25 });
-    expect(priceOf("claude-sonnet-5-6")).toEqual({ input: 2, output: 10 });
-    expect(priceOf("claude-haiku-5-5")).toEqual({ input: 0.1, output: 0.5 });
-    expect(priceOf("claude-fable-5-2")).toEqual({ input: 8, output: 40 });
-    expect(priceOf("claude-fable-5-1")).toEqual({ input: 10, output: 50 });
+    expect(priceOf("claude-opus-5-6")).toEqual({ input: 4, output: 20, read: 0.05 });
+    expect(priceOf("claude-opus-5")).toEqual({ input: 5, output: 25, read: 0.1 });
+    expect(priceOf("claude-sonnet-5-6")).toEqual({ input: 2, output: 10, read: 0.05 });
+    expect(priceOf("claude-haiku-5-5")).toEqual({ input: 0.1, output: 0.5, read: 0.1 });
+    expect(priceOf("claude-fable-5-2")).toEqual({ input: 8, output: 40, read: 0.025 });
+    expect(priceOf("claude-fable-5-1")).toEqual({ input: 10, output: 50, read: 0.025 });
     expect(priceOf("claude-moi-toanh")).toBeNull();
   });
 
-  it("tiền: ghi đệm 5 phút gấp 1,25, ghi đệm 1 giờ gấp 2, đọc đệm bằng 0,1 giá đọc thường", () => {
+  it("tiền: ghi đệm 5 phút gấp 1,25, ghi đệm 1 giờ gấp 2, đọc đệm rẻ theo họ model", () => {
     // Opus 5.6: 4 USD / triệu token vào, 20 USD / triệu token ra
     expect(costUsd("claude-opus-5-6", cell({ input: 1_000_000 }))).toBeCloseTo(4);
     expect(costUsd("claude-opus-5-6", cell({ cacheWrite5m: 1_000_000 }))).toBeCloseTo(5);
     expect(costUsd("claude-opus-5-6", cell({ cacheWrite1h: 1_000_000 }))).toBeCloseTo(8);
-    expect(costUsd("claude-opus-5-6", cell({ cacheRead: 1_000_000 }))).toBeCloseTo(0.4);
+    // Opus và Sonnet 5.5, 5.6 đọc bộ đệm bằng 0,05 giá đọc thường; model khác 0,1
+    expect(costUsd("claude-opus-5-6", cell({ cacheRead: 1_000_000 }))).toBeCloseTo(0.2);
+    expect(costUsd("claude-sonnet-5-6", cell({ cacheRead: 1_000_000 }))).toBeCloseTo(0.1);
+    expect(costUsd("claude-haiku-4-5", cell({ cacheRead: 1_000_000 }))).toBeCloseTo(0.1);
     expect(costUsd("claude-opus-5-6", cell({ output: 1_000_000 }))).toBeCloseTo(20);
     expect(costUsd("claude-la", cell({ input: 1 }))).toBeNull();
   });
@@ -320,15 +323,15 @@ describe("sổ mức dùng Claude (D207)", () => {
       },
     };
     const s = summarizeUsage(ledger, "2026-12-24");
-    // hôm nay: 0,5 triệu vào (2 USD) + 1 triệu đọc đệm (0,4 USD) + 0,1 triệu ra (2 USD)
+    // hôm nay: 0,5 triệu vào (2 USD) + 1 triệu đọc đệm (0,2 USD) + 0,1 triệu ra (2 USD)
     expect(s.today).toMatchObject({ calls: 3, inputTokens: 1_500_010, outputTokens: 100_000, unpriced: true });
-    expect(s.today.usd).toBeCloseTo(4.4);
+    expect(s.today.usd).toBeCloseTo(4.2);
     // 7 ngày (18 đến 24): thêm Haiku 0,1 + 0,5 USD; ngày 25 là tương lai nên không tính
     expect(s.last7.calls).toBe(7);
-    expect(s.last7.usd).toBeCloseTo(5);
+    expect(s.last7.usd).toBeCloseTo(4.8);
     // tháng 12: thêm ngày 01 (4 USD), không gồm ngày 30/11
     expect(s.month.calls).toBe(8);
-    expect(s.month.usd).toBeCloseTo(9);
+    expect(s.month.usd).toBeCloseTo(8.8);
     expect(s.byModel.map((m) => m.model)).toEqual(["claude-opus-5-6", "claude-haiku-5-5", "claude-la"]);
     expect(s.byModel[2]).toMatchObject({ unpriced: true, usd: 0 });
   });

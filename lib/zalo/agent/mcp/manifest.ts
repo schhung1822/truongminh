@@ -718,6 +718,7 @@ export const OTHER_ABILITIES: readonly string[] = [
   "Xem thông tin một chất liệu theo mã (độ dày, màu, khổ, ảnh chất liệu)",
   "Trả lời câu hỏi kỹ thuật và chính sách của xưởng",
   "Tra lịch sử rồi gửi lại ảnh của phiên cũ, gửi ảnh các mẫu Pinterest khách đã thích",
+  "Ghi nhớ điều họ nhờ nhớ, tìm lại và trả lời chuyện đã nói trong nhóm trước đây",
 ];
 
 /**

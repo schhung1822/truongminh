@@ -27,4 +27,7 @@ export async function register() {
   // mỗi giờ ghi một mẫu dung lượng ổ đĩa và CSDL để thẻ Máy chủ (Hệ thống > Cấu hình) thấy được xu hướng tăng (D198)
   const { startCapacitySampler } = await import("@/lib/system/capacity-log");
   startCapacitySampler();
+  // trí nhớ dài hạn của trợ lý (D214): cứ 10 phút đọc tin mới của các nhóm Zalo cá nhân đã bật trợ lý rồi ghi nhớ
+  const { startMemoryLearner } = await import("@/lib/zalo/agent/memory-run");
+  startMemoryLearner();
 }

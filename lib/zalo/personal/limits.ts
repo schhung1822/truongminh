@@ -14,10 +14,10 @@ export class SlidingLimiter {
     private readonly windowMs: number,
   ) {}
 
-  /** Ghi một lần dùng. Trả về `allowed` = còn trong hạn mức; `first` = đây là lần đầu bị chặn trong cửa sổ này (để báo một câu rồi im). */
-  hit(key: string, now: number): { allowed: boolean; first: boolean } {
+  /** Ghi một lần dùng. Trả về `allowed` = còn trong hạn mức; `first` = đây là lần đầu bị chặn trong cửa sổ này (để báo một câu rồi im). `max` = trần riêng của lần này. */
+  hit(key: string, now: number, max = this.max): { allowed: boolean; first: boolean } {
     const recent = (this.hits.get(key) ?? []).filter((t) => now - t < this.windowMs);
-    if (recent.length >= this.max) {
+    if (recent.length >= max) {
       this.hits.set(key, recent);
       // chỉ lần chặn ĐẦU TIÊN được `first`: các lần sau trong lúc còn bị chặn thì im, khỏi nói thêm vào nhóm đang ồn
       const blockedBefore = this.blocked.get(key);
@@ -56,4 +56,7 @@ export class OncePer {
 /** Số lệnh tối đa trợ lý nhận trong MỘT nhóm trong 10 phút, và của MỘT người trong nhóm đó. Vượt thì nhắc một câu rồi im. */
 export const GROUP_COMMANDS_PER_WINDOW = 12;
 export const PERSON_COMMANDS_PER_WINDOW = 6;
+/** Nhóm bật trò chuyện tự nhiên (D215): nói qua nói lại vài câu đã hết 6 lượt nên nới ra, nhưng vẫn phải có trần (nói quá nhiều dễ bị Zalo hạn chế tài khoản). */
+export const CHAT_GROUP_PER_WINDOW = 30;
+export const CHAT_PERSON_PER_WINDOW = 15;
 export const COMMAND_WINDOW_MS = 10 * 60_000;

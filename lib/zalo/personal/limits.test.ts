@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OncePer, SlidingLimiter } from "./limits";
+import { CHAT_GROUP_PER_WINDOW, CHAT_PERSON_PER_WINDOW, OncePer, PERSON_COMMANDS_PER_WINDOW, SlidingLimiter } from "./limits";
 
 describe("SlidingLimiter", () => {
   it("cho tới đủ hạn mức, vượt thì chặn", () => {
@@ -31,6 +31,13 @@ describe("SlidingLimiter", () => {
     l.hit("a", 0);
     expect(l.hit("b", 10).allowed).toBe(true);
     expect(l.hit("a", 20).allowed).toBe(false);
+  });
+
+  it("trần riêng của một lần: nhóm trò chuyện được nói nhiều hơn mà vẫn có trần (D215)", () => {
+    const l = new SlidingLimiter(1, 1000);
+    expect([1, 2, 3].map((t) => l.hit("a", t, 2).allowed)).toEqual([true, true, false]);
+    expect(CHAT_PERSON_PER_WINDOW).toBeGreaterThan(PERSON_COMMANDS_PER_WINDOW);
+    expect(CHAT_GROUP_PER_WINDOW).toBeGreaterThan(CHAT_PERSON_PER_WINDOW);
   });
 
   it("sweep dọn khóa đã hết hạn", () => {

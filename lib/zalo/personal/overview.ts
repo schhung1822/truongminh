@@ -1,5 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
+import { chatUsage30d, NO_CHAT } from "../agent/converse/usage";
+import { portraitsOf } from "../agent/insight-store";
 import { syncPersonalCareGroups } from "../care-personal-load";
 import { sortGroups, type GroupCare, type PersonalGroup } from "./overview-stats";
 
@@ -46,12 +48,14 @@ export async function loadAccountGroups(accountId: string): Promise<PersonalGrou
     take: 1000,
     select: {
       id: true,
+      chatId: true,
       displayName: true,
       avatarUrl: true,
       agentMode: true,
       lastMessageAt: true,
       lastMessageText: true,
       sampleFeed: true,
+      chatOn: true,
       learnedInsight: true,
       customerId: true,
       customer: { select: { name: true } },
@@ -61,10 +65,12 @@ export async function loadAccountGroups(accountId: string): Promise<PersonalGrou
   if (rows.length === 0) return [];
 
   const customerIds = rows.map((r) => r.customerId).filter((x): x is string => !!x);
-  const [messages, brands, numbers] = await Promise.all([
+  const [messages, brands, numbers, chats, portraits] = await Promise.all([
     db.zaloMessage.groupBy({ by: ["contactId"], where: { contactId: { in: rows.map((r) => r.id) }, direction: "IN", createdAt: { gte: new Date(Date.now() - 7 * DAY) } }, _count: { _all: true } }),
     customerIds.length ? db.brand.findMany({ where: { customerId: { in: customerIds } }, select: { customerId: true, logos: { orderBy: { createdAt: "desc" }, select: { id: true, createdAt: true } } } }) : [],
     careNumbers(rows.map((r) => r.careGroup).filter((g): g is NonNullable<typeof g> => !!g)),
+    chatUsage30d(rows),
+    portraitsOf(rows.filter((r) => r.agentMode === "CUSTOMER")),
   ]);
   const messagesOf = new Map(messages.map((m) => [m.contactId, m._count._all]));
   const logosOf = new Map<string, { id: string; createdAt: Date }[]>();
@@ -83,8 +89,10 @@ export async function loadAccountGroups(accountId: string): Promise<PersonalGrou
         lastMessageText: r.lastMessageText,
         messages7d: messagesOf.get(r.id) ?? 0,
         sampleFeed: r.sampleFeed,
+        chatOn: r.chatOn,
+        chat30d: chats.get(r.id) ?? NO_CHAT,
         folder: r.customer ? { name: r.customer.name, logos: logos.length, logoId: logos[0]?.id ?? null } : null,
-        chatLesson: r.learnedInsight,
+        portrait: portraits.get(r.id) ?? [],
         care: care
           ? {
               id: care.id,

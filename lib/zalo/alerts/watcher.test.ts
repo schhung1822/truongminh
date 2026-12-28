@@ -13,10 +13,12 @@ const m = vi.hoisted(() => ({
   accountsProbe: vi.fn(),
   kieProbe: vi.fn(),
   systemProbe: vi.fn(),
+  chatGroups: vi.fn(async () => 0),
 }));
 
 vi.mock("@/lib/env", () => ({ getEnv: () => ({ APP_TIMEZONE: "Asia/Ho_Chi_Minh" }) }));
 vi.mock("../settings", () => ({ getZaloSettings: m.settings }));
+vi.mock("../agent/converse/usage", () => ({ countChatGroups: m.chatGroups }));
 vi.mock("./store", () => ({ ALERT_LOG_MAX: 40, loadState: m.loadState, saveState: m.saveState, readHeartbeat: m.readHeartbeat, writeHeartbeat: m.writeHeartbeat }));
 vi.mock("./deliver", () => ({ sendAlertText: m.send }));
 vi.mock("./probes", () => ({ creditsProbe: m.creditsProbe, accountsProbe: m.accountsProbe, kieProbe: m.kieProbe, systemProbe: m.systemProbe }));
@@ -129,6 +131,12 @@ describe("vòng theo dõi cảnh báo", () => {
 
   it("có việc đang dùng Claude (bộ não, dự phòng hoặc bước nhìn ảnh) thì mới xét hạn mức của Claude (D207)", async () => {
     m.settings.mockResolvedValue({ ...CFG, chatFallbackModel: "claude-haiku-5-5" });
+    await firstTick();
+    expect(m.creditsProbe.mock.calls[0][1]).toMatchObject({ claudeInUse: true });
+  });
+
+  it("chỉ có nhóm bật trò chuyện dùng Claude thì cũng xét hạn mức của Claude (D215)", async () => {
+    m.chatGroups.mockResolvedValueOnce(2);
     await firstTick();
     expect(m.creditsProbe.mock.calls[0][1]).toMatchObject({ claudeInUse: true });
   });

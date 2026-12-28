@@ -66,16 +66,40 @@ function written(x: { line: Line; count: number }, clock: (d: Date) => string): 
  * tới mới, tổng không quá ~1800 ký tự (bớt từ tin cũ nhất). Không có gì thì null. `clock` định dạng giờ (nơi gọi chọn múi giờ).
  */
 export function groupContextText(rows: ContextRow[], now: number, clock: (d: Date) => string): string | null {
-  const lines = mergeImages(
-    rows
-      .filter((r) => now - r.createdAt.getTime() <= GROUP_CONTEXT_MAX_AGE_MS && r.createdAt.getTime() <= now)
-      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
-      .map(lineOf)
-      .filter((l): l is Line => l !== null),
-  )
-    .map((x) => written(x, clock))
-    .slice(-GROUP_CONTEXT_MAX_MESSAGES);
-  let size = lines.reduce((n, l) => n + l.length + 1, 0);
-  while (lines.length > 1 && size > TOTAL_MAX) size -= lines.shift()!.length + 1;
-  return lines.length > 0 ? lines.join("\n") : null;
+  const recent = rows.filter((r) => now - r.createdAt.getTime() <= GROUP_CONTEXT_MAX_AGE_MS && r.createdAt.getTime() <= now);
+  return fitted(linesOf(recent, clock).slice(-GROUP_CONTEXT_MAX_MESSAGES), TOTAL_MAX);
+}
+
+/** Các dòng của một loạt tin, cũ tới mới, ảnh liền nhau đã gộp. */
+function linesOf(rows: ContextRow[], clock: (d: Date) => string): string[] {
+  const lines = [...rows]
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+    .map(lineOf)
+    .filter((l): l is Line => l !== null);
+  return mergeImages(lines).map((x) => written(x, clock));
+}
+
+/** Bớt từ dòng cũ nhất cho vừa độ dài. */
+function fitted(lines: string[], max: number): string | null {
+  const out = [...lines];
+  let size = out.reduce((n, l) => n + l.length + 1, 0);
+  while (out.length > 1 && size > max) size -= out.shift()!.length + 1;
+  return out.length > 0 ? out.join("\n") : null;
+}
+
+/**
+ * Phần tin TRƯỚC đoạn "tin gần đây" ở trên, trong 24 giờ (D214): để trợ lý nhớ chuyện nói dở từ sáng hay từ hôm qua. Tách riêng chứ không
+ * nới rộng "tin gần đây", vì phần đó còn được dùng để đoán tên thương hiệu của logo mới: chuyện cũ lẫn vào là đặt sai tên.
+ * `clock` nên có cả ngày.
+ */
+export const EARLIER_MAX_AGE_MS = 24 * 3600_000;
+export const EARLIER_MAX_LINES = 20;
+const EARLIER_TOTAL_MAX = 2000;
+
+export function earlierContextText(rows: ContextRow[], now: number, clock: (d: Date) => string): string | null {
+  const age = (r: ContextRow) => now - r.createdAt.getTime();
+  const used = groupContextText(rows, now, clock)?.split("\n").length ?? 0;
+  const older = linesOf(rows.filter((r) => age(r) > GROUP_CONTEXT_MAX_AGE_MS && age(r) <= EARLIER_MAX_AGE_MS), clock);
+  const recent = linesOf(rows.filter((r) => age(r) <= GROUP_CONTEXT_MAX_AGE_MS && age(r) >= 0), clock);
+  return fitted([...older, ...recent.slice(0, recent.length - used)].slice(-EARLIER_MAX_LINES), EARLIER_TOTAL_MAX);
 }

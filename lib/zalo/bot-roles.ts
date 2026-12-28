@@ -22,7 +22,7 @@ export const CAPABILITY_LABEL: Record<Capability, string> = {
 };
 
 export const CAPABILITY_DESC: Record<Capability, string> = {
-  LOOKUP: "tìm khách, xem lịch sử, so ảnh với logo đã lưu của khách, tiến độ, hạn mức, hỏi kỹ thuật, xem thông tin chất liệu, gửi lại ảnh cũ",
+  LOOKUP: "tìm khách, xem lịch sử, so ảnh với logo đã lưu của khách, tiến độ, hạn mức, hỏi kỹ thuật, xem thông tin chất liệu, gửi lại ảnh cũ, ghi nhớ và tìm lại chuyện cũ của nhóm",
   IMAGES: "tạo catalog, ảnh thiết kế, logo theo ảnh mẫu, gắn logo lên sản phẩm, lưu logo khách gửi vào thư mục khách, đặt logo gốc của thương hiệu, lưu mẫu khách ưng vào thư mục Yêu thích",
   QUOTE: "tính giá và lưu báo giá",
   CARE: "lên, sửa và đăng kịch bản chăm sóc nhóm",
@@ -42,6 +42,8 @@ export const TOOL_CAPABILITY: Record<string, Capability> = {
   han_muc: "LOOKUP",
   hoi_kien_thuc: "LOOKUP",
   xem_chat_lieu: "LOOKUP",
+  ghi_nho: "LOOKUP",
+  tim_tin_cu: "LOOKUP",
   tao_theo_lich_su: "IMAGES",
   tao_thiet_ke: "IMAGES",
   tao_catalog: "IMAGES",

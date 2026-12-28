@@ -7,6 +7,7 @@ import {
   confirmIntent,
   DODGE_FALLBACK,
   FORMAT_REMINDER,
+  lastSaid,
   parseAction,
   refLegend,
   skipsTools,
@@ -15,14 +16,14 @@ import {
   TOOL_NUDGE,
   TOOL_RESULT_PREFIX,
   toolResultMessage,
-  trimThread,
   type PromptFacts,
   type ThreadMsg,
 } from "./protocol";
 import type { IssueKind } from "./issue-kinds";
 import { CREATE_TOOLS } from "../access";
-import { approvalRequested, generatedImagesRequested } from "./care-text";
-import { lastQuoteSummary, PRICE_ONLY_BLOCK, priceOnlyQuestion, quoteAlive, saveIntent } from "./quote-text";
+import { guardCall } from "./call-guard";
+import { converseTurn } from "./converse/run";
+import { lastQuoteSummary, priceOnlyQuestion, quoteAlive, saveIntent } from "./quote-text";
 import { logIssue } from "./issues";
 import { isStaleImage } from "./image-note";
 import { parseQuick, quickCall, templateAsk, templateFor, TEMPLATE_TOOL, unfilledSlots, unfilledText } from "./quick";
@@ -33,6 +34,8 @@ import { analysisNote, kindsFromAnalysis, leftoverLine, rolesFromAnalysis } from
 import { lostInBatchNote, mentionsLostImage } from "./image-batch";
 import { manifestFor } from "./mcp/manifest";
 import { analyzeImageRequest } from "./mcp/run";
+import { keptMessages } from "./thread";
+import { getEnv } from "@/lib/env";
 
 /**
  * Một lượt của trợ lý Zalo (docs/DECISIONS.md D129): nhận một tin của người ra lệnh, cho AI chọn công cụ từng bước cho tới
@@ -58,16 +61,26 @@ const NOT_UNDERSTOOD = 'Em chưa hiểu ý anh/chị. Nói rõ hơn giúp em, v�
 /** Nhiều lệnh cùng lúc làm lượt hỏi AI phải xếp hàng lâu (D167): báo một lần để người ra lệnh biết bot không bỏ quên. */
 const QUEUED_NOTICE = "Em đang nhận nhiều việc cùng lúc nên lệnh của anh/chị đã vào hàng chờ, em làm ngay khi tới lượt ạ.";
 const TOO_LONG = "Việc này em xử lý chưa xong trong một lượt. Anh/chị nhắn lại ngắn gọn từng bước giúp em nhé.";
+const DELIVERED = " hệ thống đã ";
 const OLD_RESULT = "(dữ liệu cũ đã lược bỏ; cần số liệu thì gọi lại công cụ)";
+
+/** Cách ghi giờ của lời nói đã cũ trong mạch chung của nhóm (D214). */
+function oldStamp(): { now: number; clock: (d: Date) => string } {
+  const f = new Intl.DateTimeFormat("vi-VN", { timeZone: getEnv().APP_TIMEZONE, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+  return { now: Date.now(), clock: (d) => f.format(d) };
+}
 
 /** Đổi các bước thành tin gửi AI, gắn câu nhắc quy ước vào cuối tin sau cùng. */
 function toChat(messages: ThreadMsg[]): ChatMessage[] {
-  return messages.map((m, i) => ({ role: m.r === "a" ? "assistant" : "user", content: [textPart(i === messages.length - 1 && m.r !== "a" ? spoken(m) + STEP_SUFFIX : spoken(m))] }));
+  const old = oldStamp();
+  return messages.map((m, i) => ({ role: m.r === "a" ? "assistant" : "user", content: [textPart(i === messages.length - 1 && m.r !== "a" ? spoken(m, old) + STEP_SUFFIX : spoken(m, old))] }));
 }
 
 /** Dòng kết quả công cụ sau khi lượt đã xong: chỉ còn tên công cụ, phần dữ liệu được lược bỏ. */
 function stubResult(c: string): string {
   const end = c.startsWith(TOOL_RESULT_PREFIX) ? c.indexOf("]") : -1;
+  // lời công cụ đã gửi họ không phải dữ liệu tra cứu: giữ lại, như lời của chính trợ lý
+  if (end > 0 && c.startsWith(DELIVERED, end + 1)) return c;
   return end > 0 ? `${c.slice(0, end + 1)} ${OLD_RESULT}` : c;
 }
 
@@ -101,6 +114,11 @@ export async function runAssistantTurn(input: {
    * năng lực (mcp/manifest.ts) rồi quyết định bước đầu tiên. Bỏ trống = không phân tích, vòng lệnh chạy như trước.
    */
   analysis?: { model: string } | null;
+  /**
+   * Chế độ TRÒ CHUYỆN của nhóm (D215): model này của Claude trả lời tự do và tự gọi lệnh, thay cho bước phân tích và vòng lệnh. Bỏ
+   * trống = nhóm chưa bật, hoặc Claude đang không dùng được. Claude hỏng giữa chừng thì vòng lệnh bên dưới làm nốt.
+   */
+  converse?: { model: string } | null;
 }): Promise<TurnUsage> {
   const { ctx, chat, model } = input;
   const usage: TurnUsage = { promptTokens: 0, completionTokens: 0, steps: 0 };
@@ -110,7 +128,7 @@ export async function runAssistantTurn(input: {
   const history = thread.state.messages;
   /** các bước của riêng lượt này: lời người ra lệnh, bước AI chọn, kết quả công cụ */
   // mạch việc chung của nhóm (D199): lời này ghi kèm tên người nói, để người sau nói tiếp mà AI vẫn biết ai nói gì
-  const turn: ThreadMsg[] = [ctx.asker ? { r: "u", c: input.text, w: ctx.asker.name } : { r: "u", c: input.text }];
+  const turn: ThreadMsg[] = [ctx.asker ? { r: "u", c: input.text, w: ctx.asker.name, at: Date.now() } : { r: "u", c: input.text }];
   /** ghi một sự cố của lượt này vào nhật ký để quản trị viên xem lại ở Kết nối > Zalo > Hoạt động (D130); không bao giờ ném lỗi */
   const note = (kind: IssueKind, extra: { detail?: string | null; tool?: string; model?: string } = {}) =>
     logIssue({ kind, chatId: ctx.chat.chatId, isGroup: ctx.isGroup, chatName: ctx.groupName, staffName: ctx.user.name, command: input.text, model: stepModel, ...extra });
@@ -122,9 +140,10 @@ export async function runAssistantTurn(input: {
 
   /**
    * Kết thúc lượt: nói với người ra lệnh (nếu có lời) và cất lượt vào trí nhớ. `byTool` = tên công cụ đã tự viết lời này
-   * (ghi thành kết quả của công cụ đó); bỏ trống = lời của chính AI. `forget` = không cất lượt này (lượt hỏng).
+   * (ghi thành kết quả của công cụ đó); bỏ trống = lời của chính AI. `forget` = không cất lượt này (lượt hỏng). `own` = trong `said` chỉ
+   * phần này là lời của AI (có thể rỗng), phần còn lại đã nằm trong các bước của lượt (chế độ trò chuyện).
    */
-  const finish = async (said: string, opts: { byTool?: string; forget?: boolean } = {}) => {
+  const finish = async (said: string, opts: { byTool?: string; forget?: boolean; own?: string } = {}) => {
     // lời nói thêm của bước phân tích (D208), chỉ nói một lần: việc họ nhờ mà lượt này chưa làm, và ảnh cùng đợt tải hỏng
     const botText = [said, leftover, lostNote && !mentionsLostImage(said) ? lostNote.text : ""].filter(Boolean).join("\n");
     if (lostNote && !opts.forget) thread.state.lostNoted = lostNote.at;
@@ -133,7 +152,7 @@ export async function runAssistantTurn(input: {
     if (!opts.forget) {
       const done = compactTurn(turn);
       if (opts.byTool) done.push({ r: "t", c: `${TOOL_RESULT_PREFIX} ${opts.byTool}] hệ thống đã ${botText ? `gửi người ra lệnh: ${clip(botText, 700)}` : "bắt đầu gửi ảnh vào cuộc chat"}` });
-      else done.push({ r: "a", c: JSON.stringify({ say: botText }) });
+      else if (opts.own !== "") done.push({ r: "a", c: JSON.stringify({ say: opts.own ?? botText }) });
       history.push(...done);
     }
     if (botText) await ctx.say(botText, usage);
@@ -222,6 +241,28 @@ export async function runAssistantTurn(input: {
     }
   }
 
+  // Chế độ TRÒ CHUYỆN (D215): các lối tắt ở trên (đồng ý việc đang chờ, lưu báo giá, lệnh gõ theo mẫu...) vẫn chạy trước, còn lại giao cho
+  // Claude. Nó hỏng thì không báo lỗi: các bước đã làm nằm trong `turn`, vòng lệnh bên dưới làm nốt bằng model chat thường.
+  let converseFailed = false;
+  if (input.converse) {
+    const r = await converseTurn({ chat, model: input.converse.model, ctx, facts: input.facts, command: input.text, old: oldStamp(), done: turn.slice(1), note });
+    usage.promptTokens += r.usage.promptTokens;
+    usage.completionTokens += r.usage.completionTokens;
+    usage.steps += r.usage.steps;
+    turn.push(...r.steps);
+    if (r.lost && r.lost.at > (thread.state.lostNoted ?? 0)) {
+      lostNote = { text: lostInBatchNote(r.lost.count, r.lost.sentAt), at: r.lost.at };
+      await note("IMAGE_LOST", { detail: `Loạt ảnh gửi lúc ${r.lost.sentAt} có ${r.lost.count} ảnh không tải được; trợ lý trả lời theo các ảnh còn lại.`, model: input.converse.model });
+    }
+    if (r.ok) return finish([...r.finals.map((f) => f.text), r.text].filter(Boolean).join("\n\n"), { own: r.text, forget: r.forget && r.finals.length === 0 });
+    console.error(`Zalo agent (model ${input.converse.model}): chế độ trò chuyện không chạy được:`, r.detail.slice(0, 500));
+    await note("CONVERSE_FAILED", { detail: r.detail, model: input.converse.model });
+    converseFailed = true;
+    // công cụ đã làm xong việc (gửi ảnh...) mà không có câu nào để nói: làm lại từ đầu là làm trùng
+    if (r.finals.length > 0) return finish("", { own: "" });
+    lastCall = turn.findLast((m) => m.r === "a")?.c ?? "";
+  }
+
   // Bước PHÂN TÍCH yêu cầu tạo ảnh (D200), chỉ ở nơi đã bật (nhóm của tài khoản Zalo cá nhân): model của Claude đọc hội thoại và
   // NHÌN các ảnh mà lệnh có thể lấy, đối chiếu với bản khai năng lực, rồi chọn một trong bốn: gọi một lệnh, hỏi lại, nói thật là
   // chưa làm được, hoặc giao lại cho vòng lệnh thường (không phải yêu cầu tạo ảnh). Lệnh nó chọn vẫn chạy qua runTool, đủ mọi chốt
@@ -231,7 +272,7 @@ export async function runAssistantTurn(input: {
   let notImageRequest = false;
   /** bước phân tích đã NHÌN ảnh và đã gọi một lệnh ở lượt này: chỉ khi đó vòng lệnh bên dưới mới được thấy lệnh cần nhìn ảnh (D202) */
   let sawImages = false;
-  if (input.analysis && !lastCall && !priceOnlyQuestion(input.text)) {
+  if (input.analysis && !converseFailed && !lastCall && !priceOnlyQuestion(input.text)) {
     const offered = manifestFor(new Set(toolSpecsFor(ctx).map((t) => t.name)));
     // người ra lệnh (hoặc bot này) không tạo được ảnh thì không có gì để phân tích: runTool tự từ chối đúng lý do như cũ
     if (offered.some((t) => CREATE_TOOLS.has(t.name))) {
@@ -243,7 +284,8 @@ export async function runAssistantTurn(input: {
         workshopName: input.facts.workshopName,
         offered,
         facts: { ...input.facts, pending: thread.pending?.summary ?? null, knownRefs: refLegend(thread.state) },
-        history: trimThread(history),
+        history: keptMessages(thread),
+        old: oldStamp(),
         command: input.text,
       });
       usage.promptTokens += res.usage.promptTokens;
@@ -318,7 +360,7 @@ export async function runAssistantTurn(input: {
       await input.typing?.();
       const r = await chat.complete({
         model: stepModel,
-        messages: [{ role: "system", content: [textPart(system)] }, ...toChat([...trimThread(history), ...turn])],
+        messages: [{ role: "system", content: [textPart(system)] }, ...toChat([...keptMessages(thread), ...turn])],
         onQueued: () => {
           if (queuedNoticeSent) return;
           queuedNoticeSent = true;
@@ -370,26 +412,11 @@ export async function runAssistantTurn(input: {
     lastCall = call;
     turn.push({ r: "a", c: call });
 
-    // Tin chỉ hỏi giá mà AI chọn lệnh tạo ảnh (D137): không chạy, báo lại để AI dùng tinh_gia. Lệnh tạo ảnh tốn lượt và tiền
-    // AI, lại có lệnh chạy ngay không hỏi xác nhận, nên không phó mặc việc này cho AI.
-    if (CREATE_TOOLS.has(action.tool) && priceOnlyQuestion(input.text)) {
+    // ba chốt xét lời của chính người ra lệnh: chỉ hỏi giá, ảnh đã tạo trong kịch bản, duyệt bài (call-guard.ts)
+    const checked = guardCall(action.tool, action.args, { command: input.text, before: lastSaid(history) });
+    if ("block" in checked) {
       await note("WRONG_TOOL", { tool: action.tool, detail: call });
-      turn.push({ r: "t", c: toolResultMessage(action.tool, { loi: PRICE_ONLY_BLOCK }) });
-      continue;
-    }
-
-    // Kịch bản chăm sóc (D139): ảnh xưởng đã tạo là mẫu làm riêng cho từng khách, chỉ đưa vào bài đăng nhóm khi CHÍNH người ra
-    // lệnh nói tới (trong tin này, hoặc tin ngay trước khi tin này chỉ trả lời câu bot hỏi lại). AI tự bật cờ thì bỏ cờ, kịch
-    // bản vẫn được lên bình thường với ảnh từ kho mẫu Pinterest.
-    let args = action.args;
-    const lastAsked = () => history.filter((m) => m.r === "u").at(-1)?.c ?? null;
-    if (action.tool === "len_kich_ban" && args.anh_da_tao != null) {
-      if (!generatedImagesRequested(input.text, lastAsked())) args = { ...args, anh_da_tao: false };
-    }
-    // Duyệt bài (D180) là cho bài tự đăng vào nhóm khách: chỉ khi CHÍNH người ra lệnh nói "duyệt", không để AI hiểu "ok" thành duyệt
-    if (action.tool === "duyet_bai" && !approvalRequested(input.text, lastAsked(), /^(true|1|co|có|yes)$/i.test(String(args.bo_duyet ?? "")))) {
-      await note("WRONG_TOOL", { tool: action.tool, detail: call });
-      turn.push({ r: "t", c: toolResultMessage(action.tool, { loi: 'Người ra lệnh chưa nói rõ là duyệt bài nên chưa duyệt. Hỏi lại họ, ví dụ: anh/chị muốn duyệt thì nhắn "duyệt B1 B2".' }) });
+      turn.push({ r: "t", c: toolResultMessage(action.tool, { loi: checked.block }) });
       continue;
     }
 
@@ -401,7 +428,7 @@ export async function runAssistantTurn(input: {
     ctx.forceConfirm = unvetted;
     let outcome: Awaited<ReturnType<typeof runTool>>;
     try {
-      outcome = await runTool(ctx, action.tool, args);
+      outcome = await runTool(ctx, action.tool, checked.args);
     } finally {
       ctx.forceConfirm = false;
     }

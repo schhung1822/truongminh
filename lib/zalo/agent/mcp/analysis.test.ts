@@ -119,6 +119,21 @@ describe("buildBrief: bản tóm tắt hội thoại đưa cho AI", () => {
     expect(after).toBe("LỆNH VỪA NHẬN (lời của Lan):\n    | làm catalog cho logo này\n\nPhân tích theo đúng thứ tự rồi gọi đúng MỘT công cụ.");
   });
 
+  it("dựng cho chế độ trò chuyện (D215): lời kết khác, nói có ảnh chưa đính kèm, kèm việc máy chủ đã chạy thử, giữ lời cũ dài hơn", () => {
+    const long = "a".repeat(1000);
+    const b = buildBrief({ ...base, historyMax: 1500, history: [{ r: "a", c: JSON.stringify({ say: long }) }], extra: ["BẢNG GIÁ VỪA TÍNH: x"], talk: { unseen: 3, done: [{ r: "t", c: "[KẾT QUẢ tinh_gia] thiếu kích thước" }] } });
+    expect(b.before).toContain(long);
+    expect(b.before).toContain("- BẢNG GIÁ VỪA TÍNH: x");
+    expect(b.before).toContain("chưa đính kèm. Có 3 ảnh");
+    expect(b.before).toContain("gọi xem_anh");
+    expect(b.after).toContain("TIN VỪA NHẬN (lời của Lan):");
+    expect(b.after).toContain("HỆ THỐNG ĐÃ CHẠY THỬ CHO TIN NÀY");
+    expect(b.after).toContain("thiếu kích thước");
+    expect(b.after).toMatch(/Trả lời Lan, hoặc gọi công cụ trước nếu cần\.$/);
+    // bước phân tích vẫn cắt ở 600 như cũ
+    expect(buildBrief({ ...base, history: [{ r: "a", c: JSON.stringify({ say: long }) }] }).before).not.toContain(long);
+  });
+
   it("đủ bối cảnh: thư mục khách, catalog đánh số liên tục, lượt ảnh gần nhất, việc đang chờ, mã đã biết, tin được reply", () => {
     const { before } = buildBrief({
       ...base,
@@ -324,7 +339,7 @@ describe("việc người ra lệnh nhờ mà lời gọi không làm (D208)", (
   it("câu nói lại với người ra lệnh: có việc còn lại thì nói rõ là CHƯA làm, không có thì không nói gì", () => {
     const a: Analysis = { yeu_cau: "x", can_cu: "y", anh: [], chac_chan: "cao" };
     expect(leftoverLine(a)).toBe("");
-    expect(leftoverLine({ ...a, viec_con_lai: "gắn logo lên áo" })).toBe("Còn việc này em chưa làm trong lượt này: gắn logo lên áo. Anh/chị cần thì nhắn lại em một tin riêng ạ.");
+    expect(leftoverLine({ ...a, viec_con_lai: "gắn logo lên áo" })).toBe("Còn việc này em chưa làm: gắn logo lên áo. Anh/chị nhắn em làm tiếp nhé.");
     // câu đã có dấu chấm thì không thêm dấu nữa
     expect(leftoverLine({ ...a, viec_con_lai: "gắn logo lên áo." })).toContain("gắn logo lên áo. Anh/chị");
   });

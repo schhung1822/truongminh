@@ -15,10 +15,10 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { BOT_ROLE_DESC, BOT_ROLE_LABEL, BOT_ROLES, isBotRole } from "@/lib/zalo/bot-roles";
-import { filterGroups, GROUP_FILTERS, keepOrder, summarizeGroups, type GroupCare, type GroupFilter, type PersonalGroup, type PersonalGroupMode } from "@/lib/zalo/personal/overview-stats";
+import { chatAdvice, filterGroups, GROUP_FILTERS, keepOrder, summarizeGroups, type GroupCare, type GroupFilter, type PersonalGroup, type PersonalGroupMode } from "@/lib/zalo/personal/overview-stats";
 import { saveGroupCareAction } from "@/app/(app)/zalo/care/actions";
 import { ACCOUNT_STATUS, type AccountRow } from "./account-types";
-import { listAccountGroupsAction, renameAccountAction, setAccountAgentAction, setGroupAgentModeAction, setGroupSampleFeedAction } from "./account-actions";
+import { listAccountGroupsAction, renameAccountAction, setAccountAgentAction, setGroupAgentModeAction, setGroupChatAction, setGroupSampleFeedAction } from "./account-actions";
 
 /**
  * Hộp quản lý nhóm của một tài khoản Zalo cá nhân: bên trái là danh sách nhóm (lọc, tìm, bật tắt nhanh), bên phải là chi tiết
@@ -37,6 +37,32 @@ const toMode = (v: string): PersonalGroupMode => (v === "CUSTOMER" || v === "INT
 
 const fmt = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" });
 const when = (iso: string | null) => (iso ? fmt.format(new Date(iso)) : null);
+
+const VND_PER_USD = 26_000;
+/** Mức dùng trò chuyện 30 ngày qua của nhóm; chưa có gì thì không ghi. */
+function chatCost({ turns, usd, avgSec, failed, blocked }: PersonalGroup["chat30d"]): string | null {
+  if (turns + failed + blocked === 0) return null;
+  const vnd = Math.round((usd * VND_PER_USD) / 1000) * 1000;
+  const trouble = [failed > 0 ? `${failed} lần Claude lỗi` : "", blocked > 0 ? `${blocked} lần chặn giá chưa tra` : ""].filter(Boolean).join(", ");
+  return `30 ngày qua: ${turns.toLocaleString("vi-VN")} tin, khoảng ${vnd > 0 ? `${vnd.toLocaleString("vi-VN")} đ` : "dưới 1.000 đ"} tiền Claude, trung bình ${avgSec} giây mỗi tin.${trouble ? ` ${trouble}.` : ""}`;
+}
+
+/** Dòng nhắc dưới công tắc trò chuyện: hôm nay dùng tới đâu, hoặc có nên bật cho nhóm có khách này chưa. */
+function ChatNote({ group, care }: { group: PersonalGroup; care: CareState }) {
+  const { today } = group.chat30d;
+  if (group.chatOn) {
+    if (care.chatDailyMax <= 0) return null;
+    const out = today >= care.chatDailyMax;
+    return (
+      <span className={cn("block text-xs", out ? "text-amber-700" : "text-muted-foreground")}>
+        {out ? `Hôm nay đã đủ ${care.chatDailyMax} tin: trợ lý trả lời theo lệnh tới hết ngày.` : `Hôm nay ${today}/${care.chatDailyMax} tin.`}
+      </span>
+    );
+  }
+  if (group.mode !== "CUSTOMER") return null;
+  const advice = chatAdvice(care.chatTrial);
+  return <span className={cn("block text-xs", advice.ready ? "text-emerald-700" : "text-amber-700")}>{advice.text}</span>;
+}
 
 type Run = (id: string, work: () => Promise<{ error?: string; ok?: string }>) => Promise<void>;
 
@@ -125,8 +151,8 @@ function Avatar({ url, className }: { url: string | null; className: string }) {
 }
 
 /** Nạp nhóm của một tài khoản và chạy các thay đổi trên chúng; dùng cho cả hộp quản lý lẫn hộp thiết lập một nhóm. */
-/** Cài đặt chung mà hộp nhóm cần biết: kịch bản chăm sóc, tự đăng, và mức quyền của người chưa ghép nối (D199). */
-type CareState = { on: boolean; autoRun: boolean; guestAccess: "FULL" | "LOOKUP" | "NONE" };
+/** Cài đặt chung mà hộp nhóm cần biết: kịch bản chăm sóc, tự đăng, mức quyền của người chưa ghép nối (D199), và việc thử trò chuyện (D216). */
+type CareState = { on: boolean; autoRun: boolean; guestAccess: "FULL" | "LOOKUP" | "NONE"; /** số tin trò chuyện mỗi nhóm mỗi ngày, 0 = không giới hạn */ chatDailyMax: number; chatTrial: { turns: number; failed: number } };
 
 const GUEST_ACCESS_NOTE = {
   FULL: "Ai trong nhóm tag tài khoản này cũng ra lệnh được như nhân viên, không cần ghép nối.",
@@ -136,19 +162,19 @@ const GUEST_ACCESS_NOTE = {
 
 function useAccountGroups(accountId: string, onChanged: () => void) {
   const [groups, setGroups] = useState<PersonalGroup[] | null>(null);
-  const [care, setCare] = useState<CareState>({ on: true, autoRun: false, guestAccess: "FULL" });
+  const [care, setCare] = useState<CareState>({ on: true, autoRun: false, guestAccess: "FULL", chatDailyMax: 0, chatTrial: { turns: 0, failed: 0 } });
   const [agentRole, setAgentRole] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
 
   const fetchGroups = useCallback(
-    () => listAccountGroupsAction(accountId).catch(() => ({ error: "Không tải được danh sách nhóm.", groups: undefined, careOn: undefined, autoRun: undefined, agentRole: undefined, guestAccess: undefined })),
+    () => listAccountGroupsAction(accountId).catch(() => ({ error: "Không tải được danh sách nhóm.", groups: undefined, careOn: undefined, autoRun: undefined, agentRole: undefined, guestAccess: undefined, chatDailyMax: undefined, chatTrial: undefined })),
     [accountId],
   );
   const apply = useCallback((r: Awaited<ReturnType<typeof listAccountGroupsAction>>) => {
     if (r.error || !r.groups) return setError(r.error ?? "Không tải được danh sách nhóm.");
     const fresh = r.groups;
-    setCare({ on: !!r.careOn, autoRun: !!r.autoRun, guestAccess: r.guestAccess ?? "FULL" });
+    setCare({ on: !!r.careOn, autoRun: !!r.autoRun, guestAccess: r.guestAccess ?? "FULL", chatDailyMax: r.chatDailyMax ?? 0, chatTrial: r.chatTrial ?? { turns: 0, failed: 0 } });
     setAgentRole(r.agentRole ?? null);
     setGroups((cur) => (cur ? keepOrder(cur, fresh) : fresh));
   }, []);
@@ -248,6 +274,7 @@ function Manager({ account, filter, onFilter, onChanged }: { account: AccountRow
                         <span className="truncate text-sm font-medium">{g.name}</span>
                         <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
                           <span>{g.mode ? (when(g.lastMessageAt) ?? "Chưa có tin") : "Chưa bật, không lưu tin"}</span>
+                          {g.mode && g.chatOn && <span className="text-sky-700">· trò chuyện</span>}
                           {g.mode === "CUSTOMER" && g.care?.careEnabled && <span className="text-emerald-700">· chăm sóc</span>}
                           {g.mode === "CUSTOMER" && !!g.care?.waiting && <span className="font-medium text-amber-700">· {g.care.waiting} chờ duyệt</span>}
                         </span>
@@ -430,6 +457,19 @@ function GroupDetail({ group, care, busy, run, onMode, onBack }: { group: Person
             .
           </p>
         )}
+        {group.mode && (
+          <label className="flex items-start gap-3 text-sm">
+            <Switch checked={group.chatOn} disabled={busy} onCheckedChange={(on) => void run(group.id, () => setGroupChatAction(group.id, on))} className="mt-0.5" />
+            <span>
+              Trò chuyện tự nhiên (thử nghiệm)
+              <span className="block text-xs text-muted-foreground">
+                Claude trả lời như một chatbot, xem được ảnh và tự gọi lệnh khi cần. Vẫn chỉ trả lời khi được tag hoặc trả lời tin.
+              </span>
+              {chatCost(group.chat30d) && <span className="block text-xs text-muted-foreground">{chatCost(group.chat30d)}</span>}
+              <ChatNote group={group} care={care} />
+            </span>
+          </label>
+        )}
       </Section>
 
       {group.mode === "CUSTOMER" && (
@@ -492,9 +532,18 @@ function GroupDetail({ group, care, busy, run, onMode, onBack }: { group: Person
         </Section>
       )}
 
-      {group.mode && group.chatLesson && (
-        <Section title="Trợ lý ghi nhận từ tin nhắn của nhóm">
-          <p className="rounded-lg bg-muted/50 p-3 text-sm whitespace-pre-line text-muted-foreground">{group.chatLesson}</p>
+      {group.mode && (
+        <Section title="Trợ lý nhớ gì về nhóm này">
+          {group.portrait.length > 0 && (
+            <ul className="flex flex-col gap-1 rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground">
+              {group.portrait.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          )}
+          <Link href={`/zalo/memory?nhom=${group.id}`} className="text-sm underline">
+            Xem, sửa, xóa ở Trí nhớ nhóm
+          </Link>
         </Section>
       )}
     </div>

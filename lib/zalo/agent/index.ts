@@ -31,7 +31,9 @@ import type { QuotedContext } from "../personal/quote-ref";
 import { loadGroupContext } from "./group-context-load";
 import { folderLines } from "./folder-text";
 import { loadGroupFolder } from "./folder-load";
-import { maybeLearnGroupInsight } from "./group-insight-run";
+import { chatRoomLeft } from "./converse/usage";
+import { asksToWipe, WIPE_ON_WEB } from "./memory";
+import { loadPromptMemory, usesMemory } from "./memory-store";
 
 /**
  * Trợ lý Zalo của xưởng (docs/DECISIONS.md D129): nhân viên đã ghép nối (và gắn tài khoản web) tag bot trong nhóm Zalo, hoặc
@@ -116,14 +118,20 @@ export async function handleAgentMessage(input: AgentInput): Promise<boolean> {
 
   // "@bot /help" trong nhóm: hướng dẫn ngắn, khỏi hỏi AI (lệnh gõ nhanh chỉ chạy ở chat riêng nên /help không tự tới đó được)
   if (isGroup && /^\/?(help|tro giup|huong dan)$/.test(fold(tag.text))) {
-    await say(agentHelp(!!chat.accountId, chat.agentMode === "INTERNAL", !!commander && s.groupGuestAccess !== "NONE"));
+    await say(agentHelp(!!chat.accountId, chat.agentMode === "INTERNAL", !!commander && s.groupGuestAccess !== "NONE", chat.chatOn));
     return true;
   }
 
-  // "@trợ lý /reset" trong nhóm dùng chung mạch việc (D199): quên việc đang làm dở để cả nhóm ra lệnh lại từ đầu
-  if (isGroup && asker && /^\/?(reset|lam lai tu dau|quen het|bat dau lai)$/.test(fold(tag.text))) {
+  // "@trợ lý /reset" trong nhóm dùng chung mạch việc (D199): bỏ việc đang làm dở để cả nhóm ra lệnh lại từ đầu. Điều đã ghi nhớ lâu dài vẫn còn (D214).
+  if (isGroup && asker && /^\/?(reset|lam lai tu dau|bat dau lai)$/.test(fold(tag.text))) {
     await db.zaloAssistantThread.deleteMany({ where: { chatId: chat.chatId, staffId: GROUP_THREAD_KEY } });
-    await say("Dạ, em đã bỏ mạch việc đang làm dở trong nhóm này. Anh/chị ra lệnh lại từ đầu giúp em ạ.");
+    await say(`Dạ, em đã bỏ mạch việc đang làm dở trong nhóm này${usesMemory(chat) ? " (điều đã ghi nhớ về nhóm thì vẫn còn)" : ""}. Anh/chị ra lệnh lại từ đầu giúp em ạ.`);
+    return true;
+  }
+
+  // Đòi quên, xóa trí nhớ (D214): chỉ làm được trên web sau khi đăng nhập. Máy chủ tự trả lời, để AI không lỡ hứa là đã quên.
+  if (isGroup && asker && asksToWipe(tag.text)) {
+    await say(WIPE_ON_WEB);
     return true;
   }
 
@@ -134,7 +142,7 @@ export async function handleAgentMessage(input: AgentInput): Promise<boolean> {
     return true;
   }
   if (!tag.text && !imageOnly) {
-    await say(agentHelp(!!chat.accountId, chat.agentMode === "INTERNAL", !!commander && s.groupGuestAccess !== "NONE"));
+    await say(agentHelp(!!chat.accountId, chat.agentMode === "INTERNAL", !!commander && s.groupGuestAccess !== "NONE", chat.chatOn));
     return true;
   }
 
@@ -152,7 +160,8 @@ export async function handleAgentMessage(input: AgentInput): Promise<boolean> {
   const sessionUser: SessionUser = { id: user.id, email: user.email, name: user.name, role: user.role, mustChangePassword: false };
 
   try {
-    await runForStaff({ ...input, text: tag.text.slice(0, 1500) }, staff, sessionUser, say, undefined, access, asker);
+    // nhóm trò chuyện (D215): người ta dán cả đoạn dài vào hỏi, cắt ở 1500 là mất phần cuối
+    await runForStaff({ ...input, text: tag.text.slice(0, chat.chatOn ? 4000 : 1500) }, staff, sessionUser, say, undefined, access, asker);
   } catch (e) {
     const detail = e instanceof Error ? e.message : String(e);
     console.error("Zalo agent: lỗi xử lý lệnh:", detail);
@@ -236,14 +245,16 @@ export async function runForStaff(
   // Mạch việc: nhóm của tài khoản Zalo cá nhân dùng CHUNG một mạch cho cả nhóm (D199), người sau nói tiếp được việc của người trước;
   // còn lại mỗi nhân viên một mạch trong mỗi cuộc chat. Nạp trước các ảnh, vì ảnh của người đang cùng ra lệnh trong mạch cũng dùng được.
   const shared = isGroup && !!chat.accountId && !!asker;
-  const thread = await loadThread(chat.chatId, shared ? GROUP_THREAD_KEY : staffRow.id);
+  // nhóm có trí nhớ dài hạn (D214) thì mạch chung được giữ nhiều ngày; việc đang làm dở vẫn hết hạn sau 2 giờ
+  const remembers = shared && usesMemory(chat);
+  const thread = await loadThread(chat.chatId, shared ? GROUP_THREAD_KEY : staffRow.id, { long: remembers });
   let staff = staffRow;
   if (shared && asker) {
     const now = Date.now();
     thread.state.people = notePerson(thread.state.people ?? [], asker, now);
     staff = { ...staffRow, coUids: coCommanders(thread.state.people, asker.uid, now) };
   }
-  const [sheets, lastCatalog, newestImage, group, settings, groupContext, sentBatch, freshImages] = await Promise.all([
+  const [sheets, lastCatalog, newestImage, group, settings, groupContext, memory, sentBatch, freshImages] = await Promise.all([
     db.sheet.findMany({ where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], select: { name: true } }),
     lastCatalogTask(chat.chatId),
     pinnedImage ? Promise.resolve(pinnedImage) : latestImageMessage(chat, staff),
@@ -251,6 +262,7 @@ export async function runForStaff(
     isGroup ? (chat.accountId ? { name: chat.displayName, isInternal: chat.agentMode === "INTERNAL" } : db.zaloGroup.findUnique({ where: { chatId: chat.chatId }, select: { name: true, isInternal: true } })) : null,
     getSettings(),
     isGroup ? loadGroupContext(chat, input.messageId) : Promise.resolve(null),
+    remembers ? loadPromptMemory(chat, { messageId: input.messageId, asker: asker?.name ?? null }) : Promise.resolve(null),
     // lượt ảnh bot gửi gần nhất (D190): để AI biết "thích mẫu 3" đang nói về ảnh cách điệu, catalog hay ảnh thiết kế. Lỗi thì coi như chưa có.
     lastSentBatch(chat.chatId).catch(() => []),
     // số ảnh người ra lệnh vừa gửi (D195): model chat chỉ đọc chữ, phải được báo là họ vừa gửi một hay hai ảnh
@@ -275,7 +287,7 @@ export async function runForStaff(
   const lostImageAt = newestImage && !newestImage.mediaPath ? newestImage.createdAt : null;
   // thư mục khách của nhóm (D171): nhóm có khách của tài khoản Zalo cá nhân. Lệnh trong nhóm chỉ làm trong thư mục này.
   const folder = isGroup && chat.accountId && !internal && chat.agentMode === "CUSTOMER" ? await loadGroupFolder({ chat, actor: user, thread }) : null;
-  const ctx: ToolCtx = { user, access, botRole: bot.role, botName: bot.name, staff, asker: shared ? asker : null, chat, isGroup, guarded: isGroup && !internal, settings: s, thread, groupName, logoMsg, lostImageAt, pinnedImage, folder: folder ? { customerId: folder.customerId, name: folder.name } : null, groupContext, lastCatalog, say, messageId: input.messageId, quotedBrand: input.quoted?.resultBrand ?? null };
+  const ctx: ToolCtx = { user, access, botRole: bot.role, botName: bot.name, staff, asker: shared ? asker : null, chat, isGroup, guarded: isGroup && !internal, settings: s, thread, groupName, logoMsg, lostImageAt, pinnedImage, folder: folder ? { customerId: folder.customerId, name: folder.name } : null, groupContext, lastCatalog, say, messageId: input.messageId, quotedBrand: input.quoted?.resultBrand ?? null, memory: remembers };
   const client = isGroup ? null : await getChatClient(chat.chatId); // "đang soạn tin" chỉ có ở chat riêng
   const image = input.kind === "IMAGE";
   try {
@@ -283,12 +295,16 @@ export async function runForStaff(
     const text = image && !input.text ? await loneImage(ctx) : input.text;
     if (text === null) return;
     ctx.commandText = text;
+    // Claude dùng được ngay lúc này không: có khóa, tài khoản không đang bị ngưng vì hết tiền hay sai khóa
+    const claude = shared && isAnthropicModel(s.analysisModel) && !anthropicOnHold() && (await anthropicReady());
     await runAssistantTurn({
       chat: chatProvider,
       model: s.chatModel,
       // Phân tích yêu cầu tạo ảnh trước khi làm (D200): chỉ trong nhóm của tài khoản Zalo cá nhân, nơi trợ lý thấy mọi tin và mọi
       // ảnh của nhóm nên dễ hiểu nhầm nhất. Cần công tắc bật và hệ thống đã có khóa Anthropic (nhập ở Kết nối > Claude, D201); thiếu thì chạy như trước.
-      analysis: isGroup && !!chat.accountId && s.requestAnalysis && isAnthropicModel(s.analysisModel) && !anthropicOnHold() && (await anthropicReady()) ? { model: s.analysisModel } : null,
+      analysis: claude && s.requestAnalysis ? { model: s.analysisModel } : null,
+      // Trò chuyện tự nhiên (D215): chỉ nhóm được quản trị viên bật; Claude không dùng được, hoặc nhóm đã đủ số tin trong ngày (D216), thì tự về kiểu trả lời theo lệnh
+      converse: claude && chat.chatOn && (await chatRoomLeft(chat.id, s.chatDailyMax)) ? { model: s.analysisModel } : null,
       ctx,
       text,
       image: image && !!input.text,
@@ -305,6 +321,7 @@ export async function runForStaff(
         seesWholeGroup: isGroup && !!chat.accountId,
         replyTo: input.quoted?.text ?? null,
         groupContext,
+        memory,
         folder: folder ? { name: folder.name, lines: folderLines(folder.info, (d) => new Intl.DateTimeFormat("vi-VN", { timeZone: getEnv().APP_TIMEZONE, day: "2-digit", month: "2-digit" }).format(d)) } : null,
         lastCatalogImages: catalogImages.length,
         recentCatalogBrands,
@@ -315,8 +332,6 @@ export async function runForStaff(
       },
       typing: client ? () => client.sendTyping(chat.chatId) : undefined,
     });
-    // nhóm có thư mục khách: sau lệnh này, nếu nhóm đã có thêm nhiều tin thì rút lại "bài học" về nhóm (chạy nền, D171)
-    if (folder) void maybeLearnGroupInsight(chat.id, s.chatModel);
   } finally {
     // lưu cả khi lượt hỏng giữa chừng: việc đang chờ xác nhận và các mã tham chiếu đã cấp không được mất
     await saveThread(thread).catch((e) => console.error("Zalo agent: không lưu được trí nhớ của mạch:", e instanceof Error ? e.message : e));

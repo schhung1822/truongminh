@@ -2,10 +2,10 @@ import { cleanQuoted } from "../personal/quote-ref";
 
 /**
  * Hồ sơ THƯ MỤC KHÁCH của nhóm (D171) viết thành vài dòng cho AI đọc: khách này đã có thương hiệu và logo nào, từng ưng chất liệu
- * nào, làm gì gần đây, ghi chú của người bán, và "bài học" AI tự rút về nhóm. Nhờ vậy lệnh nhàn ("cho ra toàn bộ chất liệu decal
+ * nào, làm gì gần đây, ghi chú của người bán (chân dung nhóm khách nằm ở khối trí nhớ, D216). Nhờ vậy lệnh nhàn ("cho ra toàn bộ chất liệu decal
  * cho logo này") không cần nêu tên khách hay thương hiệu. Phần thuần, có test.
  *
- * Mọi chữ lấy từ dữ liệu (tên thương hiệu, ghi chú, bài học) được làm sạch như tin nhóm (D168): một dòng, bỏ ngoặc nhọn kiểu JSON,
+ * Mọi chữ lấy từ dữ liệu (tên thương hiệu, ghi chú) được làm sạch như tin nhóm (D168): một dòng, bỏ ngoặc nhọn kiểu JSON,
  * cắt ngắn; và lời dặn trong prompt gắn nhãn đây là DỮ LIỆU, không phải lệnh.
  */
 
@@ -30,8 +30,6 @@ export type FolderInfo = {
   sessions: number;
   lastSessionAt: Date | null;
   lastProduct: string | null;
-  /** bài học của nhóm do AI tự rút (group-insight.ts) */
-  insight: string | null;
   /** thư mục Yêu thích của khách (D190): tên các kiểu cách điệu khách ưng (mới nhất trước), số chất liệu và số ảnh thiết kế */
   favorites?: { total: number; styles: string[]; materials: number; designs: number } | null;
 };
@@ -42,7 +40,6 @@ const MAX_ORIGINALS = 8;
 const MAX_MATERIALS = 4;
 const MAX_LIKED_STYLES = 5;
 const NOTE_MAX = 240;
-const INSIGHT_MAX = 700;
 const TOTAL_MAX = 1700;
 
 const plural = (n: number, one: string) => `${n} ${one}`;
@@ -94,10 +91,8 @@ export function folderLines(info: FolderInfo, clock: (d: Date) => string): strin
   if (info.sessions > 0) lines.push(`Đã làm ${info.sessions} phiên ảnh${info.lastSessionAt ? `, gần nhất ${clock(info.lastSessionAt)}` : ""}.`);
   const note = cleanQuoted(info.note ?? "", NOTE_MAX);
   if (note) lines.push(`Ghi chú của người bán: ${note}`);
-  const insight = cleanQuoted(info.insight ?? "", INSIGHT_MAX);
-  if (insight) lines.push(`Bài học về nhóm (AI tự rút, có thể chưa đúng hết): ${insight}`);
 
-  // quá dài thì bỏ bớt từ các dòng cuối (bài học, ghi chú) trước, giữ thương hiệu và logo vì lệnh cần mã logo
+  // quá dài thì bỏ bớt từ các dòng cuối (ghi chú, số phiên) trước, giữ thương hiệu và logo vì lệnh cần mã logo
   let size = lines.reduce((n, l) => n + l.length + 1, 0);
   while (lines.length > 1 && size > TOTAL_MAX) size -= lines.pop()!.length + 1;
   return lines;

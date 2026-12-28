@@ -12,6 +12,7 @@ import { vendorTrouble } from "@/lib/ai/vendor";
 import { requireAdmin } from "@/lib/auth/dal";
 import { getEnv } from "@/lib/env";
 import { cn } from "@/lib/utils";
+import { countChatGroups } from "@/lib/zalo/agent/converse/usage";
 import { getZaloSettings } from "@/lib/zalo/settings";
 import { PlatformIcon } from "../platform-icon";
 import { InfoRow, StatusPill, type Tone } from "../status";
@@ -70,7 +71,7 @@ export default async function AnthropicConnectionPage() {
   await requireAdmin();
   const env = getEnv();
   const live = env.IMAGE_PROVIDER === "kie";
-  const [state, zalo, usage] = await Promise.all([resolveAnthropicKey(), getZaloSettings(), readAnthropicUsage()]);
+  const [state, zalo, usage, chatGroups] = await Promise.all([resolveAnthropicKey(), getZaloSettings(), readAnthropicUsage(), countChatGroups()]);
   // tài khoản vừa báo hết tiền, chạm trần chi tiêu hoặc sai khóa và từ đó chưa gọi được lần nào (D207)
   const trouble = vendorTrouble("anthropic");
   const troubleSince = trouble ? fmtTime(new Date(trouble.since).toISOString(), env.APP_TIMEZONE) : null;
@@ -98,7 +99,7 @@ export default async function AnthropicConnectionPage() {
             <StatusPill tone={pill.tone}>{pill.text}</StatusPill>
           </CardTitle>
           <CardDescription>
-            Khóa API để hệ thống gọi thẳng các model Claude của Anthropic: bước phân tích yêu cầu tạo ảnh trong nhóm của Zalo cá nhân, và trợ lý chat khi chọn model có tên bắt đầu bằng &quot;claude-&quot;. Tiền tính ở tài khoản
+            Khóa API để hệ thống gọi thẳng các model Claude của Anthropic: bước phân tích yêu cầu tạo ảnh và chế độ trò chuyện trong nhóm của Zalo cá nhân, và trợ lý chat khi chọn model có tên bắt đầu bằng &quot;claude-&quot;. Tiền tính ở tài khoản
             Anthropic, tách khỏi kie.ai. Nhập hoặc đổi khóa ngay tại đây.
           </CardDescription>
         </CardHeader>
@@ -218,6 +219,15 @@ export default async function AnthropicConnectionPage() {
                 <ModelUse model={zalo.analysisModel} />
               ) : (
                 <span className="text-muted-foreground">Đang tắt (model đã đặt: {zalo.analysisModel})</span>
+              )}
+            </InfoRow>
+            <InfoRow label="Trò chuyện trong nhóm">
+              {chatGroups > 0 ? (
+                <>
+                  <ModelUse model={zalo.analysisModel} /> · {chatGroups} nhóm
+                </>
+              ) : (
+                <span className="text-muted-foreground">Chưa bật ở nhóm nào</span>
               )}
             </InfoRow>
             <InfoRow label="Bộ não chính">

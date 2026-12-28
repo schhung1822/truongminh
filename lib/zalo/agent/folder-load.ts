@@ -17,7 +17,7 @@ export type LoadedFolder = { customerId: string; name: string; info: FolderInfo 
 
 export async function loadGroupFolder(input: {
   /** hội thoại của nhóm (zalo_contacts) */
-  chat: { id: string; customerId: string | null; learnedInsight: string | null };
+  chat: { id: string; customerId: string | null };
   actor: { id: string };
   thread: Thread;
 }): Promise<LoadedFolder | null> {
@@ -65,7 +65,6 @@ export async function loadGroupFolder(input: {
       sessions: history?.sessions.length ?? 0,
       lastSessionAt: history?.sessions[0]?.createdAt ?? null,
       lastProduct: history?.lastProductType ?? null,
-      insight: input.chat.learnedInsight,
       favorites: history && history.favorites.total > 0 ? { total: history.favorites.total, styles: history.favorites.styles.map((s) => s.name), materials: history.favorites.materials.length, designs: history.favorites.designs.length } : null,
     };
     return { customerId, name: customer.name, info };

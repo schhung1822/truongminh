@@ -3,7 +3,7 @@ import { getEnv } from "@/lib/env";
 import { SUPPLIER_AI_MARKER } from "@/lib/fb/supplier-ai";
 import { aiNotice, chatIssueKind, type NoticeVoice } from "./notice";
 import { ChatError } from "./chat-error";
-import { AnthropicChat } from "./anthropic-chat";
+import { AnthropicChat, type AnthropicUsage } from "./anthropic-chat";
 import { RoutingChat } from "./routing";
 import { ResilientChat, type ChatPriority } from "./resilient";
 import { VENDOR_LABEL, vendorHold, type ChatVendor } from "./vendor";
@@ -25,14 +25,20 @@ import { LEARN_STYLE_MARKER } from "@/lib/design/stylize-learn";
  */
 
 export type ChatPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
-export type ChatMessage = { role: "system" | "user" | "assistant"; content: ChatPart[] };
+/** Kết quả của một lời gọi công cụ, gửi lại cho AI ở tin kế tiếp của người dùng (D215). `id` = mã lời gọi ở ChatToolCall. Chữ và ảnh đều được. */
+export type ChatToolOutput = { id: string; content: ChatPart[]; isError?: boolean };
+/**
+ * `raw` và `toolOutputs` chỉ dùng khi AI gọi công cụ nhiều bước trong một lượt (D215, chỉ Anthropic): `raw` = nguyên văn câu trả lời
+ * trước của AI (ChatResult.raw), gửi lại y như đã nhận; `toolOutputs` = kết quả các lời gọi trong câu trả lời đó, đứng trước `content`.
+ */
+export type ChatMessage = { role: "system" | "user" | "assistant"; content: ChatPart[]; raw?: unknown; toolOutputs?: ChatToolOutput[] };
 /**
  * Một công cụ khai báo kiểu chuẩn cho AI (cùng khuôn với MCP: tên, lời mô tả, lược đồ JSON của tham số). Chỉ Anthropic nhận;
  * kie.ai bỏ qua tham số này nên các luồng đi kie.ai vẫn dùng quy ước JSON tự đặt (lib/zalo/agent/protocol.ts).
  */
 export type ChatTool = { name: string; description: string; inputSchema: Record<string, unknown> };
 /** Một lời gọi công cụ AI trả về: tên công cụ và tham số (chưa kiểm, nơi dùng tự kiểm). */
-export type ChatToolCall = { name: string; input: unknown };
+export type ChatToolCall = { name: string; input: unknown; /** mã lời gọi, để trả kết quả đúng chỗ */ id?: string };
 export type ChatResult = {
   text: string;
   promptTokens: number;
@@ -41,6 +47,10 @@ export type ChatResult = {
   toolCalls?: ChatToolCall[];
   /** số token đầu vào đọc từ bộ nhớ đệm của Anthropic (đã nằm trong promptTokens); chỉ có khi lớn hơn 0 */
   cachedTokens?: number;
+  /** nguyên văn câu trả lời của Anthropic (mọi khối, kể cả phần nghĩ), để gửi lại ở bước kế của cùng lượt (D215); chỉ có khi khai báo `tools` */
+  raw?: unknown;
+  /** số token tách theo cách Anthropic tính tiền, để tính tiền của từng lượt (D215) */
+  billed?: AnthropicUsage;
 };
 
 export { ChatError };
@@ -71,6 +81,8 @@ export type ChatInput = {
    * sale trong nhóm).
    */
   cacheSystem?: boolean | "1h";
+  /** Lưu đệm (5 phút) cả phần hội thoại tới hết tin cuối: cho lượt gọi công cụ nhiều bước, bước sau đọc lại phần trước với giá rẻ (D215). */
+  cacheMessages?: boolean;
 };
 
 export interface ChatProvider {

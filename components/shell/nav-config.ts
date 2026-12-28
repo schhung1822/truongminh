@@ -18,6 +18,7 @@ import {
   MessagesSquareIcon,
   LayoutGridIcon,
   NewspaperIcon,
+  NotebookTextIcon,
   type LucideIcon,
   PaletteIcon,
   GraduationCapIcon,
@@ -71,6 +72,7 @@ export const navGroups: NavGroup[] = [
     items: [
       { href: "/zalo", label: "Hộp thư Zalo", icon: InboxIcon, ready: true },
       { href: "/zalo/care", label: "Kịch bản chăm sóc", icon: CalendarHeartIcon, ready: true },
+      { href: "/zalo/memory", label: "Trí nhớ nhóm", icon: NotebookTextIcon, ready: true },
       { href: "/zalo/guide", label: "Hướng dẫn Zalo", icon: BookOpenIcon, ready: true },
       // Bot Zalo: mọi vai trò tự thêm và quản lý bot của mình; quản lý thấy thêm cài đặt chung của Zalo (D150).
       // Trang nằm trong khu Kết nối nhưng có lối vào riêng ở đây vì đây là việc hằng ngày của sale và marketing.

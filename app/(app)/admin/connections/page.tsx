@@ -12,6 +12,7 @@ import { fmtAgo } from "@/lib/fb/format";
 import { FB_LEAD_ENABLED } from "@/lib/fb/feature";
 import { USD_PER_CREDIT } from "@/lib/pricing";
 import { getKieCredits } from "@/lib/providers";
+import { countChatGroups } from "@/lib/zalo/agent/converse/usage";
 import { getZaloSettings } from "@/lib/zalo/settings";
 import { PlatformBadge, type Platform } from "./platform-icon";
 import { StatusPill, type Tone } from "./status";
@@ -34,7 +35,7 @@ export default async function ConnectionsOverviewPage() {
   await requireAdmin();
 
   const env = getEnv();
-  const [fbByStatus, tokens, onlineTokens, extWarnings, pinterest, credits, bots, zaloAccounts, zalo, claudeKey] = await Promise.all([
+  const [fbByStatus, tokens, onlineTokens, extWarnings, pinterest, credits, bots, zaloAccounts, zalo, claudeKey, chatGroups] = await Promise.all([
     db.fbAccount.groupBy({ by: ["status"], _count: { _all: true } }),
     db.extToken.count({ where: { revokedAt: null } }),
     db.extToken.count({ where: { revokedAt: null, lastSeenAt: { gte: ago(ONLINE_WINDOW_MS) } } }),
@@ -45,6 +46,7 @@ export default async function ConnectionsOverviewPage() {
     db.zaloAccount.findMany({ select: { status: true } }),
     getZaloSettings(),
     resolveAnthropicKey(),
+    countChatGroups(),
   ]);
 
   // Extension Facebook
@@ -104,7 +106,7 @@ export default async function ConnectionsOverviewPage() {
   };
 
   // Claude (Anthropic): chỉ nhìn khóa đang có, không gọi Anthropic mỗi lần mở trang (nút Kiểm tra kết nối ở trang của mục này)
-  const claudeUses = [zalo.requestAnalysis ? zalo.analysisModel : "", zalo.chatModel, zalo.chatFallbackModel].filter((m) => isAnthropicModel(m));
+  const claudeUses = [zalo.requestAnalysis || chatGroups > 0 ? zalo.analysisModel : "", zalo.chatModel, zalo.chatFallbackModel].filter((m) => isAnthropicModel(m));
   const claude: Summary = {
     href: "/admin/connections/anthropic",
     platform: "anthropic",

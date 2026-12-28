@@ -185,7 +185,7 @@ describe("AnthropicChat.complete", () => {
   it("gửi đúng yêu cầu: system riêng, effort cho model 5.x, không có tham số lấy mẫu", async () => {
     const { chat, create } = make(reply(), "low");
     const r = await chat.complete(input("claude-haiku-5-5"));
-    expect(r).toEqual({ text: '{"say":"xong"}', promptTokens: 100, completionTokens: 20 });
+    expect(r).toEqual({ text: '{"say":"xong"}', promptTokens: 100, completionTokens: 20, billed: { input: 100, cacheWrite5m: 0, cacheWrite1h: 0, cacheRead: 0, output: 20 } });
     const [body, opts] = create.mock.calls[0];
     expect(body).toMatchObject({ model: "claude-haiku-5-5", system: "dặn", output_config: { effort: "low" } });
     expect(body.max_tokens).toBeGreaterThanOrEqual(8000);
@@ -281,7 +281,41 @@ describe("AnthropicChat.complete", () => {
       const { chat } = make(toolUse());
       const r = await chat.complete({ ...input("claude-opus-5-6"), tools });
       expect(r.text).toBe("");
-      expect(r.toolCalls).toEqual([{ name: "tao_catalog", input: { logo: "Gió" } }]);
+      expect(r.toolCalls).toEqual([{ name: "tao_catalog", input: { logo: "Gió" }, id: "toolu_1" }]);
+    });
+
+    it("nhiều bước (D215): gửi lại nguyên văn câu trước, kết quả công cụ đứng đầu tin kế, mốc lưu đệm ở khối cuối", async () => {
+      const first = make(toolUse());
+      const r = await first.chat.complete({ ...input("claude-opus-5-6"), tools });
+      const { chat, create } = make(reply());
+      await chat.complete({
+        model: "claude-opus-5-6",
+        tools,
+        cacheSystem: "1h",
+        cacheMessages: true,
+        messages: [
+          ...input("claude-opus-5-6").messages,
+          { role: "assistant", content: [], raw: r.raw },
+          {
+            role: "user",
+            content: [t("nói tiếp đi")],
+            toolOutputs: [
+              { id: "toolu_1", content: [t("đây là ảnh"), { type: "image_url", image_url: { url: "https://x/a.jpg" } }] },
+              { id: "toolu_2", content: [t("sai tên")], isError: true },
+            ],
+          },
+        ],
+      });
+      const messages = create.mock.calls[0][0].messages as { role: string; content: Record<string, unknown>[] }[];
+      expect(messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+      // khối nghĩ và lời gọi công cụ giữ y nguyên: sửa một khối là Anthropic từ chối
+      expect(messages[1].content).toEqual(toolUse().content);
+      expect(messages[2].content.map((b) => b.type)).toEqual(["tool_result", "tool_result", "text"]);
+      expect(messages[2].content[0]).toMatchObject({ tool_use_id: "toolu_1", content: [{ type: "text" }, { type: "image" }] });
+      expect(messages[2].content[0]).not.toHaveProperty("is_error");
+      expect(messages[2].content[1]).toMatchObject({ tool_use_id: "toolu_2", is_error: true });
+      // đúng một mốc lưu đệm trong hội thoại, ở khối cuối
+      expect(messages.flatMap((m) => m.content).filter((b) => "cache_control" in b)).toEqual([messages[2].content[2]]);
     });
 
     it("lượt dừng vì lý do khác (hết token, bị cắt) thì không nhận lời gọi công cụ viết dở", async () => {

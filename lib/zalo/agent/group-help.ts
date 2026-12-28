@@ -30,13 +30,20 @@ const INTERNAL_CARE_LINE = '• Kịch bản chăm sóc: "xem kịch bản", "l�
  * Hướng dẫn ngắn trong nhóm. Tài khoản Zalo cá nhân (D166): bỏ các việc chỉ làm ở chat riêng với bot, và nói đúng quy tắc về
  * ảnh. `internal` = nhóm nội bộ của xưởng. `open` = người chưa ghép nối trong nhóm cũng ra lệnh được (D199).
  */
-export function agentHelp(personal: boolean, internal = false, open = false): string {
+/** Nhóm bật trò chuyện tự nhiên (D215). */
+const TALK_LINE = '• Cứ nói chuyện với em như với người trong nhóm, không cần đúng mẫu câu: hỏi ý kiến, nhờ so sánh, gửi ảnh nhờ xem giúp, hay nhờ mấy việc trong một tin.';
+const TALK_LINE_INTERNAL = `${TALK_LINE} Chuyện ngoài công việc em cũng trả lời.`;
+
+export function agentHelp(personal: boolean, internal = false, open = false, talks = false): string {
   if (!personal) return AGENT_HELP;
   return [
     ...AGENT_HELP_LINES.filter((l) => !BOT_ONLY_LINE.test(l)),
-    `• ${open ? "Ai trong nhóm tag em cũng ra lệnh được, và cả" : "Cả"} nhóm chung một mạch việc: người sau cứ nói tiếp việc của người trước ("làm tiếp mẫu 3", "đổi sang chất liệu da"), không cần nhắc lại từ đầu. Em làm lần lượt từng lệnh; hai người nói trái nhau thì em theo lời mới nhất; cùng một việc người khác vừa giao thì em hỏi lại trước khi làm thêm. Muốn bỏ việc đang dở để làm lại từ đầu: tag em kèm "/reset".`,
+    `• ${open ? "Ai trong nhóm tag em cũng ra lệnh được, và cả" : "Cả"} nhóm chung một mạch việc: người sau cứ nói tiếp việc của người trước ("làm tiếp mẫu 3", "đổi sang chất liệu da"), không cần nhắc lại từ đầu. Em làm lần lượt từng lệnh; hai người nói trái nhau thì em theo lời mới nhất; cùng một việc người khác vừa giao thì em hỏi lại trước khi làm thêm. Muốn bỏ việc đang dở để làm lại từ đầu: tag em kèm "/reset" (điều em đã ghi nhớ vẫn còn).`,
     "• Ảnh logo thì anh/chị gửi vào nhóm (không cần tag), rồi tag em kèm lời dặn. Em chỉ dùng ảnh do người ra lệnh, hoặc người đang cùng ra lệnh với em trong nhóm, gửi trong 24 giờ qua.",
     '• Muốn chỉ đúng một ảnh hoặc một tin (kể cả của khách): bấm trả lời (reply) vào tin đó rồi tag em kèm lời dặn, ví dụ "làm tiếp với mẫu này". Em dùng đúng ảnh đó.',
+    '• Trả lời (reply) vào tin em gửi thì không cần tag, em vẫn nhận.',
+    ...(talks ? [internal ? TALK_LINE_INTERNAL : TALK_LINE] : []),
+    '• Em nhớ chuyện của nhóm: hỏi "hôm trước mình chốt mẫu nào", hoặc dặn "nhớ giúp là khách chỉ thích màu vàng đồng". Muốn sửa hay xóa điều em đã nhớ thì nhân viên của xưởng làm trên web, mục Zalo > Trí nhớ nhóm.',
     '• Nhóm có khách đã bật trợ lý có sẵn thư mục khách mang tên nhóm: anh/chị không cần nói tên khách hay thương hiệu, cứ gửi ảnh logo rồi tag em, ví dụ "cho ra toàn bộ chất liệu decal cho logo này". Em tự đặt tên thương hiệu từ logo và tin nhắn trong nhóm (em nói lại để anh/chị xem), chưa chắc thì em hỏi lại. Em chỉ làm việc của khách trong thư mục này.',
     ...(internal ? [INTERNAL_CARE_LINE] : []),
     internal ? "• Việc nhắn riêng (tra cứu riêng, /help) anh/chị nhắn bot trợ lý của xưởng." : "• Việc nhắn riêng (kịch bản chăm sóc, tra cứu riêng, /help) anh/chị nhắn bot trợ lý của xưởng.",

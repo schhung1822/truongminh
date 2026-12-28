@@ -50,8 +50,25 @@ describe("agentHelp: nhiều người ra lệnh trong nhóm của Zalo cá nhân
     expect(text).not.toContain("Ai trong nhóm tag em cũng ra lệnh được");
   });
 
+  it("nói về reply không cần tag, trí nhớ dài hạn và chỗ xóa trên web (D214)", () => {
+    const text = agentHelp(true);
+    expect(text).toContain("Trả lời (reply) vào tin em gửi thì không cần tag");
+    expect(text).toContain("nhớ giúp là");
+    expect(text).toContain("Zalo > Trí nhớ nhóm");
+    expect(agentHelp(false)).not.toContain("Trí nhớ nhóm");
+  });
+
   it("chỉ nói ai cũng ra lệnh được khi quyền đó đang mở", () => {
     expect(agentHelp(true, false, true)).toContain("Ai trong nhóm tag em cũng ra lệnh được");
     expect(agentHelp(false, false, true)).not.toContain("mạch việc");
+  });
+});
+
+describe("agentHelp: nhóm bật trò chuyện tự nhiên (D215)", () => {
+  it("chỉ nhóm đang bật mới có dòng này; chuyện ngoài công việc chỉ hứa ở nhóm nội bộ", () => {
+    expect(agentHelp(true)).not.toContain("Cứ nói chuyện với em");
+    expect(agentHelp(true, false, true, true)).toContain("Cứ nói chuyện với em");
+    expect(agentHelp(true, false, true, true)).not.toContain("ngoài công việc");
+    expect(agentHelp(true, true, true, true)).toContain("ngoài công việc");
   });
 });

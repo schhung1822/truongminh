@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { folderLines, type FolderInfo } from "./folder-text";
 
 const clock = (d: Date) => `${d.getUTCDate()}/${d.getUTCMonth() + 1}`;
-const base: FolderInfo = { name: "Cà phê Gió", note: null, brands: [], materials: [], likedPins: 0, sessions: 0, lastSessionAt: null, lastProduct: null, insight: null };
+const base: FolderInfo = { name: "Cà phê Gió", note: null, brands: [], materials: [], likedPins: 0, sessions: 0, lastSessionAt: null, lastProduct: null };
 
 describe("folderLines", () => {
   it("thư mục mới chưa có gì: nói logo đầu tiên lấy từ ảnh trong nhóm", () => {
@@ -30,7 +30,6 @@ describe("folderLines", () => {
         lastSessionAt: new Date("2026-12-11T00:00:00Z"),
         lastProduct: "móc khóa",
         note: "Khách khó tính, thích màu trầm",
-        insight: "Chủ quán trẻ, hay gửi logo lúc tối.",
       },
       clock,
     );
@@ -38,7 +37,6 @@ describe("folderLines", () => {
     expect(text).toContain("Sở thích: chất liệu từng ưng: LW102 Da bò nâu; đã thích 3 mẫu Pinterest; sản phẩm làm gần nhất: móc khóa.");
     expect(text).toContain("Đã làm 4 phiên ảnh, gần nhất 11/12.");
     expect(text).toContain("Ghi chú của người bán: Khách khó tính, thích màu trầm");
-    expect(text).toContain("Bài học về nhóm (AI tự rút, có thể chưa đúng hết): Chủ quán trẻ");
   });
 
   it("thư mục Yêu thích của khách (D190): kể tên các kiểu cách điệu đã ưng, số chất liệu và số ảnh thiết kế", () => {
@@ -71,7 +69,7 @@ describe("folderLines", () => {
   it("logo gốc của thương hiệu (D211): một dòng riêng đứng đầu, thương hiệu có logo gốc không bị giới hạn số lượng cắt mất", () => {
     const plain = (i: number) => ({ name: `B${i}`, logos: [{ code: `L${i}`, sessions: 0, lastAt: null, note: null }] });
     const marked = { name: "Gió Coffee khiên", logos: [{ code: "L20", sessions: 2, lastAt: null, note: null }, { code: "L21", sessions: 0, lastAt: null, note: null, original: "Gió Coffee" }] };
-    const lines = folderLines({ ...base, brands: [...Array.from({ length: 8 }, (_, i) => plain(i + 1)), marked], note: "n".repeat(500), insight: "i".repeat(2000) }, clock);
+    const lines = folderLines({ ...base, brands: [...Array.from({ length: 8 }, (_, i) => plain(i + 1)), marked], note: "n".repeat(500) }, clock);
     expect(lines[0]).toBe("LOGO GỐC (họ nói tới thương hiệu nào dưới đây mà không chỉ đích danh bản nào thì dùng đúng logo gốc đó, KHÔNG hỏi lại): Gió Coffee = L21.");
     // thương hiệu đó đứng đầu danh sách, logo gốc đứng trước biến thể
     expect(lines[1]).toContain("Thương hiệu và logo đã có: Gió Coffee khiên: L21 (logo gốc, chưa có phiên), L20 (2 phiên);");
@@ -79,12 +77,10 @@ describe("folderLines", () => {
     expect(folderLines({ ...base, brands: [plain(1)] }, clock)[0]).toContain("Thương hiệu và logo đã có:");
   });
 
-  it("tổng không quá dài: bỏ bớt bài học và ghi chú trước, giữ dòng logo", () => {
-    const lines = folderLines(
-      { ...base, brands: [{ name: "Gió", logos: [{ code: "L1", sessions: 1, lastAt: null, note: null }] }], note: "n".repeat(500), insight: "i".repeat(2000), materials: [{ code: "A", name: "B" }] },
-      clock,
-    );
-    expect(lines.join("\n").length).toBeLessThanOrEqual(1800);
+  it("quá dài thì bỏ ghi chú trước, giữ dòng logo", () => {
+    const brands = Array.from({ length: 6 }, (_, b) => ({ name: `${b}`.repeat(60), logos: Array.from({ length: 3 }, (_, i) => ({ code: `L${b * 3 + i + 1}`, sessions: 1, lastAt: null, note: "x".repeat(40) })) }));
+    const lines = folderLines({ ...base, brands, note: "n".repeat(500), materials: [{ code: "A", name: "B" }] }, clock);
     expect(lines[0]).toContain("L1");
+    expect(lines.join("\n")).not.toContain("Ghi chú của người bán");
   });
 });

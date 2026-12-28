@@ -65,6 +65,8 @@ export const zaloSettingsSchema = z.object({
     .trim()
     .max(100)
     .regex(/^claude-/i, 'Model phân tích phải là model của Claude (tên bắt đầu bằng "claude-").'),
+  /** Trò chuyện tự nhiên (D216): mỗi nhóm mỗi ngày tối đa ngần này tin trả lời bằng Claude, quá thì trả lời theo kiểu lệnh tới hết ngày. 0 = không giới hạn. */
+  chatDailyMax: z.coerce.number().int("Phải là số nguyên.").min(0, "Tối thiểu 0.").max(2000, "Tối đa 2000."),
   /** Lệnh gõ nhanh nào đang dùng được (ghép nối /ghepnoi bật riêng ở công tắc Ghép nối). */
   enabledCommands: z.array(z.enum(["help", "status", "today", "reset"])),
   /** Số tin gần nhất AI đọc làm ngữ cảnh khi soạn nháp. */
@@ -184,6 +186,7 @@ export const ZALO_SETTING_DEFAULTS: ZaloSettings = {
   chatFallbackModel: "",
   requestAnalysis: true, // chưa có khóa Anthropic thì bật cũng không làm gì: trợ lý chạy như trước
   analysisModel: "claude-opus-5-6",
+  chatDailyMax: 100,
   enabledCommands: ["help", "status", "today", "reset"],
   contextMessages: 12,
   care: false,

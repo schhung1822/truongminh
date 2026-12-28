@@ -8,6 +8,7 @@ import { anthropicKeySchema, cleanAnthropicKey, keyHint } from "@/lib/ai/anthrop
 import { checkAnthropicQuota, type QuotaCheck } from "@/lib/ai/anthropic-quota";
 import { verifyAnthropicKey, type AnthropicKeyCheck } from "@/lib/ai/anthropic-verify";
 import { noteVendorSuccess } from "@/lib/ai/vendor";
+import { countChatGroups } from "@/lib/zalo/agent/converse/usage";
 import { requireAdmin } from "@/lib/auth/dal";
 import { getZaloSettings } from "@/lib/zalo/settings";
 
@@ -20,7 +21,7 @@ function refresh() {
 /** Các model Claude đang được chọn trong hệ thống: kiểm khóa thì tiện hỏi luôn Anthropic có các model này không. */
 async function claudeModelsInUse(): Promise<string[]> {
   const s = await getZaloSettings();
-  return [s.chatModel, s.chatFallbackModel, s.requestAnalysis ? s.analysisModel : ""].filter((m) => m && isAnthropicModel(m));
+  return [s.chatModel, s.chatFallbackModel, s.requestAnalysis || (await countChatGroups()) > 0 ? s.analysisModel : ""].filter((m) => m && isAnthropicModel(m));
 }
 
 function missingNote(check: Extract<AnthropicKeyCheck, { ok: true }>): string {
@@ -103,6 +104,7 @@ export async function checkAnthropicQuotaAction(): Promise<QuotaResult> {
   add(s.chatModel, "bộ não chính");
   add(s.chatFallbackModel, "bộ não dự phòng");
   if (s.requestAnalysis) add(s.analysisModel, "phân tích yêu cầu tạo ảnh");
+  if ((await countChatGroups()) > 0) add(s.analysisModel, "trò chuyện trong nhóm");
   if (uses.size === 0) uses.set(QUOTA_PROBE_MODEL, ["chưa việc nào dùng Claude, kiểm bằng model rẻ nhất"]);
 
   const key = state.key;
