@@ -57,6 +57,8 @@ export function DesignForm({
   // mặc định là CÁCH ĐIỆU (D154): mỗi chất liệu một ảnh gồm vài kiểu khắc / cắt; "product" là cách cũ, đặt logo lên sản phẩm
   const [mode, setMode] = useState<"stylize" | "product">("stylize");
   const [styles, setStyles] = useState(DEFAULT_STYLES);
+  // cách điệu kiểu nào (D219): thiết kế tấm quanh logo, hay giữ nguyên đường bao của logo rồi chỉ đổi phần cắt khắc bên trong
+  const [inside, setInside] = useState(false);
   const [productType, setProductType] = useState("");
   const [variants, setVariants] = useState(DEFAULT_VARIANTS);
   const [note, setNote] = useState("");
@@ -101,6 +103,7 @@ export function DesignForm({
           materialIds: selected,
           mode,
           styles,
+          inside: stylize && inside,
           productType,
           variants,
           note,
@@ -171,6 +174,16 @@ export function DesignForm({
               </button>
             ))}
           </div>
+
+          {stylize && (
+            <div className="flex flex-col gap-1.5 sm:max-w-md">
+              <Label htmlFor="stylize-way">Đổi phần nào</Label>
+              <NativeSelect id="stylize-way" value={inside ? "inside" : "plate"} onChange={(e) => setInside(e.target.value === "inside")}>
+                <option value="plate">Thiết kế tấm quanh logo</option>
+                <option value="inside">Giữ nguyên dáng logo, chỉ đổi cắt xẻ bên trong</option>
+              </NativeSelect>
+            </div>
+          )}
 
           {!stylize && (
             <>
@@ -278,8 +291,8 @@ export function DesignForm({
             </Alert>
           ) : stylize ? (
             <p className="text-sm text-muted-foreground">
-              Với mỗi chất liệu, AI xem logo và ảnh chất liệu, đề xuất <b>{styles} mẫu khắc / cắt</b> hợp với ngành hàng và chất liệu, vẽ tối đa {PANELS_PER_IMAGE} mẫu
-              trên một ảnh, đánh số liên tục. Hình logo và chất liệu được giữ nguyên. Ảnh {resolution}, khung tự chọn theo hình dáng logo.
+              Với mỗi chất liệu, AI xem logo và ảnh chất liệu rồi tự nghĩ <b>{styles} ý tưởng khắc / cắt</b> riêng cho logo này, không lặp lại ý đã làm, vẽ tối đa {PANELS_PER_IMAGE} mẫu
+              trên một ảnh, đánh số liên tục. {inside ? "Đường viền ngoài và chữ của logo giữ nguyên, không thêm tấm nền." : "Hình logo và chất liệu được giữ nguyên."} Ảnh {resolution}, khung tự chọn theo hình dáng logo.
             </p>
           ) : (
             <p className="text-sm text-muted-foreground">

@@ -28,6 +28,27 @@ const STYLISATION =
 const CURATED_STYLISATION =
   "The logo itself is never altered: in every panel its symbol, letterforms, proportions and spacing are exactly those of reference image 1, it is the first thing the eye sees and it is recognisable at a glance. The rule above about not adding anything is about the logo's own shapes only. Around it, each panel is built exactly as its treatment describes, the way a real fashion brand makes a woven label or leather patch: a considered outer shape, a calm and balanced layout, generous empty space around the logo and only the few details the treatment names, placed evenly. Add no extra effects, patterns or ornaments. Never add words, letters, numbers, other brands' symbols or new colours.";
 
+/**
+ * Thay cho hai đoạn trên khi AI chat tự nghĩ ý tưởng cho riêng logo này (D218). Như CURATED_STYLISATION, thêm điều quan trọng nhất
+ * của chế độ này: dáng tấm là thiết kế riêng, phải vẽ đúng lời tả chứ không quy về hình cơ bản cho dễ.
+ */
+const FREE_STYLISATION =
+  "The logo itself is never altered: in every panel its symbol, letterforms, proportions and spacing are exactly those of reference image 1, it is the first thing the eye sees and it is recognisable at a glance. The rule above about not adding anything is about the logo's own shapes only. Around it, each panel is a bespoke design made for this one logo: cut the outer shape exactly as its treatment describes it, with every notch, curve and point it names, clean and well balanced, and never swap it for a simpler stock shape. Build it the way a real fashion brand makes a label or patch: a calm and balanced layout, generous empty space around the logo and only the details the treatment names, placed evenly. Add no extra effects, patterns or ornaments. Never add words, letters, numbers, other brands' symbols or new colours.";
+
+/**
+ * Kiểu "đổi bên trong logo" (D219), thay cho LOGO_REF: câu chung kia cấm vẽ lại MỌI nét của logo, còn ở đây các nét BÊN TRONG biểu tượng
+ * chính là thứ phải thay. Đường bao và chữ thì vẫn giữ tuyệt đối.
+ */
+const INSIDE_LOGO_REF =
+  "Reference image 1 is the customer's logo (a clean graphic, or a photo of a physical sample). Its OUTLINE is fixed: trace the outer silhouette of the symbol exactly, with the same pose, proportions and tilt, every point, notch, gap and separate part, and place the lettering exactly where it is, at the same size, letter for letter. Only the lines and shapes INSIDE the symbol's silhouette are replaced, by each panel's treatment. Never copy its colours, its plain background or the surface it lies on, its perspective, its lighting or any relief.";
+
+const INSIDE_STYLISATION =
+  "The piece IS the logo itself: the symbol and every letter are cut along their own outer contours and lie directly on the backdrop, arranged as in reference image 1. There is no plate, tag, badge, patch, frame, ring, outer border, halo or background shape behind or around them. The outline is identical in every panel: laid on top of each other, the silhouettes would coincide exactly. What changes from panel to panel is only the treatment inside the symbol. Draw that treatment completely and precisely, exactly as its panel describes it, following the volumes of the symbol; its marks stay inside the silhouette and never reshape it, and the small features that make the symbol recognisable stay readable. The lettering stays solid and plain in every panel unless the logo has no symbol at all. Never add words, numbers, other symbols or new colours.";
+
+/** Logo dạng huy hiệu: nền và khung sẵn có của logo là một phần của hình, phải giữ. */
+const INSIDE_BADGE =
+  "This logo is a badge: its own background plate, border and lettering are part of the logo and stay exactly as they are in reference image 1, and that badge outline is the outer shape of the piece. Only the inside of the symbol on it changes; add no further plate or frame.";
+
 /** Cách chụp: ảnh trình bày mẫu cho khách chứ không phải ảnh catalog đối chiếu chất liệu (D159). */
 const PRESENTATION =
   "Presentation: high-end studio product photography, the way a design studio shows a concept to a client. The soft light comes slightly from the upper left so that the engraved or cut edges, the material's own sheen and its texture read clearly. Each piece fills most of its panel, on a seamless solid matte backdrop that makes it stand out: deep charcoal behind a light material, soft warm light grey behind a dark one, the same backdrop in every panel. The whole image is fully opaque.";
@@ -67,12 +88,20 @@ export function renderStylizePrompt(input: {
   note: string;
   /** các kiểu theo gu xưởng học từ mẫu thật (D162) */
   curated?: boolean;
+  /** các ý tưởng do AI tự nghĩ cho riêng logo này (D218) */
+  free?: boolean;
+  /** chỉ đổi phần cắt khắc bên trong hình logo, giữ nguyên đường bao, không có tấm nền (D219) */
+  inside?: boolean;
 }): string {
-  const { cols, rows, ideas, curated } = input;
+  const { cols, rows, ideas, free, inside } = input;
+  // cả hai chế độ đều nhắm tới một cái mác thật, tiết chế; khác nhau ở đoạn dặn cách dựng tấm
+  const curated = input.curated || free;
   const n = ideas.length;
   const grid = `a strict grid of ${cols} column${cols > 1 ? "s" : ""} and ${rows} row${rows > 1 ? "s" : ""}, equal panels separated by thin white gutters`;
-  const single = curated ? "as a tasteful, ready-to-produce fashion label" : "with a striking custom design";
-  const many = curated
+  const single = inside ? "cut along the logo's own outline, with a custom treatment inside the symbol" : curated ? "as a tasteful, ready-to-produce fashion label" : "with a striking custom design";
+  const many = inside
+    ? "Every panel shows the SAME logo with exactly the SAME outline, at the same size and position, cut from the SAME thin flat workshop material and photographed top-down. Only the treatment inside the symbol differs from panel to panel, as listed below."
+    : curated
     ? "Every panel is a different tasteful fashion label design for the SAME logo, the kind a clothing brand would really sew onto a garment, made as ONE thin flat piece from the SAME workshop material and photographed top-down, as listed below."
     : "Every panel is a different, striking design for the SAME logo, made as ONE thin flat piece from the SAME workshop material and photographed top-down. The designs differ in outer shape and composition, not just in their border, as listed below.";
   const board =
@@ -81,9 +110,11 @@ export function renderStylizePrompt(input: {
       : `Create one premium design-proposal board for a customer's logo: ${grid}. ${many}`;
   return [
     `${board} Never show the piece on a product, tag, card or keychain; never add holes, rings or hands.`,
-    LOGO_REF,
-    curated ? CURATED_STYLISATION : STYLISATION,
-    input.badge
+    inside ? INSIDE_LOGO_REF : LOGO_REF,
+    inside ? INSIDE_STYLISATION : free ? FREE_STYLISATION : curated ? CURATED_STYLISATION : STYLISATION,
+    input.badge && inside
+      ? INSIDE_BADGE
+      : input.badge
       ? "This logo is a badge: it has its own background plate and border. Where a treatment does not say otherwise, keep that badge outline as the outer shape of the piece."
       : "",
     MATERIAL_REF,
@@ -95,8 +126,10 @@ export function renderStylizePrompt(input: {
       "Rules:",
       n > 1 ? "- Same camera, lighting and backdrop in every panel; each piece is centred in its panel with a little margin around it." : "",
       n > 1
-        ? curated
-          ? "- Each design is clearly its own, by outer shape or layout, and all of them share the same refined, wearable taste. The logo stays the same."
+        ? inside
+          ? "- The outline, size and lettering are the same in every panel; the insides of the symbol look clearly different from each other at a glance."
+          : curated
+          ? `- Each design is clearly its own, by outer shape ${free ? "and" : "or"} layout, and all of them share the same refined, wearable taste. The logo stays the same.`
           : "- The designs must look completely different from each other at a glance, while the logo stays the same."
         : "",
       "- Keep the material's pattern scale realistic and consistent with the sample.",

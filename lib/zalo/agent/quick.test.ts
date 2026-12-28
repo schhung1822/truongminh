@@ -131,6 +131,8 @@ describe("templateAsk: hỏi cách ra lệnh", () => {
       ["mẫu lệnh gắn sản phẩm", "product"],
       ["gắn logo lên áo thì gõ sao", "product"],
       ["mẫu lệnh cách điệu", "stylize"],
+      ["hướng dẫn cách điệu logo", "stylize"],
+      ["cách làm ảnh mẫu", "ref"],
       ["mẫu lệnh giá", "price"],
       ["hướng dẫn tính giá", "price"],
     ];
@@ -147,6 +149,11 @@ describe("templateAsk: hỏi cách ra lệnh", () => {
       "mẫu dày 0.3 mm khắc được không?",
       "tính giá số 3, logo rộng 5 cm",
       "xem kịch bản nhóm Gió",
+      // "cách điệu", "phong cách", "cách cắt" không phải hỏi cách làm (D219)
+      "số 7 cách điệu 4 mẫu theo phong cách ảnh mẫu này",
+      "số 8 cách điệu theo ảnh mẫu này",
+      "cách điệu logo Gió theo ảnh mẫu này",
+      "số 5 làm theo cách cắt của ảnh mẫu này",
     ]) {
       expect(templateAsk(t), t).toBeNull();
     }

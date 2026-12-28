@@ -36,14 +36,14 @@ export default async function StylizeStylesPage() {
       <div>
         <h1 className="text-2xl font-semibold">Gu cách điệu</h1>
         <p className="max-w-3xl text-muted-foreground">
-          Hệ thống làm ảnh <b>Cách điệu logo</b> theo các gu ở đây: gu học từ các mẫu mác, patch bạn chọn trên Pinterest và bộ gu dựng sẵn của xưởng.{" "}
+          Ảnh <b>Cách điệu logo</b> giờ do AI tự xem logo rồi tự nghĩ ý tưởng, mỗi lần một khác. Các gu ở đây chỉ dùng để <b>dự phòng</b>, khi AI không trả lời được hoặc nghĩ thiếu mẫu.{" "}
           {active > 0 ? (
             <>
-              Đang có <b>{active} gu bật</b>: ảnh cách điệu mới chỉ làm theo các gu này.
+              Đang có <b>{active} gu bật</b>.
             </>
           ) : (
             <>
-              Chưa có gu nào bật nên ảnh cách điệu vẫn dùng bộ kiểu dựng sẵn.
+              Chưa có gu nào bật nên lúc đó hệ thống lấy bộ kiểu dựng sẵn.
             </>
           )}
         </p>

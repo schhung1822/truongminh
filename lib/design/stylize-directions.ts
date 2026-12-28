@@ -412,6 +412,32 @@ function dealDirections(ordered: Direction[], sizes: number[], index: number): D
   return parts[index] ?? [];
 }
 
+/* ---------- Dự phòng cho kiểu "đổi bên trong logo" (D219) ---------- */
+
+/** Các cách xẻ bên trong dùng được cho hình nào cũng hợp; MARKS được thay bằng nét khắc hay khe cắt tùy chất liệu. */
+const INSIDE_TREATMENTS: { id: string; name: string; desc: string; prompt: string }[] = [
+  { id: "soc-cheo", name: "Sọc chéo dứt khoát", desc: "Các vệt chéo song song chạy suốt thân hình.", prompt: "Evenly spaced diagonal MARKS, all at the same angle, run right across the large parts of the symbol; the small pointed parts stay solid." },
+  { id: "ve-theo-khoi", name: "Vệt cong theo khối", desc: "Vệt cong nhọn hai đầu ôm theo từng khối hình.", prompt: "Long curved MARKS that taper to a point at both ends follow the volume of each part of the symbol, fanning gently apart; about a third of the surface stays solid." },
+  { id: "manh-nut", name: "Mảnh ghép góc cạnh", desc: "Thân hình chia thành các mảnh góc cạnh cách nhau khe đều.", prompt: "The symbol is divided into angular facets of varied size by narrow even MARKS that meet at sharp corners, like cracked stone; every facet stays solid." },
+  { id: "vay-xep", name: "Vảy xếp lớp", desc: "Các vảy tròn xếp so le, to ở giữa thân, nhỏ dần về đầu mút.", prompt: "Overlapping rounded scales drawn by arc-shaped MARKS in staggered rows, largest in the middle of the symbol and smaller toward its ends." },
+  { id: "vach-ngang", name: "Vạch ngang tốc độ", desc: "Vạch ngang dày ở dưới, thưa dần lên trên.", prompt: "Horizontal parallel MARKS cross the whole symbol, thick and close at the bottom and gradually thinner and further apart toward the top, which stays solid." },
+  { id: "cham-chuyen", name: "Chấm chuyển cỡ", desc: "Các chấm tròn to dần về một phía.", prompt: "Clean round dots made as MARKS in a regular staggered grid, growing steadily from small on one side of the symbol to large on the other." },
+  { id: "mot-nhat", name: "Vài nhát lớn", desc: "Gần như đặc, chỉ vài nhát lớn tách các khối chính.", prompt: "Almost entirely solid: only four to six bold sweeping MARKS separate the main volumes of the symbol, each starting wide and ending in a fine point." },
+  { id: "chu-v", name: "Nhịp chữ V", desc: "Các nét chữ V lồng nhau đi dọc thân hình.", prompt: "Nested chevron MARKS march along the main axis of the symbol, evenly spaced and pointing the way it faces; the outer parts stay solid." },
+  { id: "song-luon", name: "Sóng lượn", desc: "Các làn sóng mềm chạy xuyên suốt hình.", prompt: "Smooth flowing wave MARKS run through the whole symbol from one end to the other, their width swelling and thinning along the way." },
+  { id: "dao-mang", name: "Đảo mảng đặc rỗng", desc: "Các mảng lớn xen kẽ đặc và sọc dày.", prompt: "The main parts of the symbol alternate between fully solid and densely striped with fine parallel MARKS, so that neighbouring parts always contrast." },
+];
+
+const INSIDE_VARIATIONS = [
+  { vi: "nét to và thưa hơn", en: "Variation: make the marks clearly bolder and fewer, leaving larger solid areas." },
+  { vi: "đổi hướng nét", en: "Variation: run the marks in the opposite direction and let them cover other parts of the symbol than before." },
+];
+
+function insideDirections(kind: StylizeKind): Direction[] {
+  const marks = kind === "CUT" ? "cut-through slots" : "engraved lines";
+  return INSIDE_TREATMENTS.map((t) => ({ id: `trong-${t.id}`, kind, name: t.name, desc: t.desc, how: t.desc, prompt: t.prompt.replace(/MARKS/g, marks) }));
+}
+
 /* ---------- Gu học từ ảnh mẫu thật (D162) ---------- */
 
 /** Một gu đã học, theo các cột của bảng stylize_styles. */
@@ -425,12 +451,12 @@ const VARIATIONS = [
 ];
 
 /** Danh sách đủ `total` hướng khác nhau: hết hướng gốc thì nối thêm bản biến tấu của từng hướng, lần lượt theo VARIATIONS. */
-function withVariations(base: readonly Direction[], total: number): Direction[] {
+function withVariations(base: readonly Direction[], total: number, variations: readonly { vi: string; en: string }[] = VARIATIONS): Direction[] {
   const out = [...base];
   for (let i = 0; base.length > 0 && out.length < total; i++) {
     const source = base[i % base.length];
     const round = Math.floor(i / base.length);
-    const variation = VARIATIONS[round % VARIATIONS.length];
+    const variation = variations[round % variations.length];
     out.push({
       ...source,
       id: `${source.id}-v${round + 2}`,
@@ -456,8 +482,25 @@ export function pickDirections(input: {
   batch?: { seed: string; sizes: number[]; index: number };
   /** số ô của ảnh này */
   count: number;
+  /** các mẫu khách chọn để phát triển tiếp (D218): có thì chỉ biến tấu từ chính các mẫu đó, không lấy gu hay thư viện */
+  samples?: readonly { number: number; name: string; desc: string; prompt: string }[];
+  /** kiểu đổi bên trong logo (D219): gu và thư viện đều là về tấm quanh logo nên không dùng */
+  inside?: boolean;
 }): { directions: Direction[]; curated: boolean } {
   const { kind, traits, learned, imageId, batch } = input;
+  const variations = input.inside ? INSIDE_VARIATIONS : VARIATIONS;
+  if (input.samples?.length) {
+    const origin: Direction[] = input.samples.map((s) => ({ id: `mau-${s.number}`, kind, name: s.name, desc: s.desc, how: s.desc, prompt: s.prompt }));
+    const own = batch?.sizes ?? [input.count];
+    // bỏ chính các mẫu gốc: khách đã có chúng rồi
+    return { directions: dealDirections(withVariations(origin, origin.length + sum(own), variations).slice(origin.length), own, batch?.index ?? 0), curated: true };
+  }
+  if (input.inside) {
+    const own = batch?.sizes ?? [input.count];
+    const seed = batch?.seed ?? imageId;
+    const base = insideDirections(kind).sort((a, b) => hash(`${seed}:${a.id}`) - hash(`${seed}:${b.id}`));
+    return { directions: dealDirections(withVariations(base, sum(own), variations), own, batch?.index ?? 0), curated: true };
+  }
   if (learned.length === 0) {
     return { directions: batch ? batchDirections(kind, traits, batch.seed, batch.sizes, batch.index) : shortlistDirections(kind, traits, imageId), curated: false };
   }

@@ -20,7 +20,8 @@ export type FavSnapshot = {
   design?: {
     productType?: string;
     styleName?: string;
-    stylize?: { cols: number; rows: number; first?: number; ideas?: { name: string; desc: string; prompt: string }[] };
+    note?: string;
+    stylize?: { count?: number; cols: number; rows: number; first?: number; inside?: boolean; ideas?: { name: string; desc: string; prompt: string }[]; batch?: { sizes: number[] } };
   };
 };
 

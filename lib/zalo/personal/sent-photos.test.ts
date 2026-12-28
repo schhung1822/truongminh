@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { brandOfCaption, noteSentPhotos, resetSentPhotos, resultCaption, takeSentCaption } from "./sent-photos";
+import { brandOfCaption, captionWithoutNumbers, noteSentPhotos, numberedKind, numbersOfCaption, resetSentPhotos, resultCaption, takeSentCaption } from "./sent-photos";
 
 beforeEach(() => resetSentPhotos());
 
@@ -27,6 +27,23 @@ describe("nhãn của ảnh kết quả trợ lý đã gửi (D208)", () => {
     expect(brandOfCaption("Em lấy ảnh này làm logo, đúng không ạ?")).toBeNull();
     // chú thích do chủ tài khoản tự gõ, có chữ na ná: phải khớp cả khuôn
     expect(brandOfCaption('logo "Gió" đẹp quá')).toBeNull();
+  });
+
+  it("ảnh cách điệu ghi thêm các số mẫu nằm trên đúng ảnh đó (D220), đọc lại được cả số lẫn tên logo", () => {
+    const c = resultCaption(numberedKind("ảnh cách điệu logo", [5, 6, 7, 8]), "Gió (mẫu số 1)");
+    expect(c).toBe('ảnh cách điệu logo (mẫu số 5 đến 8) của logo "Gió (mẫu số 1)"');
+    expect(numbersOfCaption(c)).toEqual([5, 6, 7, 8]);
+    expect(brandOfCaption(c)).toBe("Gió (mẫu số 1)");
+    expect(captionWithoutNumbers(c)).toBe('ảnh cách điệu logo của logo "Gió (mẫu số 1)"');
+    expect(numbersOfCaption(resultCaption(numberedKind("ảnh cách điệu logo", [9]), "Gió"))).toEqual([9]);
+  });
+
+  it("nhãn không ghi số, hoặc chữ không phải nhãn: không có số nào", () => {
+    expect(numberedKind("ảnh cách điệu logo", [])).toBe("ảnh cách điệu logo");
+    expect(numbersOfCaption('ảnh cách điệu logo của logo "Gió"')).toEqual([]);
+    expect(numbersOfCaption('ảnh cách điệu logo của logo "Gió (mẫu số 5 đến 8)"')).toEqual([]);
+    expect(numbersOfCaption("ưng mẫu (mẫu số 5 đến 8)")).toEqual([]);
+    expect(numbersOfCaption(null)).toEqual([]);
   });
 
   it("ghi nhớ nhãn theo mã tin, lấy một lần rồi quên", () => {

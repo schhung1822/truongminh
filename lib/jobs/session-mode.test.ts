@@ -37,6 +37,7 @@ describe("readSessionMode", () => {
   it("đọc phiên cách điệu logo (D154), kể cả khi đi thẳng từ logo", () => {
     expect(readSessionMode({ stylize: { count: 4 } })).toEqual({ kind: "stylize", count: 4 });
     expect(readSessionMode({ stylize: { count: 3 }, direct: true })).toEqual({ kind: "stylize", count: 3 });
+    expect(readSessionMode({ stylize: { count: 8, inside: true } })).toEqual({ kind: "stylize", count: 8, inside: true });
     expect(readSessionMode({ stylize: {} })).toEqual({ kind: "stylize", count: 0 });
     expect(sessionModeLabel({ stylize: { count: 4 } })).toBe("Cách điệu logo");
     expect(standaloneDesignLabel({ stylize: { count: 4 }, direct: true })).toBe("Cách điệu logo");

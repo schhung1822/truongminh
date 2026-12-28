@@ -1,4 +1,4 @@
-import { DEFAULT_STYLES, designMode, MAX_STYLES } from "@/lib/design/stylize";
+import { DEFAULT_STYLES, designMode, insideOf, MAX_STYLES } from "@/lib/design/stylize";
 import { CREATE_TOOLS } from "../access";
 import { approvalRequested, generatedImagesRequested } from "./care-text";
 import { PRICE_ONLY_BLOCK, priceOnlyQuestion } from "./quote-text";
@@ -26,23 +26,24 @@ export function guardCall(tool: string, args: Record<string, unknown>, said: { c
  * Chế độ trò chuyện cho AI gọi nhiều lệnh trong một lượt. Xin 20 mẫu khi giới hạn là 12 thì AI tự chia thành 12 + 8: hai phiên không
  * biết nhau, nên nhắn trùng, đánh số trùng và ra mẫu na ná nhau. Hai hàm dưới giữ cho một yêu cầu cách điệu luôn là một lệnh.
  */
-type StylizeCall = { /** cùng logo, cùng chất liệu */ target: string; /** cùng cả ghi chú: chỉ khác số mẫu */ same: string; count: number };
+type StylizeCall = { /** cùng logo, cùng chất liệu, cùng kiểu (đổi bên trong hay tấm quanh logo, D219) */ target: string; /** cùng cả ghi chú: chỉ khác số mẫu */ same: string; count: number; /** không nói số lượng: làm bằng lượt trước (D220), chưa biết là bao nhiêu nên coi như đủ một lần */ open: boolean };
 
-const STYLIZE_TOOLS: ReadonlySet<string> = new Set(["tao_thiet_ke", "tao_thiet_ke_tu_catalog"]);
+const STYLIZE_TOOLS: ReadonlySet<string> = new Set(["tao_thiet_ke", "tao_thiet_ke_tu_catalog", "phat_trien_mau"]);
 
 function stylizeCall(tool: string, args: Record<string, unknown>): StylizeCall | null {
   if (!STYLIZE_TOOLS.has(tool)) return null;
   const word = (v: unknown) => (typeof v === "string" ? v.trim().toLowerCase() : "");
   const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : v == null || v === "" ? [] : [v]);
   const note = word(args.ghi_chu);
-  if (designMode({ product: word(args.san_pham), wantsIdeas: args.y_tuong === true || word(args.y_tuong) === "true", note, hasPins: list(args.mau).length > 0 }) !== "stylize") return null;
+  const inside = insideOf(word(args.cach));
+  if (designMode({ product: word(args.san_pham), wantsIdeas: args.y_tuong === true || word(args.y_tuong) === "true", note, hasPins: tool !== "phat_trien_mau" && list(args.mau).length > 0, inside }) !== "stylize") return null;
   const picks = list(args.chon).map((c) => {
     const { anh, o } = (c && typeof c === "object" ? c : {}) as { anh?: unknown; o?: unknown };
     return [anh ?? null, list(o).map(Number)];
   });
-  const target = JSON.stringify([tool, word(args.logo), list(args.logos).map(word), picks, list(args.ma).map(word), list(args.chat_lieu).map(word)]);
+  const target = JSON.stringify([tool, inside === true, word(args.logo), list(args.logos).map(word), picks, list(args.ma).map(word), list(args.chat_lieu).map(word), ...(tool === "phat_trien_mau" ? [list(args.mau).map(Number), word(args.phien)] : [])]);
   const asked = Number(args.so_kieu);
-  return { target, same: JSON.stringify([target, word(args.san_pham), note]), count: asked > 0 ? Math.round(asked) : DEFAULT_STYLES };
+  return { target, same: JSON.stringify([target, word(args.san_pham), note, args.anh_mau === true || word(args.anh_mau) === "true"]), ...(asked > 0 ? { count: Math.round(asked), open: false } : tool === "phat_trien_mau" ? { count: MAX_STYLES, open: true } : { count: DEFAULT_STYLES, open: false }) };
 }
 
 /**
@@ -58,7 +59,11 @@ export function joinStylizeCalls(calls: readonly { name: string; args: Record<st
     out.push(into === undefined ? { args: c.args } : { args: c.args, into });
     if (!s) continue;
     if (into === undefined) first.set(s.same, i);
-    else out[into] = { args: { ...out[into].args, so_kieu: stylizeCall(calls[into].name, out[into].args)!.count + s.count } };
+    else {
+      const kept = stylizeCall(calls[into].name, out[into].args)!;
+      // "bằng lượt trước" thì không cộng được với con số nào: giữ lời gọi đầu, bỏ lời gọi lặp
+      if (!kept.open && !s.open) out[into] = { args: { ...out[into].args, so_kieu: kept.count + s.count } };
+    }
   }
   return out;
 }

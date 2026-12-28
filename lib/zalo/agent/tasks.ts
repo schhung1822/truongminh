@@ -8,6 +8,7 @@ import { readAiState } from "@/lib/jobs/ai-state";
 import { refinishSession } from "@/lib/jobs/refinish";
 import { hintForError } from "@/lib/jobs/error-hint";
 import { readSessionMode } from "@/lib/jobs/session-mode";
+import type { FavSnapshot } from "@/lib/favorites/pick";
 import { stylizeDoneText } from "@/lib/design/stylize";
 import { syncSession } from "@/lib/jobs/process";
 import { shared } from "@/lib/jobs/throttle";
@@ -17,7 +18,7 @@ import { ZaloError } from "../client";
 import { parsePersonalChatId } from "../personal/classify";
 import { withReplyTo } from "../personal/client-core";
 import { photoQuoteOf, takeTaskPhotoQuote } from "../personal/photo-quote";
-import { noteSentPhotos, resultCaption } from "../personal/sent-photos";
+import { noteSentPhotos, numberedKind, resultCaption } from "../personal/sent-photos";
 import { getChatClient } from "../index";
 import { deliverImage } from "../send";
 import { getZaloSettings, groupSendEnabled } from "../settings";
@@ -410,7 +411,14 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
     );
     sent = r.sent;
     lastError = r.lastError;
-    await labelSentPhotos(r.messageIds, resultCaption(what, brand.name));
+    // gửi đủ thì mã tin xếp đúng thứ tự ảnh: ảnh cách điệu ghi thêm các số mẫu nằm trên từng ảnh (D220)
+    if (mode === "stylize" && r.sent === rows.length && r.messageIds.length === rows.length) {
+      for (const [i, img] of rows.entries()) {
+        const st = (img.layoutSnapshot as { design?: FavSnapshot["design"] } | null)?.design?.stylize;
+        const numbers = (st?.ideas ?? []).map((_, k) => (st?.first && st.first > 0 ? st.first : 1) + k);
+        await labelSentPhotos([r.messageIds[i]], resultCaption(numberedKind(what, numbers), brand.name));
+      }
+    } else await labelSentPhotos(r.messageIds, resultCaption(what, brand.name));
   }
 
   if (sent < rows.length) await sayToChat(backChat, `Em gửi được ${sent}/${rows.length} ảnh${toGroup ? ` vào nhóm "${toGroup}"` : ""}${lastError ? ` (${lastError.slice(0, 200)})` : ""}.${url ? ` Xem đủ ảnh tại ${url}` : ""}`, undefined, tagOf(task));

@@ -337,6 +337,13 @@ describe("buildSystemPrompt: thư mục Yêu thích (D190)", () => {
     expect(p).toContain("Lượt ảnh gần nhất là CATALOG mà họ chỉ nhắn số hay nói ưng số nào thì vẫn là chọn chất liệu để thiết kế");
     expect(p).toContain("- LƯỢT ẢNH GẦN NHẤT em đã gửi vào cuộc chat này: mẫu cách điệu số 1 đến 4.");
   });
+  it('"tiếp tục đi" sau ảnh cách điệu là làm tiếp, không phải hỏi tiến độ; không nói số thì để trống (D220)', () => {
+    const p = buildSystemPrompt([{ name: "phat_trien_mau", usage: "mau", description: "Làm tiếp." }], { ...facts, lastBatch: "mẫu cách điệu số 1 đến 20" });
+    expect(p).toContain('"tiếp tục đi"');
+    expect(p).toContain("Đó không phải hỏi tiến độ");
+    expect(p).toContain("BỎ TRỐNG mau");
+    expect(p).toContain("BỎ TRỐNG so_kieu");
+  });
   it("bot không có lệnh lưu yêu thích thì không tốn dòng dặn; chưa gửi lượt ảnh nào thì không có dòng bối cảnh", () => {
     expect(buildSystemPrompt([{ name: "tim_khach", usage: "ten*", description: "Tìm khách." }], facts)).not.toContain("YÊU THÍCH");
     expect(buildSystemPrompt(fav, facts)).not.toContain("LƯỢT ẢNH GẦN NHẤT em đã gửi");

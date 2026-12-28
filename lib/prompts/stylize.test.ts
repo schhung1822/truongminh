@@ -56,6 +56,29 @@ describe("renderStylizePrompt", () => {
     expect(spare).toContain("Panel 4: leave completely empty (plain white).");
   });
 
+  it("ý tưởng do AI tự nghĩ (D218): vẽ đúng dáng tấm được tả, không quy về hình cơ bản, vẫn tiết chế như mác thật", () => {
+    const p = renderStylizePrompt({ material: engrave, badge: false, cols: 2, rows: 2, ideas: engraveIdeas, note: "", free: true });
+    expect(p).toContain("cut the outer shape exactly as its treatment describes it");
+    expect(p).toContain("never swap it for a simpler stock shape");
+    expect(p).toContain("fashion label");
+    expect(p).toContain("by outer shape and layout");
+    expect(p).toContain("The logo itself is never altered");
+    expect(p).not.toContain("so never simplify it to a plain border");
+  });
+
+  it("chỉ đổi bên trong logo (D219): đường bao và chữ cố định, không tấm nền, chỉ gửi hai ảnh tham chiếu như cũ", () => {
+    const draw = (material: typeof engrave | typeof cut, badge = false) => renderStylizePrompt({ material, badge, cols: 2, rows: 2, ideas: engraveIdeas, note: "", free: true, inside: true });
+    const p = draw(engrave);
+    expect(p).toContain("Its OUTLINE is fixed");
+    expect(p).toContain("Only the lines and shapes INSIDE the symbol's silhouette are replaced");
+    expect(p).not.toContain("The logo itself is never altered");
+    expect(p).not.toContain("cut the outer shape exactly as its treatment describes it");
+    expect(p).toContain(`Panel 1 (row 1, column 1): ${engraveIdeas[0].prompt}`);
+    expect(p).toContain("Every panel uses this one material");
+    expect(draw(engrave, true)).toMatch(/badge/i);
+    expect(draw(cut)).not.toContain("TWO-LAYER");
+  });
+
   it("logo dạng huy hiệu thì dặn giữ hình bảng", () => {
     const p = renderStylizePrompt({ material: engrave, badge: true, cols: 2, rows: 2, ideas: engraveIdeas, note: "" });
     expect(p).toContain("This logo is a badge");

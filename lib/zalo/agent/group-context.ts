@@ -1,5 +1,5 @@
 import { cleanQuoted } from "../personal/quote-ref";
-import { brandOfCaption } from "../personal/sent-photos";
+import { brandOfCaption, captionWithoutNumbers } from "../personal/sent-photos";
 
 /**
  * Vài tin gần nhất của cả nhóm, đưa cho AI làm bối cảnh (D168). Chỉ dùng cho nhóm của tài khoản Zalo cá nhân: tài khoản đó thấy
@@ -31,7 +31,7 @@ function lineOf(r: ContextRow): Line | null {
   const who = r.direction === "OUT" ? (r.author === "BOT" ? "Em (trợ lý)" : "Chủ tài khoản") : cleanQuoted(r.senderName ?? "", 40) || "Một người";
   if (r.kind === "IMAGE") {
     // ảnh kết quả trợ lý đã gửi mang nhãn "ảnh catalog chất liệu của logo X" (sent-photos.ts, D208); ảnh khác không lộ gì ngoài việc có ảnh
-    const label = r.direction === "OUT" && r.author === "BOT" && brandOfCaption(r.text) ? cleanQuoted((r.text ?? "").replace(/^ảnh\s+/i, ""), 160) : "";
+    const label = r.direction === "OUT" && r.author === "BOT" && brandOfCaption(r.text) ? cleanQuoted(captionWithoutNumbers(r.text ?? "").replace(/^ảnh\s+/i, ""), 160) : "";
     return { at: r.createdAt, who, what: "", image: label };
   }
   let raw = (r.text ?? "").trim();

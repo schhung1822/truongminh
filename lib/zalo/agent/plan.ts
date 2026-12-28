@@ -109,9 +109,12 @@ export type SinglePlanExec =
   /**
    * `stylize` (D154): CÁCH ĐIỆU thay vì đặt lên sản phẩm; giá trị là số kiểu khắc / cắt trong một ảnh, mỗi chất liệu một ảnh.
    * Khi có trường này thì productType, variants, pinIds và productIdeas không dùng.
+   * `samples` (D218): phát triển tiếp từ các mẫu cách điệu đã gửi mà họ chọn theo số, thay vì chỉ từ logo.
+   * `inside`, `refMessageIds` (D219): chỉ đổi phần cắt khắc bên trong hình logo; các tin mang ảnh mẫu họ gửi để làm theo phong cách.
+   * `like` (D220): "tiếp tục đi" không chọn mẫu nào, làm thêm ý mới cho lượt có ảnh này (cùng mẫu gốc và ảnh mẫu của lượt đó, nếu có).
    */
-  | { kind: "design_catalog"; parentSessionId: string; materialIds: string[]; productType: string; variants: number; note: string; productIdeas?: Record<string, string[]>; stylize?: number; /** các mẫu đã chọn viết sẵn ("Mẫu 14: mã - tên"), để lời nhận việc nhắc lại (D155) */ labels?: string[] }
-  | { kind: "design_direct"; logoId: string; materialIds: string[]; pinIds: string[]; productType: string; variants: number; note: string; productIdeas?: Record<string, string[]>; stylize?: number; labels?: string[] }
+  | { kind: "design_catalog"; parentSessionId: string; materialIds: string[]; productType: string; variants: number; note: string; productIdeas?: Record<string, string[]>; stylize?: number; inside?: boolean; refMessageIds?: string[]; /** các mẫu đã chọn viết sẵn ("Mẫu 14: mã - tên"), để lời nhận việc nhắc lại (D155) */ labels?: string[] }
+  | { kind: "design_direct"; logoId: string; materialIds: string[]; pinIds: string[]; productType: string; variants: number; note: string; productIdeas?: Record<string, string[]>; stylize?: number; inside?: boolean; refMessageIds?: string[]; labels?: string[]; samples?: { imageId: string; panel: number; number: number }[]; like?: string }
   | { kind: "design_pins"; logoId: string; pinIds: string[]; materialCount: number; productType: string; variants: number; note: string }
   /**
    * làm logo theo ẢNH MẪU tham chiếu gửi trong cuộc chat (D147). `logoId` = logo đã có trong hệ thống; null = logo MỚI, lấy từ

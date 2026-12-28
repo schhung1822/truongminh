@@ -146,6 +146,25 @@ describe("describeQuoted: trả lời vào một ảnh kết quả trợ lý đ�
     expect(describeQuoted(ref(), sent('ảnh cách điệu logo của logo "Gió"'), "u")?.resultBrand).toBe("Gió");
   });
 
+  it("trả lời vào một ảnh cách điệu: biết các số mẫu nằm trên đúng ảnh đó (D220)", () => {
+    const d = describeQuoted(ref(), sent('ảnh cách điệu logo (mẫu số 5 đến 8) của logo "Gió"'), "u");
+    expect(d?.resultNumbers).toEqual([5, 6, 7, 8]);
+    expect(d?.resultBrand).toBe("Gió");
+    expect(d?.text).toContain("mẫu số 5 đến 8");
+    expect(describeQuoted(ref(), sent('ảnh cách điệu logo của logo "Gió"'), "u")).not.toHaveProperty("resultNumbers");
+  });
+
+  it("giờ gửi của lượt ảnh họ trả lời (D218): có ở ảnh kết quả và ở câu Xong rồi ạ, không có ở tin khác", () => {
+    const at = new Date(1_000);
+    expect(describeQuoted(ref(), sent('ảnh cách điệu logo của logo "Gió"'), "u")?.resultAt).toEqual(at);
+    // logo đã lưu (D209) không phải lượt ảnh có đánh số mẫu
+    expect(describeQuoted(ref(), sent('ảnh logo đã lưu của logo "Gió"'), "u")?.resultAt).toBeUndefined();
+    const say = (text: string, author = "BOT") => row({ direction: "OUT", author, senderId: null, senderName: null, text });
+    expect(describeQuoted(ref(), say("Xong rồi ạ. Ảnh cách điệu của Gió, chất liệu YYB-033."), "u")?.resultAt).toEqual(at);
+    expect(describeQuoted(ref(), say("Dạ em nhận rồi ạ."), "u")?.resultAt).toBeUndefined();
+    expect(describeQuoted(ref(), say("Xong rồi ạ.", "HUMAN"), "u")?.resultAt).toBeUndefined();
+  });
+
   it("ảnh không có nhãn (gửi trước khi có D208, hoặc máy chủ vừa khởi động lại): mô tả chung như cũ, không đoán logo", () => {
     const d = describeQuoted(ref(), sent(null), "u");
     expect(d?.resultBrand).toBeUndefined();

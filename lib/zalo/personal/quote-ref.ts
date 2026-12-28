@@ -1,6 +1,6 @@
 import type { PinnedImage } from "../agent/sender";
 import { personalMessageId } from "./classify";
-import { brandOfCaption } from "./sent-photos";
+import { brandOfCaption, numbersOfCaption } from "./sent-photos";
 
 /**
  * Tin mà người ra lệnh đang TRẢ LỜI (reply) trong nhóm của tài khoản Zalo cá nhân (D168). Phần thuần, có test.
@@ -103,7 +103,17 @@ export type QuotedContext = {
   image: PinnedImage | null;
   /** họ trả lời vào một ẢNH KẾT QUẢ trợ lý đã gửi (ảnh catalog, ảnh cách điệu...): tên logo của kết quả đó (D208) */
   resultBrand?: string;
+  /**
+   * Giờ gửi của tin kết quả họ trả lời (ảnh trong album, hoặc câu "Xong rồi ạ..." đứng trước album): số mẫu họ nói là số in trên đúng
+   * album đó, không phải album gửi sau cùng (D218).
+   */
+  resultAt?: Date;
+  /** Các số mẫu in trên ĐÚNG ảnh cách điệu họ trả lời vào (D220): "tiếp tục đi" không kèm số là nói các mẫu này. */
+  resultNumbers?: number[];
 };
+
+/** Câu báo xong việc của trợ lý, gửi ngay trước album ảnh (tasks.ts). */
+const DONE_LINE = /^Xong rồi ạ\./;
 
 const TEXT_MAX = 300;
 const nameOf = (row: QuotedRow | null, ref: QuoteRef): string => cleanQuoted(row?.senderName || ref.fromName || "", 60) || "một người trong nhóm";
@@ -128,16 +138,20 @@ export function describeQuoted(ref: QuoteRef, row: QuotedRow | null, askerUid: s
         // ảnh trợ lý gửi mang nhãn "ảnh catalog chất liệu của logo X" (sent-photos.ts): nói rõ là kết quả của logo nào (D208)
         const brand = row.author === "BOT" ? brandOfCaption(row.text) : null;
         if (brand) {
+          const numbers = numbersOfCaption(row.text);
           return {
             text: `${who}: ${cleanQuoted(row.text ?? "", 220)}, em đã gửi trước đó. Số mẫu, "ảnh này", "mẫu này" trong lệnh là nói về kết quả của logo "${cleanQuoted(brand, 140)}" (đây là kết quả đã làm, không phải ảnh mới để làm logo hay mẫu)`,
             image: null,
             resultBrand: brand,
+            // ảnh "logo đã lưu" (D209) không thuộc lượt ảnh nào có đánh số mẫu
+            ...(/^ảnh logo đã lưu /i.test((row.text ?? "").trim()) ? {} : { resultAt: row.createdAt }),
+            ...(numbers.length > 0 ? { resultNumbers: numbers } : {}),
           };
         }
         return { text: `${who}: một ảnh kết quả em đã gửi trước đó (đây là kết quả đã làm, không phải ảnh mới để làm logo hay mẫu)`, image: null };
       }
       const body = bodyOf(row);
-      return body ? { text: `${who}: "${body}"`, image: null } : null;
+      return body ? { text: `${who}: "${body}"`, image: null, ...(row.author === "BOT" && DONE_LINE.test(body) ? { resultAt: row.createdAt } : {}) } : null;
     }
     const mine = !!row.senderId && row.senderId === askerUid;
     const who = mine ? "chính anh/chị (người ra lệnh)" : nameOf(row, ref);

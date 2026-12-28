@@ -95,6 +95,11 @@ describe("groupContextText", () => {
     expect(t).toBe('9p Em (trợ lý): [gửi 2 ảnh catalog chất liệu của logo "Sey Active khiên"]\n4p Em (trợ lý): [gửi 3 ảnh catalog chất liệu của logo "Sey.Active chữ ký"]');
   });
 
+  it("album cách điệu mỗi ảnh ghi số mẫu riêng (D220) vẫn gộp thành một dòng", () => {
+    const sent = (numbers: string, minAgo: number) => row({ direction: "OUT", author: "BOT", kind: "IMAGE", text: `ảnh cách điệu logo (mẫu số ${numbers}) của logo "Gió"`, senderName: null, createdAt: at(minAgo) });
+    expect(groupContextText([sent("1 đến 4", 5), sent("5 đến 8", 5)], NOW, clock)).toBe('5p Em (trợ lý): [gửi 2 ảnh cách điệu logo của logo "Gió"]');
+  });
+
   it("ảnh trợ lý gửi kèm một câu không phải nhãn kết quả thì chỉ ghi là có ảnh; ảnh chủ tài khoản tự gửi cũng vậy", () => {
     const t = groupContextText(
       [

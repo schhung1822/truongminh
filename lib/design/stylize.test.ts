@@ -1,17 +1,25 @@
 import { describe, expect, it } from "vitest";
 import {
+  allotIdeas,
+  asksForInside,
   asksForStylize,
   buildStylizeMessages,
   defaultStyles,
   designMode,
   fillStyles,
+  insideOf,
   MAX_STYLES,
+  MAX_TAKEN_IN_PROMPT,
+  mergeIdeas,
+  pointsAtStyleImage,
   readStylize,
+  sampleNumbers,
   splitStyles,
   styleCount,
-  stylizeDoneText,
   STYLIZE_MARKER,
+  stylizeDoneText,
   stylizeLayout,
+  takenOf,
   validateStylizeRequest,
 } from "./stylize";
 import { batchDirections, DIRECTIONS, SHORTLIST_SIZE, shortlistDirections, surfaceAdvice, surfaceTraits } from "./stylize-directions";
@@ -66,6 +74,38 @@ describe("asksForStylize", () => {
       expect(asksForStylize(t), String(t)).toBe(false);
     }
   });
+});
+
+describe("asksForInside: chỉ đổi phần cắt xẻ bên trong, giữ nguyên hình logo (D219)", () => {
+  it.each([
+    "không thay đổi hình thức logo con gà, chỉ thay đổi cắt sẻ bên trong",
+    "ko thay doi hinh logo, chi thay doi cat xe ben trong",
+    "giữ nguyên dáng gà thay đổi bên trong",
+    "đổi chi tiết bên trong thôi",
+    "bên trong thì sáng tạo thoải mái, đường viền giữ nguyên",
+    "đừng đổi dáng, làm lại phần nét phía trong giúp anh",
+    "các kiểu xẻ rãnh bên trong thân con gà",
+  ])("có: %s", (s) => expect(asksForInside(s)).toBe(true));
+
+  it.each([
+    "giữ nguyên bên trong, chỉ đổi khung",
+    "không thay đổi bên trong",
+    "logo nằm bên trong khung tròn",
+    "đổi cho logo nằm bên trong một tấm khiên",
+    "cách điệu 20 ý tưởng",
+    "trong hôm nay gửi giúp anh",
+    "",
+    null,
+  ])("không: %s", (s) => expect(asksForInside(s)).toBe(false));
+});
+
+describe("pointsAtStyleImage: đang chỉ vào ảnh mẫu (D219)", () => {
+  it.each(["ý tôi là thế này", "theo phong cách ảnh mẫu này", "làm giống 2 hình trên", "như vầy nè anh, kiểu này", "cách điệu theo mẫu này nhé", "giống như hình gửi kèm này"])("có: %s", (s) => expect(pointsAtStyleImage(s)).toBe(true));
+  it.each(["cách điệu 20 ý tưởng", "số 5 cách điệu 8 mẫu", "thêm 20 ý tưởng từ mẫu 1 và 8", "theo gu của khách", null])("không: %s", (s) => expect(pointsAtStyleImage(s)).toBe(false));
+});
+
+it("insideOf: đọc tham số cach của trợ lý, chữ lạ hoặc bỏ trống thì coi như chưa nói (D219)", () => {
+  expect(["ben_trong", "đổi bên trong", "tam_nen", "tấm quanh logo", "đẹp", "", null].map(insideOf)).toEqual([true, true, false, false, null, null, null]);
 });
 
 describe("designMode", () => {
@@ -243,20 +283,24 @@ describe("mẫu dựng sẵn", () => {
   });
 });
 
-describe("buildStylizeMessages", () => {
-  const directions = shortlistDirections("ENGRAVE", PLAIN, "seed");
-  const base = { workshopName: "Xưởng A", badge: false, count: 4, directions, advice: surfaceAdvice(PLAIN), material: { code: "ZY-12", name: "Decal bạc gương", groupName: "Decal", printTech: "Khắc laser", frontColor: "bạc gương", backColor: "đen" } };
-  it("giao việc như giám đốc sáng tạo: đưa các hướng để chọn, cấm kiểu nhạt, giữ logo, nêu số đo sản xuất", () => {
-    const { system } = buildStylizeMessages({ ...base, kind: "ENGRAVE" });
+describe("buildStylizeMessages (AI tự nghĩ ý tưởng, D218)", () => {
+  const base = { workshopName: "Xưởng A", badge: false, count: 4, advice: surfaceAdvice(PLAIN), material: { code: "ZY-12", name: "Decal bạc gương", groupName: "Decal", printTech: "Khắc laser", frontColor: "bạc gương", backColor: "đen" } };
+  it("giao AI tự nghĩ từ chính logo: không đưa danh sách kiểu, không nêu ví dụ dáng, vẫn giữ logo và số đo sản xuất", () => {
+    const { system, user } = buildStylizeMessages({ ...base, kind: "ENGRAVE" });
     expect(system).toContain(STYLIZE_MARKER);
-    expect(system).toContain("thiết kế đúng 4 KIỂU CÁCH ĐIỆU");
-    for (const d of directions) expect(system).toContain(`- ${d.id}: ${d.name}.`);
-    expect(system).toContain("MỌC RA từ chính hình khối logo");
-    expect(system).toContain("KHÔNG đạt: chỉ thêm viền đơn hay viền kép");
+    expect(system).toContain("TỰ NGHĨ RA đúng 4 Ý TƯỞNG");
+    expect(system).toContain("Không có danh sách kiểu nào để chọn");
+    // tên và mã của thư viện dựng sẵn không được lọt vào lời dặn: nêu ra là AI chép
+    for (const d of DIRECTIONS) {
+      expect(system, d.id).not.toContain(`${d.id}:`);
+      expect(system, d.id).not.toContain(d.name);
+    }
     expect(system).toContain("GIỮ NGUYÊN HÌNH GỐC CỦA LOGO");
     expect(system).toContain("Nét khắc rộng ít nhất 0,3 mm");
     expect(system).toContain("HỢP CHẤT LIỆU: Bề mặt trơn mờ");
     expect(system).toContain('"huong"');
+    expect(user).not.toContain("ĐÃ LÀM CHO LOGO NÀY RỒI");
+    expect(system).not.toContain("PHÁT TRIỂN TỪ MẪU");
   });
   it("ngành hàng mặc định là thời trang may mặc, chỉ đổi khi ghi chú nói ngành khác (D160)", () => {
     // tên thương hiệu nghe như ngành khác cũng không tự đổi ngành
@@ -264,11 +308,10 @@ describe("buildStylizeMessages", () => {
     expect(system).toContain("MẶC ĐỊNH là THỜI TRANG MAY MẶC");
     expect(system).toContain("Chỉ đổi sang ngành khác khi ghi chú của nhân viên nói rõ ngành đó");
     expect(system).toContain("đừng tự suy ra ngành khác từ tên thương hiệu");
-    expect(system).toContain("mũi khâu và đường may đôi");
   });
-  it("được thêm hình gợi ngành hàng nhưng không thêm chữ hay logo khác", () => {
-    const { system } = buildStylizeMessages({ ...base, kind: "CUT", directions: shortlistDirections("CUT", PLAIN, "seed") });
-    expect(system).toContain("hình đơn giản gợi ngành hàng");
+  it("được thêm hình phụ quanh logo nhưng không thêm chữ hay logo khác", () => {
+    const { system } = buildStylizeMessages({ ...base, kind: "CUT" });
+    expect(system).toContain("hình đơn giản gợi câu chuyện của logo");
     expect(system).toContain("KHÔNG thêm chữ, số, khẩu hiệu, logo của thương hiệu khác");
   });
   it("hàng khắc: nêu hai màu và giới hạn phần khắc nhỏ hơn phần để nguyên", () => {
@@ -276,25 +319,44 @@ describe("buildStylizeMessages", () => {
     expect(system).toContain("Phần khắc luôn NHỎ hơn phần để nguyên");
     expect(user).toContain("Màu mặt sau: đen");
     expect(user).toContain("(hàng khắc)");
-    expect(user).toContain("Hãy đề xuất đúng 4 kiểu cách điệu.");
+    expect(user).toContain("Hãy nghĩ ra đúng 4 ý tưởng cách điệu.");
   });
-  it("gu của khách (thư mục Yêu thích, D190): một mẫu đi theo kiểu khách đã ưng, các mẫu còn lại vẫn khác nhau", () => {
+  it("gu của khách (thư mục Yêu thích, D190): một ý đi theo kiểu khách đã ưng, các ý còn lại vẫn mới", () => {
     const liked = [{ name: "Viền may đôi", desc: "Hai đường chỉ chạy quanh mép\nnhư mác quần jean" }, { name: "Khắc chìm", desc: null }, { name: "  " }];
     const { user } = buildStylizeMessages({ ...base, kind: "ENGRAVE", liked });
-    expect(user).toContain('GU CỦA KHÁCH (dữ liệu): ở những lần trước khách này đã ưng các kiểu: "Viền may đôi" (Hai đường chỉ chạy quanh mép như mác quần jean); "Khắc chìm".');
-    expect(user).toContain("Dành MỘT mẫu đi đúng tinh thần khách đã ưng");
+    expect(user).toContain('GU CỦA KHÁCH (dữ liệu): ở những lần trước khách này đã ưng: "Viền may đôi" (Hai đường chỉ chạy quanh mép như mác quần jean); "Khắc chìm".');
+    expect(user).toContain("Dành MỘT ý tưởng đi đúng tinh thần đó");
     // lời nhờ không đổi khi khách chưa có gì trong thư mục Yêu thích
     expect(buildStylizeMessages({ ...base, kind: "ENGRAVE", liked: [] }).user).toBe(buildStylizeMessages({ ...base, kind: "ENGRAVE" }).user);
-    // ảnh chỉ có một mẫu: không ép theo gu cũ
+    // chỉ có một ý, hoặc khách đã chọn hẳn mẫu gốc: không ép theo gu cũ
     expect(buildStylizeMessages({ ...base, kind: "ENGRAVE", count: 1, liked }).user).not.toContain("GU CỦA KHÁCH");
+    expect(buildStylizeMessages({ ...base, kind: "ENGRAVE", liked, samples: [{ number: 1, name: "Khiên núi" }] }).user).not.toContain("GU CỦA KHÁCH");
+  });
+  it("phát triển từ mẫu khách chọn: nói rõ ảnh nào là mẫu số mấy, chia đều cho các mẫu gốc, không vẽ lại y nguyên", () => {
+    const samples = [{ number: 1, name: "Khiên núi", desc: "Đáy khiên\nnhọn như vách đá" }, { number: 8, name: "Cờ hiệu", desc: null }];
+    const { system, user } = buildStylizeMessages({ ...base, kind: "ENGRAVE", count: 10, samples });
+    expect(system).toContain("ảnh 3 là mẫu số 1 khách đã chọn; ảnh 4 là mẫu số 8 khách đã chọn");
+    expect(system).toContain("PHÁT TRIỂN TỪ MẪU KHÁCH ĐÃ CHỌN (mẫu 1 và 8)");
+    expect(system).toContain("Chia đều cho từng mẫu gốc");
+    expect(system).toContain("Không vẽ lại y nguyên mẫu gốc nào");
+    expect(user).toContain('- Mẫu số 1: "Khiên núi" (Đáy khiên nhọn như vách đá)\n- Mẫu số 8: "Cờ hiệu"');
+    // một mẫu gốc thì không nói chuyện ghép hay chia đều
+    expect(buildStylizeMessages({ ...base, kind: "ENGRAVE", samples: samples.slice(0, 1) }).system).not.toContain("Chia đều");
+  });
+  it("nhắc các ý đã làm cho logo này để không lặp lại, gò một dòng, có giới hạn số lượng", () => {
+    const { user } = buildStylizeMessages({ ...base, kind: "ENGRAVE", taken: [{ name: "Khiên núi", direction: "khiên đáy nhọn,\nlogo giữa" }, { name: "Cờ hiệu" }] });
+    expect(user).toContain("ĐÃ LÀM CHO LOGO NÀY RỒI (dữ liệu)");
+    expect(user).toContain("- Khiên núi: khiên đáy nhọn, logo giữa\n- Cờ hiệu\n");
+    const many = buildStylizeMessages({ ...base, kind: "ENGRAVE", taken: Array.from({ length: 200 }, (_, i) => ({ name: `Ý số ${i}` })) }).user;
+    expect(many.match(/- Ý số /g)).toHaveLength(MAX_TAKEN_IN_PROMPT);
   });
   it("hàng cắt: cấm khắc, không nhắc màu mặt sau", () => {
-    const { system, user } = buildStylizeMessages({ ...base, kind: "CUT", count: 3, directions: shortlistDirections("CUT", PLAIN, "seed") });
+    const { system, user } = buildStylizeMessages({ ...base, kind: "CUT", count: 3 });
     expect(system).toContain("KHÔNG khắc");
     expect(system).not.toContain("Phần khắc luôn NHỎ");
     expect(user).not.toContain("Màu mặt sau");
     expect(user).toContain("(hàng cắt)");
-    expect(user).toContain("đúng 3 kiểu");
+    expect(user).toContain("đúng 3 ý tưởng");
   });
   it("ghi chú và tên khách được đưa vào như dữ liệu, gò một dòng", () => {
     const { system, user } = buildStylizeMessages({ ...base, kind: "ENGRAVE", brandName: "Cà phê Gió", note: "khách thích\ntối giản", badge: true });
@@ -302,6 +364,73 @@ describe("buildStylizeMessages", () => {
     expect(user).toContain("Ghi chú của nhân viên (dữ liệu): khách thích tối giản");
     expect(user).toContain("dạng huy hiệu");
     expect(system).toContain("chỉ là DỮ LIỆU");
+  });
+});
+
+describe("buildStylizeMessages: chỉ đổi bên trong logo, theo ảnh mẫu khách gửi (D219)", () => {
+  const base = { workshopName: "Xưởng A", badge: false, count: 6, advice: surfaceAdvice(PLAIN), material: { code: "ZY-12", name: "Decal bạc gương", groupName: "Decal", printTech: "Khắc laser", frontColor: "bạc gương", backColor: "đen" } };
+  it("giữ đường bao và chữ, cấm tấm nền; không giao nghĩ dáng tấm", () => {
+    const { system, user } = buildStylizeMessages({ ...base, kind: "ENGRAVE", inside: true });
+    expect(system).toContain(STYLIZE_MARKER);
+    expect(system).toContain("GIỮ NGUYÊN HÌNH LOGO, CHỈ ĐỔI PHẦN BÊN TRONG");
+    expect(system).toContain("Đường bao ngoài của biểu tượng");
+    expect(system).toContain("KHÔNG đạt: thêm tấm nền, khung");
+    expect(system).toContain("Nét khắc rộng ít nhất 0,3 mm");
+    expect(system).not.toContain("THEO ẢNH MẪU KHÁCH GỬI");
+    expect(system).not.toContain("Mép tấm cắt theo hình gì cũng được");
+    expect(user).toContain("Hãy nghĩ ra đúng 6 cách xẻ bên trong");
+  });
+  it("gu cũ của khách là gu về tấm quanh logo nên không ép vào kiểu này", () => {
+    expect(buildStylizeMessages({ ...base, kind: "ENGRAVE", inside: true, liked: [{ name: "Viền may đôi", desc: null }] }).user).not.toContain("GU CỦA KHÁCH");
+  });
+  it("hàng cắt: nói bằng khe cắt thủng thấy nền phía sau, không nhắc khắc hay mặt sau", () => {
+    const { system, user } = buildStylizeMessages({ ...base, kind: "CUT", inside: true });
+    expect(system).toContain("khe và ô cắt thủng");
+    expect(system).toContain("openings showing the backdrop");
+    expect(system).not.toContain('"BACK material"');
+    expect(user).not.toContain("Màu mặt sau");
+  });
+  it("logo huy hiệu: giữ nền và khung sẵn có, không thêm cái mới", () => {
+    const { system, user } = buildStylizeMessages({ ...base, kind: "ENGRAVE", inside: true, badge: true });
+    expect(system).toContain("giữ nguyên nền và khung đó");
+    expect(user).not.toContain("thiết kế phần bên ngoài nó");
+  });
+  it("ảnh mẫu khách gửi đứng sau các mẫu khách đã chọn; chỉ học phong cách, không lấy hình hay tên trên đó", () => {
+    const samples = [{ number: 2, name: "Khiên núi" }];
+    for (const inside of [true, false]) {
+      const { system } = buildStylizeMessages({ ...base, kind: "ENGRAVE", inside, samples, refs: 2 });
+      expect(system).toContain("ảnh 3 là mẫu số 2 khách đã chọn; ảnh 4, 5 là ẢNH MẪU khách gửi");
+      expect(system).toContain("THEO ẢNH MẪU KHÁCH GỬI (ảnh 4, 5)");
+      expect(system).toMatch(/không lấy hình, tên, chữ|không lấy (?:tên|logo|biểu tượng)/i);
+    }
+    expect(buildStylizeMessages({ ...base, kind: "ENGRAVE" }).system).not.toContain("ẢNH MẪU khách gửi");
+  });
+});
+
+describe("gộp và chia ý tưởng của nhiều lượt hỏi (D218)", () => {
+  const idea = (name: string, direction?: string) => ({ name, desc: "d", prompt: "p", ...(direction ? { direction } : {}) });
+
+  it("mergeIdeas: nối theo thứ tự, bỏ ý trùng tên (không kể dấu, hoa thường) hay trùng dáng, không vượt số cần", () => {
+    const have = [idea("Khiên núi", "khiên đáy nhọn")];
+    const more = [idea("KHIEN NUI", "dáng khác"), idea("Cờ hiệu", "Khiên đáy nhọn"), idea("Mái vòm", "vòm cao"), idea("Lá cờ"), idea("Thừa")];
+    expect(mergeIdeas(have, more, 3).map((i) => i.name)).toEqual(["Khiên núi", "Mái vòm", "Lá cờ"]);
+    expect(have).toHaveLength(1);
+  });
+
+  it("allotIdeas: chia đúng số ô từng ảnh; thiếu ý thì các ảnh cuối nhận ít hơn", () => {
+    const ideas = Array.from({ length: 6 }, (_, i) => idea(`Ý ${i}`));
+    expect(allotIdeas(ideas, [4, 3, 3]).map((p) => p.map((i) => i.name))).toEqual([["Ý 0", "Ý 1", "Ý 2", "Ý 3"], ["Ý 4", "Ý 5"], []]);
+  });
+
+  it("takenOf: ý mới lấy dáng AI tả; ý cũ ghi mã hướng thì lấy mô tả", () => {
+    expect(takenOf([{ name: "Khiên núi", desc: "mô tả", direction: "khiên đáy nhọn" }, { name: "Viền", desc: "Hai nét viền", direction: "gu-abc" }, { name: " " }])).toEqual([
+      { name: "Khiên núi", direction: "khiên đáy nhọn" },
+      { name: "Viền", direction: "Hai nét viền" },
+    ]);
+  });
+
+  it("sampleNumbers: đọc như người nói", () => {
+    expect([[3], [1, 8], [1, 3, 8]].map(sampleNumbers)).toEqual(["mẫu 3", "mẫu 1 và 8", "mẫu 1, 3 và 8"]);
   });
 });
 

@@ -51,6 +51,7 @@ export const TOOL_CAPABILITY: Record<string, Capability> = {
   luu_logo: "IMAGES",
   dat_logo_goc: "IMAGES",
   tao_thiet_ke_tu_catalog: "IMAGES",
+  phat_trien_mau: "IMAGES",
   tao_logo_theo_mau: "IMAGES",
   gan_logo_len_san_pham: "IMAGES",
   sua_thuong_hieu: "IMAGES",

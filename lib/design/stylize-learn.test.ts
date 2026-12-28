@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { MockChat, text } from "@/lib/ai/chat";
 import { renderStylizePrompt } from "@/lib/prompts/stylize";
-import { buildStylizeMessages, defaultStyles } from "./stylize";
+import { defaultStyles } from "./stylize";
 import { buildLearnStyleMessages, LEARN_STYLE_MARKER, readLearnedStyle } from "./stylize-learn";
 import { pickDirections, type LearnedRow } from "./stylize-directions";
 
@@ -87,19 +87,46 @@ describe("chọn hướng khi xưởng đã có gu", () => {
   });
 });
 
+describe("dự phòng khi khách chọn mẫu để phát triển tiếp (D218)", () => {
+  const samples = [
+    { number: 1, name: "Khiên núi", desc: "Đáy nhọn.", prompt: "A shield with a pointed base." },
+    { number: 8, name: "Cờ hiệu", desc: "Đuôi én.", prompt: "A swallowtail banner." },
+  ];
+  it("chỉ biến tấu từ chính các mẫu đó, không trả lại mẫu gốc, không lấy gu hay thư viện", () => {
+    const r = pickDirections({ kind: "ENGRAVE", traits: plainSurface, imageId: "img-1", count: 4, learned: [row("a")], samples });
+    expect(r.curated).toBe(true);
+    expect(r.directions).toHaveLength(4);
+    for (const d of r.directions) {
+      expect(d.id).toMatch(/^mau-(1|8)-v\d+$/);
+      expect(d.prompt).toContain("Variation:");
+    }
+  });
+  it("nhiều ảnh: không ảnh nào trùng biến tấu của ảnh khác", () => {
+    const sizes = [4, 4, 4];
+    const ids = sizes.flatMap((count, index) => pickDirections({ kind: "ENGRAVE", traits: plainSurface, imageId: `i${index}`, count, learned: [], batch: { seed: "s", sizes, index }, samples }).directions.map((d) => d.id));
+    expect(ids.length).toBeGreaterThanOrEqual(12);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe("dự phòng cho kiểu chỉ đổi bên trong logo (D219)", () => {
+  it.each(["ENGRAVE", "CUT"] as const)("%s: 20 mẫu trong 5 ảnh đều khác nhau, không lấy gu của xưởng", (kind) => {
+    const sizes = [4, 4, 4, 4, 4];
+    const all = sizes.flatMap((count, index) => pickDirections({ kind, traits: plainSurface, imageId: `i${index}`, count, learned: [row("a")], batch: { seed: "s", sizes, index }, inside: true }).directions.slice(0, count));
+    expect(all).toHaveLength(20);
+    expect(new Set(all.map((d) => d.id)).size).toBe(20);
+    for (const d of all) {
+      expect(d.id).toMatch(/^trong-/);
+      expect(d.prompt).not.toContain("MARKS");
+      expect(d.prompt).toContain(kind === "CUT" ? "cut-through slots" : "engraved lines");
+      expect(d.prompt).not.toMatch(/\b(plate|frame|shield|border)\b/i);
+    }
+  });
+});
+
 describe("lời dặn khi làm theo gu", () => {
   const { directions } = pickDirections({ kind: "ENGRAVE", traits: plainSurface, imageId: "img-1", count: 4, learned: ["a", "b", "c", "d"].map((id) => row(id)) });
-  const material = { code: "ZY-1", name: "Da", groupName: "Da", printTech: "Khắc laser" };
-  const ask = (curated: boolean) => buildStylizeMessages({ workshopName: "Xưởng A", kind: "ENGRAVE", badge: false, material, count: 4, directions, advice: "", curated }).system;
   const draw = (curated: boolean) => renderStylizePrompt({ material: { printTech: "Khắc laser" }, badge: false, cols: 2, rows: 2, ideas: defaultStyles(directions, 4), note: "", curated });
-
-  it("AI chat được dặn làm đúng gu, không đòi làm cho lạ", () => {
-    expect(ask(true)).toContain("GU THIẾT KẾ XƯỞNG ĐÃ CHỌN");
-    expect(ask(true)).toContain("gu-a");
-    expect(ask(true)).not.toContain("trầm trồ");
-    expect(ask(true)).toContain("PHẢI SẢN XUẤT ĐƯỢC");
-    expect(ask(false)).toContain("trầm trồ");
-  });
 
   it("AI vẽ được dặn làm như mác thật, công thức nằm trong từng ô", () => {
     expect(draw(true)).toContain("fashion label");

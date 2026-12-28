@@ -168,13 +168,15 @@ export const TEMPLATE_TOOL: Record<TemplateTopic, string> = {
 };
 
 const MAKE = "(tao anh|tao catalog|lam catalog|lam anh|anh mau|theo mau|tham chieu|ghep anh|ghep logo|gan logo|cach dieu|bao gia|tinh gia)";
+// "cách điệu", "phong cách", "cách cắt của ảnh mẫu" không phải hỏi CÁCH làm: "số 7 cách điệu theo ảnh mẫu này" là một lệnh (D219)
+const HOW = "(huong dan|(?<!phong )cach(?! (?:dieu|cat|xe|se|khac|phoi|bo tri|trinh bay)\\b)|lam sao|lam the nao)";
 const HOW_ASKS = [
   /^\/(mau|maulenh)$/,
   /\b(mau lenh|lenh mau|cu phap|tin mau|mau tin nhan|cau lenh|cau mau|mau cau)\b/,
   /\b(go|nhan|ra lenh|viet|soan)( (nhu|lam|kieu))? (the nao|sao|nao|ntn|gi)\b/,
   /\b(khong|ko|k|chua|chang) (biet|bt) (go|nhan|ra lenh|viet|soan)\b/,
   /\bcach (go|nhan|ra lenh|viet lenh)\b/,
-  new RegExp(`\\b(huong dan|cach|lam sao|lam the nao)\\b.*\\b${MAKE}\\b`),
+  new RegExp(`\\b${HOW}\\b.*\\b${MAKE}\\b`),
   new RegExp(`\\b${MAKE}\\b.*\\b(the nao|lam sao|ntn|kieu gi)\\b`),
 ];
 

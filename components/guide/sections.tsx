@@ -141,7 +141,7 @@ export function Permissions({ n, audience }: { n: number; audience: Audience }) 
           ],
           [
             <RolePill key="r" role="admin" />,
-            "Toàn bộ menu, thêm: cài đặt chung của Zalo (trong Bot Zalo), Thông tin doanh nghiệp, Thiết lập báo giá, Chất liệu, Trang mẫu, Kiểu thiết kế, Gu cách điệu (dạy hệ thống phong cách từ mẫu Pinterest), Prompt, Người dùng, Cấu hình, Kết nối, Thống kê, Nhật ký hoạt động.",
+            "Toàn bộ menu, thêm: cài đặt chung của Zalo (trong Bot Zalo), Thông tin doanh nghiệp, Thiết lập báo giá, Chất liệu, Trang mẫu, Kiểu thiết kế, Gu cách điệu (kiểu dự phòng khi AI không tự nghĩ được ý tưởng), Prompt, Người dùng, Cấu hình, Kết nối, Thống kê, Nhật ký hoạt động.",
             <>
               <B>Toàn quyền</B>: tạo và khóa tài khoản, kết nối bot, đặt quyền dùng bot, sửa mọi dữ liệu và cấu hình, xem giá vốn.
             </>,
@@ -459,7 +459,28 @@ export function BotInGroup({ n }: { n: number }) {
           [
             "Cách điệu logo theo chất liệu khách chọn",
             <>
-              <Cmd>@Bot số 3 và 14</Cmd> <span className="text-neutral-500">(số in trên ảnh catalog, đánh liên tục qua mọi ảnh; mỗi mẫu ra một ảnh gồm 4 kiểu khắc / cắt khác nhau của chính logo đó, bot nhắc lại mã và tên mẫu; nói thêm &quot;làm 12 mẫu&quot; để có nhiều hơn, tối đa {MAX_STYLES}; mặc định thiết kế cho ngành thời trang may mặc, ngành khác thì nói thêm)</span>
+              <Cmd>@Bot số 3 và 14</Cmd> <span className="text-neutral-500">(số in trên ảnh catalog, đánh liên tục qua mọi ảnh; mỗi mẫu ra một ảnh gồm 4 kiểu khắc / cắt khác nhau của chính logo đó, bot nhắc lại mã và tên mẫu; nói thêm &quot;làm 12 mẫu&quot; để có nhiều hơn, tối đa {MAX_STYLES}; mặc định thiết kế cho ngành thời trang may mặc, ngành khác thì nói thêm). AI tự xem logo rồi nghĩ ý tưởng, mỗi lần một khác.</span>
+            </>,
+          ],
+          [
+            "Cách điệu mà giữ nguyên dáng logo, hoặc theo ảnh mẫu",
+            <>
+              <Cmd>@Bot số 5 cách điệu 8 mẫu, giữ nguyên logo, chỉ đổi cắt xẻ bên trong</Cmd> <span className="text-neutral-500">(đường viền ngoài và chữ giữ nguyên, không thêm tấm nền). Có ảnh mẫu thì gửi kèm hoặc reply vào ảnh đó, nói thêm &quot;theo phong cách ảnh mẫu này&quot;, tối đa 3 ảnh. Gửi ảnh mẫu sau khi bot đã làm thì nhắn &quot;ý tôi là thế này&quot;, bot làm lại theo mẫu. Bot không chắc nên đổi phần nào thì hỏi lại một câu.</span>
+            </>,
+          ],
+          [
+            "Thêm ý tưởng từ mẫu cách điệu đã ưng",
+            <>
+              <Cmd>@Bot thêm 10 ý tưởng từ mẫu 1 và 8</Cmd> <span className="text-neutral-500">(AI xem đúng các mẫu đó rồi nghĩ tiếp; muốn nói về mẫu của album cũ thì reply vào ảnh album đó)</span>
+            </>,
+          ],
+          [
+            "Làm tiếp lượt cách điệu vừa gửi",
+            <>
+              <Cmd>@Bot 3 và 7, tiếp tục đi</Cmd> <span className="text-neutral-500">hoặc chỉ</span> <Cmd>@Bot tiếp tục đi</Cmd>{" "}
+              <span className="text-neutral-500">
+                (reply vào ảnh nào thì bot làm tiếp từ các mẫu trên ảnh đó; gửi lại ảnh có khoanh số thì bot đọc số; gửi ảnh của nơi khác thì bot theo phong cách ảnh đó; không chỉ mẫu nào thì bot lấy các mẫu đã thích, chưa thích mẫu nào thì nghĩ thêm ý mới). Không nói số lượng thì bot làm bằng lượt trước: lượt trước 20 mẫu là thêm 20 mẫu, tốn 5 lượt tạo ảnh mỗi chất liệu.
+              </span>
             </>,
           ],
           [
@@ -651,7 +672,7 @@ export function WebTasks({ n }: { n: number }) {
         </li>
         <li>Hệ thống chuyển sang trang phiên và bắt đầu tạo ảnh. Để trang mở, trang tự cập nhật khi xong.</li>
         <li>
-          Ở trang kết quả, các mẫu được <B>đánh số liên tục qua mọi ảnh</B> (ảnh 1 là 1 đến 8, ảnh 2 là 9 đến 16...); mã và tên từng mẫu xem ở <B>Danh sách mẫu</B> bên phải. <B>Bấm số dưới ảnh</B> hoặc bấm một dòng trong danh sách để chọn mẫu khách ưng, rồi sang <B>Bước 2</B>. Mặc định hệ thống <B>cách điệu</B>: AI xem logo và chất liệu, nghĩ 4 kiểu khắc / cắt khác nhau (hình logo và chất liệu giữ nguyên) rồi vẽ chung vào một ảnh có đánh số từng kiểu. Muốn xem logo trên một món đồ thì chọn <B>Đặt lên sản phẩm</B>.
+          Ở trang kết quả, các mẫu được <B>đánh số liên tục qua mọi ảnh</B> (ảnh 1 là 1 đến 8, ảnh 2 là 9 đến 16...); mã và tên từng mẫu xem ở <B>Danh sách mẫu</B> bên phải. <B>Bấm số dưới ảnh</B> hoặc bấm một dòng trong danh sách để chọn mẫu khách ưng, rồi sang <B>Bước 2</B>. Mặc định hệ thống <B>cách điệu</B>: AI xem logo và chất liệu, nghĩ 4 kiểu khắc / cắt khác nhau (hình logo và chất liệu giữ nguyên) rồi vẽ chung vào một ảnh có đánh số từng kiểu. Muốn giữ đúng dáng logo, không thêm tấm nền thì ở ô <B>Đổi phần nào</B> chọn <B>chỉ đổi cắt xẻ bên trong</B>. Muốn xem logo trên một món đồ thì chọn <B>Đặt lên sản phẩm</B>.
         </li>
         <li>
           Gửi khách: bấm biểu tượng <B>Copy</B> dưới ảnh rồi dán (Ctrl+V) vào Zalo, hoặc lấy cả bộ bằng nút <B>ZIP</B>, <B>PDF</B>, <B>Copy</B> ở góc trên bên phải.

@@ -143,7 +143,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
           )}
           {stylize && (
             <p className="mt-1 text-sm">
-              Mỗi chất liệu một ảnh gồm <b>{stylize.count || "vài"} kiểu khắc / cắt</b> khác nhau của chính logo này. AI xem logo và chất liệu, đề xuất các kiểu rồi mới vẽ.
+              Mỗi chất liệu một ảnh gồm <b>{stylize.count || "vài"} kiểu khắc / cắt</b> khác nhau của chính logo này. {stylize.inside ? "Đường viền ngoài giữ nguyên, chỉ đổi phần cắt xẻ bên trong." : "AI xem logo và chất liệu, tự nghĩ ý tưởng rồi mới vẽ."}
             </p>
           )}
           {mode && (session.productType || session.note) && (

@@ -48,7 +48,11 @@ export async function resolveQuoted(opts: QuoteLookup & { askerUid: string }): P
     const row = await findQuotedRow(opts, ref);
     // họ trả lời vào một ảnh mà lúc nhận tải hỏng: thử tải lại trước khi nói "em không tải được" (D208)
     if (row && row.direction === "IN" && row.kind === "IMAGE" && !row.mediaPath) row.mediaPath = await retryLostImage(row.id).catch(() => null);
-    return describeQuoted(ref, row, opts.askerUid);
+    const quoted = describeQuoted(ref, row, opts.askerUid);
+    // ảnh do chính tài khoản này gửi mà không có dòng tin (Zalo không dội lại, hoặc tin cũ đã dọn): vẫn biết giờ gửi, đủ để tìm đúng lượt
+    // ảnh có số mẫu họ nói (D218). Không khớp lượt nào thì nơi dùng tự lùi về lượt gửi gần nhất.
+    if (!row && quoted && ref.hasAttach && ref.ts && ref.ownerId === opts.ownUid) return { ...quoted, resultAt: new Date(ref.ts) };
+    return quoted;
   } catch (e) {
     console.error("Zalo cá nhân: không đọc được tin được trả lời:", e instanceof Error ? e.message : e);
     return null;

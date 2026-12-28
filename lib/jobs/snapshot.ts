@@ -112,9 +112,17 @@ export type LayoutSnapshot = {
       count: number;
       cols: number;
       rows: number;
-      ideas?: { name: string; desc: string; prompt: string }[];
+      ideas?: { name: string; desc: string; prompt: string; direction?: string }[];
       summary?: string;
       source?: "ai" | "default";
+      /** các ý tưởng do AI tự nghĩ cho riêng logo này (D218); ảnh cũ và ảnh dùng kiểu dự phòng không có */
+      free?: boolean;
+      /** các mẫu khách chọn để phát triển tiếp (D218): `path` = ảnh cắt của mẫu trong kho, gửi cho AI chat xem lúc nghĩ ý tưởng */
+      from?: { path: string; number: number; name: string; desc: string; prompt: string }[];
+      /** chỉ đổi phần cắt khắc BÊN TRONG hình logo, giữ nguyên đường bao, không tấm nền (D219); không có = thiết kế tấm quanh logo */
+      inside?: boolean;
+      /** ảnh mẫu khách gửi để làm theo phong cách của nó (D219): đường dẫn trong kho, gửi cho AI chat xem lúc nghĩ ý tưởng */
+      refs?: string[];
       /** các kiểu theo gu xưởng học từ mẫu thật (D162) */
       curated?: boolean;
       /** số in trên ô đầu tiên; các mẫu đánh số liên tục qua mọi ảnh của phiên (D160). Ảnh cũ không có = đánh số từ 1 */

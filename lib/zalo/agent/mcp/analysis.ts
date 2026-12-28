@@ -11,7 +11,7 @@ import type { ChatMessage, ChatPart } from "@/lib/ai/chat";
 import type { ImageRole } from "../image-roles";
 import { fold } from "../../text";
 import { memoryBlock } from "../memory";
-import { clip, spoken, type PromptFacts, type ThreadMsg } from "../protocol";
+import { clip, runningLine, spoken, type PromptFacts, type ThreadMsg } from "../protocol";
 import { ANALYSIS_GUIDE, ANALYSIS_KEY, CONFIDENCE, CONTROL_TOOLS, IMAGE_KINDS, OTHER_ABILITIES, type Confidence, type ImageKind } from "./manifest";
 
 /** Dấu nhận biết lời dặn của bước phân tích (bản AI giả lúc dev/test dựa vào đây). */
@@ -46,13 +46,14 @@ export function analysisImageCount(sentAt: readonly number[]): number {
 export const IMAGE_SOURCE_RULES: readonly string[] = [
   "HỆ THỐNG LẤY ẢNH THẾ NÀO. Các lệnh TỰ lấy ảnh trong nhóm, bạn không chỉ định ảnh bằng tham số được:",
   "- Chỉ dùng ảnh do người ra lệnh (hoặc người đang cùng ra lệnh trong mạch việc) gửi trong 24 giờ qua, và ảnh họ trả lời (reply) vào. Ảnh của người khác trong nhóm không dùng, trừ khi được reply.",
-  "- Các ẢNH ĐÍNH KÈM ở tin bên dưới chính là các ảnh đó, xếp theo thứ tự hệ thống sẽ lấy: Ảnh 1 trước (ảnh được reply, không thì ảnh mới nhất), rồi Ảnh 2. Lệnh cần một ảnh thì lấy Ảnh 1; lệnh cần hai ảnh thì lấy Ảnh 1 và Ảnh 2. Từ Ảnh 3 trở đi các lệnh đó không tự lấy. Riêng tao_catalog_tu_anh_chup dùng được MỌI ảnh đính kèm, luu_logo và tim_logo_giong cũng vậy, vì bạn ghi số ảnh cho từng logo.",
+  "- Các ẢNH ĐÍNH KÈM ở tin bên dưới chính là các ảnh đó, xếp theo thứ tự hệ thống sẽ lấy: Ảnh 1 trước (ảnh được reply, không thì ảnh mới nhất), rồi Ảnh 2. Lệnh cần một ảnh thì lấy Ảnh 1; lệnh cần hai ảnh thì lấy Ảnh 1 và Ảnh 2. Từ Ảnh 3 trở đi các lệnh đó không tự lấy. Lệnh cách điệu với anh_mau = true thì lấy ảnh họ reply, không thì mọi ảnh mẫu họ vừa gửi (tối đa 3). Riêng tao_catalog_tu_anh_chup dùng được MỌI ảnh đính kèm, luu_logo và tim_logo_giong cũng vậy, vì bạn ghi số ảnh cho từng logo.",
   "- Người trong nhóm hay gửi CẢ LOẠT ảnh logo rồi mới nhắn một lệnh cho tất cả, hoặc chụp nhiều logo trong một ảnh. Trước khi chọn lệnh, đếm xem các ảnh đính kèm có BAO NHIÊU logo khác nhau (cùng một logo chụp nhiều lần chỉ tính một). Lệnh của họ nói về cả loạt ảnh (\"các logo này\", \"mấy cái trên\", \"làm hết\") hoặc về một ảnh có nhiều logo thì làm cho ĐỦ các logo đó bằng tao_catalog_tu_anh_chup (họ chỉ nhờ LƯU thì luu_logo), không làm riêng Ảnh 1.",
   '- Họ CHỈ nhờ LƯU logo ("lưu lại logo này", "lưu các logo này vào thư mục khách", "đây là logo mẫu của khách, em lưu lại") mà không nhờ làm catalog hay ảnh nào: luu_logo, liệt kê ĐỦ các logo của khách trong các ảnh đính kèm, kể cả nhiều logo trong một ảnh. Không tự làm thêm catalog: mỗi catalog tốn nhiều lượt và ảnh gửi vào nhóm không rút lại được. Về sau họ bảo làm catalog cho các logo ĐÃ LƯU (mạch việc có tin trợ lý báo đã lưu kèm tên từng logo) thì dùng tao_catalog với logos = đúng các tên đó, không tách lại từ ảnh.',
   '- Họ HỎI mẫu trong ảnh đã có chưa ("mẫu này có catalog chưa nhỉ", "logo này mình làm chưa"): tim_logo_giong, để hệ thống so ảnh với các logo đã lưu. Đây là câu hỏi, không phải lệnh làm mới: đừng tạo catalog, đừng hỏi ngược họ là mẫu nào, đừng chuyển cho trợ lý thường (trợ lý đó không nhìn được ảnh).',
   "- Ảnh CHỤP một logo thật thường dính thứ không thuộc logo: tấm nhựa trong hay miếng lót cắt thừa quanh logo, mặt bàn, bìa sổ có chữ, tay người, bóng đổ, vệt loá. Lệnh dùng nguyên ảnh làm logo (tao_catalog) sẽ vẽ cả những thứ đó vào sản phẩm. Gặp ảnh như vậy thì dùng tao_catalog_tu_anh_chup và ghi rõ từng thứ phải bỏ.",
   `- Không có ảnh đính kèm = hệ thống không có ảnh nào để dùng. Lệnh cần ảnh mới thì ${CONTROL_TOOLS.ask}, nhờ họ gửi ảnh vào nhóm (hoặc bấm trả lời vào ảnh đã gửi) rồi tag trợ lý. Việc dùng logo ĐÃ CÓ trong hệ thống, logo của thư mục khách, hoặc lượt ảnh trợ lý đã gửi thì không cần ảnh mới.`,
   `- Ảnh hệ thống sẽ lấy KHÔNG phải ảnh họ đang nói tới (họ nói "logo này" mà Ảnh 1 là ảnh một chiếc áo) → không gọi lệnh tạo ảnh; ${CONTROL_TOOLS.ask}, nhờ họ bấm trả lời vào đúng ảnh rồi tag trợ lý.`,
+  '- CÁCH ĐIỆU theo ẢNH MẪU: vừa ra lệnh cách điệu xong mà họ gửi ảnh mẫu kèm "ý tôi là thế này", "làm như vầy cơ" thì gọi LẠI đúng lệnh vừa rồi (cùng số mẫu hay mã chất liệu, cùng so_kieu) với anh_mau = true. Nhìn ảnh mẫu để điền cach: cùng một hình đứng một mình, mỗi mẫu xẻ bên trong một khác = "ben_trong"; hình nằm trên tấm, nhãn, khung = "tam_nen".',
   "- Họ muốn dùng logo ĐÃ CÓ (nêu tên thương hiệu, hoặc hồ sơ thư mục khách có logo đó) thì điền tham số logo, để hệ thống không lấy nhầm ảnh đính kèm làm logo mới.",
   '- LOGO GỐC: người của xưởng đánh dấu một logo là logo gốc của thương hiệu (hồ sơ thư mục khách ghi "LOGO GỐC"). Họ nhờ làm gì cho thương hiệu đó (theo mẫu, catalog, gắn lên sản phẩm) mà chỉ nêu tên thương hiệu, không chỉ đích danh bản nào: điền logo = đúng tên đó và gọi lệnh ngay, KHÔNG hỏi họ chọn biến thể. Đánh dấu hay bỏ đánh dấu logo gốc ("đây là logo gốc của Gió", "đặt logo này làm logo gốc", "bỏ logo gốc của Gió"): dat_logo_goc.',
   "- Ảnh gửi đã lâu (ghi ở nhãn của ảnh) vẫn dùng được: hệ thống tự hỏi xác nhận khi ảnh cũ, bạn không cần hỏi thay.",
@@ -214,6 +215,7 @@ export function buildBrief(input: BriefInput): { before: string; after: string }
     lines.push(`- VỪA CÓ CATALOG CỦA ${f.recentCatalogBrands.length} LOGO, mỗi logo một catalog đánh số mẫu RIÊNG: ${f.recentCatalogBrands.map((n) => `"${n}"`).join(", ")}. Họ chọn mẫu theo số thì phải biết là của logo nào (tham số logo của tao_thiet_ke_tu_catalog); dòng catalog gần nhất ở trên chỉ nói về catalog làm sau cùng.`);
   }
   lines.push(f.lastBatch ? `- LƯỢT ẢNH GẦN NHẤT trợ lý đã gửi vào nhóm: ${f.lastBatch}.` : "- Trợ lý chưa gửi lượt ảnh nào vào nhóm này gần đây.");
+  lines.push(...runningLine(f));
   lines.push(`- Trang mẫu đang có: ${f.sheetNames.length ? f.sheetNames.map((n) => `"${n}"`).join(", ") : "(chưa có)"}.`);
   lines.push(f.pending ? `- ĐANG CHỜ XÁC NHẬN: ${f.pending}` : "- Không có việc nào đang chờ xác nhận.");
   if (f.knownRefs.length) lines.push(`- MÃ ĐÃ BIẾT: ${f.knownRefs.join("; ")}.`);

@@ -48,7 +48,7 @@ describe("bản khai khớp với lệnh thật ở tools.ts", () => {
   it("bộ đọc mã nguồn đọc đúng tham số của lệnh viết một dòng, viết nhiều dòng và lệnh không tham số", () => {
     expect(schemaKeys("tao_theo_lich_su")).toEqual(["khach", "logo", "san_pham", "so_phuong_an", "ghi_chu"]);
     expect(schemaKeys("tao_catalog")).toEqual(["logo", "logos", "khach", "thuong_hieu", "kieu", "trang_mau"]);
-    expect(schemaKeys("tao_thiet_ke_tu_catalog")).toEqual(["chon", "logo", "logos", "ma", "san_pham", "y_tuong", "so_phuong_an", "so_kieu", "ghi_chu"]);
+    expect(schemaKeys("tao_thiet_ke_tu_catalog")).toEqual(["chon", "logo", "logos", "ma", "san_pham", "y_tuong", "so_phuong_an", "so_kieu", "cach", "anh_mau", "ghi_chu"]);
     // tham số lồng nhau (từng logo trong logos) không tính là tham số cấp một
     expect(schemaKeys("tao_catalog_tu_anh_chup")).toEqual(["logos", "khach", "kieu", "trang_mau"]);
     expect(schemaKeys("xac_nhan")).toEqual([]);
@@ -134,6 +134,29 @@ describe("catalog từ ảnh chụp (D202): nhiều ảnh, nhiều logo trong m�
     expect(CREATE_TOOLS.has(tool.name)).toBe(true);
     expect(TOOL_CAPABILITY[tool.name]).toBe("IMAGES");
     expect(source).toMatch(/SIGHT_TOOLS: ReadonlySet<string> = new Set\(\["tao_catalog_tu_anh_chup"\]\)/);
+  });
+});
+
+describe("phát triển thêm ý tưởng từ mẫu đã gửi (D218)", () => {
+  const meta = (name: string) => IMAGE_MANIFEST.find((t) => t.name === name)!._meta;
+
+  it("là lệnh tạo ảnh, dặn gọi một lần với tổng số ý tưởng", () => {
+    const tool = IMAGE_MANIFEST.find((t) => t.name === "phat_trien_mau")!;
+    expect(CREATE_TOOLS.has(tool.name)).toBe(true);
+    expect(TOOL_CAPABILITY[tool.name]).toBe("IMAGES");
+    // "tiếp tục đi" không kèm số cũng chạy được (D220)
+    expect(tool.inputSchema.required ?? []).toEqual([]);
+    expect(tool._meta.vi_du.some((v) => v.noi.endsWith("tiếp tục đi") && Object.keys(v.goi).length === 0)).toBe(true);
+    expect(tool._meta.khong_dung.join(" | ")).toContain("tien_do");
+    expect(tool.inputSchema.properties.so_kieu.description).toContain("BỎ TRỐNG: hệ thống làm bằng lượt trước");
+    expect(tool.inputSchema.properties.so_kieu.description).toMatch(/TỔNG số ý tưởng.*Gọi MỘT lần/);
+    expect(tool._meta.vi_du[0].goi).toEqual({ mau: [1, 8], so_kieu: 20 });
+  });
+
+  it("hai lệnh dễ nhầm chỉ qua lại cho nhau: chỉ khen thì lưu yêu thích, xin làm thêm thì phát triển mẫu", () => {
+    expect(meta("phat_trien_mau").khong_dung.join(" | ")).toContain("luu_yeu_thich");
+    expect(meta("luu_yeu_thich").khong_dung.join(" | ")).toContain("phat_trien_mau");
+    expect(meta("tao_thiet_ke_tu_catalog").khong_dung.join(" | ")).toContain("phat_trien_mau");
   });
 });
 

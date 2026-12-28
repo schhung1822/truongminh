@@ -15,6 +15,8 @@ import { PLAN_MARKER, POST_MARKER } from "@/lib/zalo/care-plan";
 import { IDEAS_MARKER } from "@/lib/design/ideas";
 import { STYLIZE_MARKER } from "@/lib/design/stylize";
 import { LEARN_STYLE_MARKER } from "@/lib/design/stylize-learn";
+import { SENT_BACK_MARKER } from "@/lib/zalo/agent/continue-from";
+import { SAMPLE_WAY_MARKER } from "@/lib/zalo/agent/sample-way";
 
 /**
  * Chat AI qua kie.ai (kiểu OpenAI: POST {KIE_API_BASE}/{model}/v1/chat/completions, "Authorization: Bearer <key>").
@@ -234,9 +236,17 @@ export class MockChat implements ChatProvider {
     // không nháy) bọc thẻ như model thật hay làm, để thử luôn bước vớt của bộ đọc
     if (sys.includes(STYLIZE_MARKER)) {
       const usr = input.messages.find((m) => m.role === "user")?.content.map((p) => (p.type === "text" ? p.text : "")).join(" ") ?? "";
-      const want = Number(/đề xuất đúng (\d+) kiểu cách điệu/.exec(usr)?.[1] ?? 4);
+      const want = Number(/nghĩ ra đúng (\d+) (?:ý tưởng cách điệu|cách xẻ bên trong)/.exec(usr)?.[1] ?? 4);
+      const inside = usr.includes("cách xẻ bên trong");
+      // ý đã có thì đánh số tiếp, để mỗi lượt hỏi ra tên khác nhau như AI thật
+      const had = (/ĐÃ LÀM CHO LOGO NÀY RỒI[^\n]*\n((?:- [^\n]*\n?)*)/.exec(usr)?.[1] ?? "").split("\n").filter(Boolean).length;
       const cut = usr.includes("(hàng cắt)");
-      const all = cut
+      const all = inside
+        ? [
+            ["Sọc chéo", "Thân xẻ sọc chéo đều.", `The body carries even diagonal ${cut ? "cut-through slots" : "engraved lines"}; small features stay solid.`],
+            ["Vảy lượn", "Thân xẻ vảy lượn theo dáng.", `Rows of curved scale-like ${cut ? "cut-through slots" : "engraved lines"} follow the body; small features stay solid.`],
+          ]
+        : cut
         ? [
             ["Cắt ôm sát", "Cắt rời đúng theo hình logo.", "A single flat layer of the FRONT material cut out exactly along the logo's own silhouette."],
             ["Nền cắt thủng", "Logo cắt thủng trên tấm nền bo góc.", "One rounded base sheet of the FRONT material with the logo cut out of it as openings, stencil style."],
@@ -249,9 +259,13 @@ export class MockChat implements ChatProvider {
             ["Đường bao kép", "Chỉ khắc hai nét bao song song.", "The logo drawn only by two fine parallel engraved contour lines showing the BACK material; interiors untouched."],
             ["Vân sọc", "Biểu tượng có vân sọc khắc thưa.", "Sparse fine diagonal hatch lines engraved inside the symbol only; lettering stays solid FRONT material."],
           ];
-      const styles = all.slice(0, want).map(([name, desc, prompt]) => `{name: ${JSON.stringify(`(Mock) ${name}`)}, desc: ${JSON.stringify(desc)}, prompt: ${JSON.stringify(prompt)}}`);
+      const styles = Array.from({ length: want }, (_, i) => [...all[i % all.length], had + i + 1] as const).map(([name, desc, prompt, n]) => `{huong: ${JSON.stringify(`dáng giả ${n}`)}, name: ${JSON.stringify(`(Mock) ${name} ${n}`)}, desc: ${JSON.stringify(desc)}, prompt: ${JSON.stringify(prompt)}}`);
       return { text: `<text preserveWhitespace>{JSON.stringify({summary: "(Mock) Logo nét đậm, hợp khắc nét mảnh.", styles: [${styles.join(", ")}]},null,2)}</text>`, promptTokens: 40, completionTokens: 80 };
     }
+    // Ảnh mẫu khách gửi khoe phần bên trong hay tấm nền (D219): bản giả luôn trả lời "bên trong"
+    if (sys.includes(SAMPLE_WAY_MARKER)) return { text: "<escape>TRONG</escape>", promptTokens: 20, completionTokens: 2 };
+    // Ảnh khách gửi lại rồi bảo "tiếp tục đi" (D220): bản giả luôn trả lời là ảnh của nơi khác
+    if (sys.includes(SENT_BACK_MARKER)) return { text: "<escape>NGOAI</escape>", promptTokens: 20, completionTokens: 2 };
     // Rút bài học của nhóm (D152): trả vài gạch đầu dòng giả, bọc thẻ như model thật hay làm để thử cả bộ đọc
     if (sys.includes(LEARN_MARKER)) {
       const usr = input.messages.find((m) => m.role === "user")?.content.map((p) => (p.type === "text" ? p.text : "")).join(" ") ?? "";

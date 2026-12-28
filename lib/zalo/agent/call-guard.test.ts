@@ -49,6 +49,38 @@ describe("một yêu cầu cách điệu là một lệnh (D217)", () => {
     expect(joinStylizeCalls(calls)).toEqual(calls.map((c) => ({ args: c.args })));
   });
 
+  it("phát triển từ mẫu đã gửi (D218): chia nhỏ thì gộp, mẫu gốc khác thì để nguyên", () => {
+    const dev = (so_kieu: number, mau: number[]) => ({ name: "phat_trien_mau", args: { mau, so_kieu } });
+    const r = joinStylizeCalls([dev(10, [1, 8]), dev(10, [1, 8]), dev(4, [3])]);
+    expect(r[0].args.so_kieu).toBe(20);
+    expect(r[1].into).toBe(0);
+    expect(r[2].into).toBeUndefined();
+  });
+
+  it("tiếp tục đi không nói số lượng (D220): gọi lặp thì bỏ lời gọi sau, không cộng số; bước sau gọi thêm thì chặn", () => {
+    const go = (args: Record<string, unknown> = {}) => ({ name: "phat_trien_mau", args });
+    const r = joinStylizeCalls([go(), go()]);
+    expect(r[0].args).toEqual({});
+    expect(r[1].into).toBe(0);
+    expect(joinStylizeCalls([go({ so_kieu: 6 }), go()])[0].args).toEqual({ so_kieu: 6 });
+    const { check, add } = stylizeLedger();
+    expect(check("phat_trien_mau", {})).toBeNull();
+    add("phat_trien_mau", {});
+    expect(check("phat_trien_mau", {})).toContain("Chưa chạy");
+    expect(check("phat_trien_mau", { mau: [3] })).toBeNull();
+  });
+
+  it("kiểu đổi bên trong logo và kiểu tấm quanh logo là hai việc khác nhau (D219)", () => {
+    const [a, b] = joinStylizeCalls([pick(8, { cach: "ben_trong" }), pick(4, { cach: "tam_nen" })]);
+    expect([a.into, b.into]).toEqual([undefined, undefined]);
+    const same = joinStylizeCalls([pick(12, { cach: "ben_trong", anh_mau: true }), pick(8, { cach: "bên trong", anh_mau: true })]);
+    expect(same[0].args.so_kieu).toBe(20);
+    expect(same[1].into).toBe(0);
+    const { check, add } = stylizeLedger();
+    add("tao_thiet_ke_tu_catalog", pick(20).args);
+    expect(check("tao_thiet_ke_tu_catalog", pick(8, { cach: "ben_trong" }).args)).toBeNull();
+  });
+
   it("gọi thêm ở bước sau cho cùng logo và chất liệu: quá 20 thì chặn, chưa quá thì chạy, chất liệu khác không tính chung", () => {
     const { check, add } = stylizeLedger();
     const run = (n: number, over?: Record<string, unknown>) => [pick(n, over).name, pick(n, over).args] as const;

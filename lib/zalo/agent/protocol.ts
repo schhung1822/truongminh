@@ -109,6 +109,11 @@ export type PromptFacts = {
   recentCatalogBrands?: string[];
   /** lượt ảnh gần nhất bot ĐÃ GỬI vào cuộc chat có gì để chọn theo số, ví dụ "mẫu cách điệu số 1 đến 8" (D190); null = chưa gửi lượt nào */
   lastBatch?: string | null;
+  /**
+   * Số việc tạo ảnh ĐANG CHẠY của cuộc chat (D220). Mạch việc chỉ có lời nhận "Đang làm 20 mẫu, xong em gửi lại", không có lúc gửi xong,
+   * nên thiếu dòng này AI tưởng lượt cũ còn chạy và trả lời "tiếp tục đi" bằng "em đang làm". Bỏ trống = không biết.
+   */
+  runningTasks?: number;
   /** tên các trang mẫu (bộ chất liệu lập sẵn) đang bật */
   sheetNames: string[];
   /** việc đang chờ người ra lệnh xác nhận, viết thành một câu; null = không có */
@@ -122,6 +127,12 @@ export type PromptFacts = {
   /** ngày giờ hiện tại, viết cho người đọc */
   now: string;
 };
+
+/** Việc tạo ảnh đang chạy hay không, viết cho AI trợ lý (dùng chung với bước phân tích và chế độ trò chuyện). */
+export function runningLine(f: Pick<PromptFacts, "runningTasks">): string[] {
+  if (f.runningTasks === undefined) return [];
+  return [f.runningTasks > 0 ? `- Đang chạy ${f.runningTasks} việc tạo ảnh, ảnh của việc đó CHƯA gửi.` : '- KHÔNG có việc tạo ảnh nào đang chạy hay chờ gửi: các lời "đang làm", "xong em gửi" ở những tin trước là của việc đã kết thúc.'];
+}
 
 /**
  * Lời dặn chỉ gồm các lệnh mà BOT NÀY, với NGƯỜI NÀY, ở CUỘC CHAT NÀY được chạy (D138: vai trò của bot, quyền của người ra
@@ -173,6 +184,7 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
   if (tools.some((t) => t.usage.includes("y_tuong"))) {
     extra.push(
       'Họ chọn chất liệu để thiết kế ("ảnh 4 số 4", "thiết kế số 2 và 5", "cách điệu", "làm vài mẫu", "cho vài ý tưởng") mà KHÔNG nêu tên một sản phẩm: ra lệnh thiết kế ngay, bỏ trống cả san_pham lẫn y_tuong. Chương trình tự CÁCH ĐIỆU: giữ nguyên logo và chất liệu, vẽ vài kiểu khắc / cắt khác nhau trong một ảnh. Không hỏi lại họ muốn sản phẩm gì, không tự nghĩ tên sản phẩm.',
+      'Cách điệu mà họ dặn giữ nguyên hình logo, chỉ đổi cắt xẻ / khắc BÊN TRONG hình, không thêm tấm nền: cach="ben_trong" (nói rõ muốn tấm, nhãn, khung quanh logo: "tam_nen"; không nói: bỏ trống). Họ gửi hay reply vào ẢNH MẪU của nơi khác và muốn cách điệu theo phong cách đó: anh_mau=true. Vừa cách điệu xong mà họ gửi ảnh mẫu kèm "ý tôi là thế này", "làm như vầy cơ": ra LẠI đúng lệnh vừa rồi (cùng số mẫu hay mã chất liệu, cùng so_kieu) với anh_mau=true, chép lời dặn trước đó vào ghi_chu. Bạn không nhìn được ảnh: không rõ kiểu nào thì bỏ trống cach, chương trình tự xem ảnh rồi hỏi nếu cần.',
       'Chỉ khi họ hỏi gợi ý SẢN PHẨM mà không nói cách điệu ("chất liệu này làm được sản phẩm gì đẹp", "gợi ý vài sản phẩm phù hợp") mới ra lệnh thiết kế với "y_tuong": true và bỏ trống san_pham: chương trình tự đề xuất sản phẩm theo đúng chất liệu rồi tự báo.',
     );
   }
@@ -185,6 +197,13 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
   if (has("luu_yeu_thich")) {
     extra.push(
       'Thư mục YÊU THÍCH của khách: họ bảo lưu / thêm mẫu vào yêu thích, hoặc LƯỢT ẢNH GẦN NHẤT là ảnh cách điệu hay ảnh thiết kế mà họ nói thích, ưng, chốt mẫu nào ("thích mẫu 3", "khách ưng số 2 và 5", "chốt mẫu này"): lệnh luu_yeu_thich với đúng các số họ nói, kể cả khi số đó không nằm trong lượt ảnh ấy (chương trình tự đối chiếu số rồi tự báo, đừng đổi sang lệnh thiết kế). Lượt ảnh gần nhất là CATALOG mà họ chỉ nhắn số hay nói ưng số nào thì vẫn là chọn chất liệu để thiết kế; khi đó chỉ dùng luu_yeu_thich nếu họ nói rõ "yêu thích" hoặc "lưu lại".',
+    );
+  }
+  // phát triển tiếp từ mẫu cách điệu đã gửi (D218)
+  if (has("phat_trien_mau")) {
+    extra.push(
+      'Họ chọn mẫu trên ảnh CÁCH ĐIỆU rồi xin làm THÊM từ mẫu đó ("ưng mẫu 1 và 8, thêm 20 ý tưởng từ 2 mẫu đó", "làm thêm vài kiểu giống mẫu 3"): lệnh phat_trien_mau với mau = các số họ nói và so_kieu = tổng số ý tưởng họ xin, gọi MỘT lần. Không dùng luu_yeu_thich hay tao_thiet_ke cho lời này.',
+      'LƯỢT ẢNH GẦN NHẤT (hoặc ảnh họ đang reply) là ảnh cách điệu em đã gửi mà họ nói "tiếp tục đi", "làm tiếp đi", "tiếp đi", "thêm nữa đi", "tiếp tục theo mẫu này đi": là xin làm TIẾP, ra lệnh phat_trien_mau NGAY, không hỏi lại. Đó không phải hỏi tiến độ: tien_do chỉ khi họ HỎI ("xong chưa", "tới đâu rồi"). Họ không nói số mẫu thì BỎ TRỐNG mau: chương trình tự biết từ ảnh họ reply, ảnh họ vừa gửi (kể cả ảnh có khoanh số), hoặc mẫu họ đã khen; tuyệt đối không lấy số chất liệu hay số của lệnh cũ điền vào. Vừa khen mẫu số mấy ở lời ngay trước thì mau = đúng các số đó. Họ không nói số lượng thì BỎ TRỐNG so_kieu: chương trình làm bằng lượt trước. Trừ khi đang có việc chờ xác nhận, hoặc em vừa hỏi họ hay vừa nói còn việc chưa làm: khi đó "tiếp đi" là nói việc ấy.',
     );
   }
   // lưu logo vào thư mục khách mà không làm catalog (D209): model này không nhìn được ảnh nên để chương trình lưu nguyên ảnh vừa gửi
@@ -273,6 +292,7 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
         : `- Catalog gần nhất của cuộc chat này có ${f.lastCatalogImages} ảnh, mỗi ảnh đánh số riêng (chọn theo "ảnh N số M").`
       : "- Cuộc chat này chưa có catalog nào do bot làm.",
     ...(has("luu_yeu_thich") && f.lastBatch ? [`- LƯỢT ẢNH GẦN NHẤT em đã gửi vào cuộc chat này: ${f.lastBatch}.`] : []),
+    ...runningLine(f),
     `- Trang mẫu đang có: ${f.sheetNames.length ? f.sheetNames.map((n) => `"${n}"`).join(", ") : "(chưa có)"}.`,
     f.pending ? `- ĐANG CHỜ XÁC NHẬN: ${f.pending}` : "- Không có việc nào đang chờ xác nhận.",
     ...(f.lastQuote ? [`- BẢNG GIÁ VỪA TÍNH, chưa lưu: ${f.lastQuote}. Họ bảo lưu thì lệnh luu_bao_gia.`] : []),

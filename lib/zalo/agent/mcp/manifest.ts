@@ -13,7 +13,7 @@
  *
  * File thuần (không đụng CSDL, không gọi mạng), dùng được ở cả trang quản trị để hiện bản khai cho quản trị viên đọc.
  */
-import { MAX_STYLES } from "@/lib/design/stylize";
+import { MAX_SAMPLES, MAX_STYLES } from "@/lib/design/stylize";
 
 /** Lược đồ JSON của một tham số (đủ dùng cho bản khai; không dùng ràng buộc số hay độ dài, máy chủ tự kiểm bằng zod ở tools.ts). */
 export type JsonProp = {
@@ -73,6 +73,18 @@ const SAN_PHAM = str('MỘT sản phẩm cụ thể họ nêu ("móc khóa", "te
 const Y_TUONG = bool("true CHỈ khi họ xin gợi ý SẢN PHẨM phù hợp với chất liệu; khi đó bỏ trống san_pham.");
 const SO_KIEU = int(`Cách điệu: số kiểu cho MỖI chất liệu, 2 đến ${MAX_STYLES}, mặc định 4 ("10 mẫu", "20 ý tưởng" thì điền số đó). Gọi MỘT lần với đủ số họ xin, kể cả khi quá ${MAX_STYLES} (hệ thống tự giới hạn và báo họ); đừng chia thành nhiều lời gọi.`);
 const GHI_CHU_THIET_KE = str('Ý về kiểu dáng hoặc ngành hàng họ nói thêm ("sang trọng", "tối giản", "hãng cà phê", "có khung tròn").');
+
+/** Hai kiểu cách điệu và ảnh mẫu khách gửi để làm theo phong cách (D219). */
+const CACH: JsonProp = {
+  type: "string",
+  enum: ["ben_trong", "tam_nen"],
+  description:
+    'Kiểu CÁCH ĐIỆU. "ben_trong" = giữ nguyên hình dáng logo, KHÔNG có tấm nền, chỉ đổi cách cắt / khắc BÊN TRONG hình: khi họ nói "không thay đổi hình thức logo, chỉ thay đổi cắt xẻ bên trong", "giữ nguyên dáng con gà", "không thêm khung / tấm nền"; hoặc ảnh mẫu họ gửi cho thấy cùng một hình đứng một mình, mỗi mẫu chỉ khác đường cắt, sọc, vảy, mảng đặc rỗng ở trong. "tam_nen" = thiết kế tấm, nhãn, khung quanh logo: khi họ nói rõ muốn vậy, hoặc ảnh mẫu là logo nằm trên các tấm. Họ không nói và không có ảnh mẫu, hoặc nhìn ảnh mẫu vẫn không rõ: bỏ trống.',
+};
+const ANH_MAU = bool(
+  "true khi họ gửi (hoặc đang reply vào) ẢNH MẪU của nơi khác và muốn cách điệu theo PHONG CÁCH ảnh đó: hệ thống tự lấy ảnh họ reply, không thì mọi ảnh mẫu họ vừa gửi (tối đa 3, một ảnh có thể là bảng nhiều mẫu nhỏ). Ghi loại các ảnh đó là MAU_THAM_CHIEU ở phan_tich.anh, kể cả khi ảnh là bảng các logo của hãng khác.",
+);
+const THEO_ANH_MAU = 'Vừa ra lệnh cách điệu xong, họ gửi ảnh mẫu để nói rõ ý ("ý tôi là thế này", "làm như vầy cơ"): gọi LẠI đúng lệnh vừa rồi (cùng chất liệu, cùng so_kieu, chép lại lời dặn cũ vào ghi_chu) với anh_mau = true và cach theo ảnh mẫu';
 
 /** Các logo bước phân tích NHÌN THẤY trong ảnh đính kèm: khuôn chung của tao_catalog_tu_anh_chup (D202) và luu_logo (D209). */
 const PHOTO_LOGOS: JsonProp = {
@@ -359,6 +371,8 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
         san_pham: SAN_PHAM,
         y_tuong: Y_TUONG,
         so_kieu: SO_KIEU,
+        cach: CACH,
+        anh_mau: ANH_MAU,
         so_phuong_an: int("Đặt lên sản phẩm: số ảnh cho mỗi chất liệu, mặc định 2."),
         ghi_chu: GHI_CHU_THIET_KE,
       },
@@ -368,21 +382,66 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
     _meta: {
       nhom: "tao_anh",
       ton_luot: "Cách điệu: mỗi chất liệu một ảnh cho mỗi 4 kiểu. Đặt lên sản phẩm: số chất liệu x so_phuong_an.",
-      can_anh: "Không cần ảnh mới. Cần cuộc chat ĐÃ CÓ catalog do trợ lý làm (xem dòng catalog gần nhất trong bối cảnh).",
-      khi_dung: ['Sau catalog, họ nhắn số: "số 3 và 14", "lấy mẫu 5", "ảnh 2 số 4", "thiết kế số 7 làm móc khóa", "khách chọn 2, 9"', "Lượt ảnh gần nhất trợ lý gửi là CATALOG và họ nói ưng / chọn số nào"],
+      can_anh: "Không cần ảnh mới, trừ khi anh_mau = true (ảnh mẫu họ gửi hoặc reply). Cần cuộc chat ĐÃ CÓ catalog do trợ lý làm (xem dòng catalog gần nhất trong bối cảnh).",
+      khi_dung: ['Sau catalog, họ nhắn số: "số 3 và 14", "lấy mẫu 5", "ảnh 2 số 4", "thiết kế số 7 làm móc khóa", "khách chọn 2, 9"', "Lượt ảnh gần nhất trợ lý gửi là CATALOG và họ nói ưng / chọn số nào", THEO_ANH_MAU],
       khong_dung: [
         "Vừa có catalog của NHIỀU logo (xem bối cảnh) mà họ chỉ nói số, không reply vào ảnh catalog nào và không rõ của logo nào: hoi_lai, nêu tên các logo để họ chọn một, hoặc chọn tất cả (mỗi catalog đánh số mẫu riêng)",
         "Cuộc chat chưa có catalog: tao_catalog trước, hoặc tao_thiet_ke nếu họ nêu mã chất liệu",
-        'Lượt ảnh gần nhất là ảnh CÁCH ĐIỆU hay ảnh THIẾT KẾ mà họ nói thích / ưng / chốt mẫu số mấy: đó là lưu yêu thích (luu_yeu_thich), không phải chọn chất liệu',
+        'Lượt ảnh gần nhất là ảnh CÁCH ĐIỆU hay ảnh THIẾT KẾ mà họ nói thích / ưng / chốt mẫu số mấy: đó là lưu yêu thích (luu_yeu_thich), không phải chọn chất liệu; xin thêm ý tưởng từ mẫu đó thì là phat_trien_mau',
         'Họ muốn GẮN mẫu số mấy lên sản phẩm ("gắn mẫu 3 lên áo này"): gan_logo_len_san_pham',
       ],
       vi_du: [
         { noi: "số 3 và 14", goi: { chon: [{ anh: null, o: [3, 14] }] } },
         { noi: "mẫu 7 làm móc khóa, 3 phương án", goi: { chon: [{ anh: null, o: [7] }], san_pham: "móc khóa", so_phuong_an: 3 } },
         { noi: "số 5 cho 8 kiểu, phong cách tối giản", goi: { chon: [{ anh: null, o: [5] }], so_kieu: 8, ghi_chu: "tối giản" } },
+        { noi: "số 31 cách điệu 12 mẫu, không thay đổi hình thức logo con gà, chỉ thay đổi cắt xẻ bên trong", goi: { chon: [{ anh: null, o: [31] }], so_kieu: 12, cach: "ben_trong", ghi_chu: "giữ nguyên hình con gà, chỉ đổi cắt xẻ bên trong" } },
+        { noi: "(gửi một bảng mẫu của hãng khác: cùng một con đại bàng, mỗi mẫu xẻ bên trong một kiểu; ngay trước đó trợ lý vừa làm số 31, 12 mẫu) ý tôi là thế này", goi: { chon: [{ anh: null, o: [31] }], so_kieu: 12, cach: "ben_trong", anh_mau: true, ghi_chu: "chỉ đổi cắt xẻ bên trong" } },
         { noi: "(vừa có catalog của hai logo) logo khiên lấy số 2 và 6", goi: { chon: [{ anh: null, o: [2, 6] }], logo: "Sey Active khiên" } },
         { noi: '(reply vào một ảnh catalog; mục đang trả lời ghi đó là catalog của logo "Sey.Active chữ ký") cách điệu vài mẫu số 50 đi', goi: { chon: [{ anh: null, o: [50] }], logo: "Sey.Active chữ ký" } },
         { noi: '(trợ lý vừa hỏi số 50 của logo nào, họ đáp) làm cả 2 đi', goi: { chon: [{ anh: null, o: [50] }], logos: ["Sey Active nhãn chữ nhật", "Sey.Active chữ ký"] } },
+      ],
+    },
+  },
+  {
+    name: "phat_trien_mau",
+    title: "Làm tiếp ảnh cách điệu đã gửi",
+    description: `Họ chọn vài mẫu trên ảnh CÁCH ĐIỆU trợ lý đã gửi rồi xin THÊM ý tưởng từ chính các mẫu đó, hoặc chỉ nói "tiếp tục đi": hệ thống tự lấy logo và chất liệu của lượt đó, cho AI thiết kế xem ảnh từng mẫu rồi nghĩ ra các mẫu mới cùng họ với chúng. Tối đa ${MAX_SAMPLES} mẫu gốc một lần. Số mẫu tính theo lượt ảnh họ đang reply vào; không reply thì theo lượt gửi gần nhất.`,
+    inputSchema: obj(
+      {
+        mau: intList(
+          "Các số in trên ảnh cách điệu họ chọn làm gốc: số họ nói, hoặc số ở các ô họ KHOANH / đánh dấu trên ảnh họ gửi lại (đọc đúng số in ở góc ô). Họ không chỉ mẫu nào thì BỎ TRỐNG, hệ thống tự lấy: các mẫu trên đúng ảnh họ reply, không thì các mẫu họ đã khen, không có nữa thì làm thêm ý mới cho đúng logo và chất liệu đó. Không điền số chất liệu của lệnh cũ.",
+        ),
+        so_kieu: int(`TỔNG số ý tưởng mới họ xin, 2 đến ${MAX_STYLES} ("thêm 20 ý tưởng từ 2 mẫu đó" thì điền 20, không nhân hay chia theo số mẫu gốc; "vài kiểu" là 4). Họ không nói số lượng thì BỎ TRỐNG: hệ thống làm bằng lượt trước. Gọi MỘT lần với đủ các mẫu gốc.`),
+        chat_lieu: strList("Mã chất liệu, CHỈ khi họ bảo làm trên chất liệu khác với mẫu gốc."),
+        thuong_hieu: str("Chỉ khi họ nói kèm tên thương hiệu."),
+        phien: str("Mã P khi nói về ảnh của một phiên cũ."),
+        cach: { ...CACH, description: `Chỉ điền khi họ muốn mẫu mới KHÁC kiểu mẫu gốc (bỏ trống = cùng kiểu). ${CACH.description}` },
+        anh_mau: ANH_MAU,
+        ghi_chu: str('Họ dặn thêm về kiểu dáng ("tối giản hơn", "giữ viền của mẫu 1").'),
+      },
+      [],
+    ),
+    annotations: CREATES,
+    _meta: {
+      nhom: "tao_anh",
+      ton_luot: "Mỗi chất liệu một ảnh cho mỗi 4 mẫu mới.",
+      can_anh: "Không cần ảnh mới; dùng số trên ảnh cách điệu trợ lý đã gửi. Họ gửi lại ảnh đó có khoanh số thì đọc số; họ gửi ảnh của nơi khác để theo thì anh_mau=true.",
+      khi_dung: ['Lượt ảnh đang nói tới là ảnh CÁCH ĐIỆU và họ xin làm thêm từ mẫu đã chọn: "ưng mẫu 1 và 8, thêm 20 ý tưởng từ 2 mẫu đó đi", "làm thêm vài kiểu giống mẫu 3", "phát triển tiếp mẫu 5"', 'Vừa gửi xong ảnh cách điệu mà họ nói "tiếp tục đi", "làm tiếp đi", "tiếp đi", "thêm nữa đi" (có hay không reply, có hay không kèm ảnh): làm luôn, không hỏi lại mẫu nào hay bao nhiêu'],
+      khong_dung: [
+        'Họ HỎI đã xong chưa, tới đâu rồi: tien_do',
+        'Đang có việc chờ xác nhận, hoặc trợ lý vừa nói còn việc chưa làm mà họ đáp "làm tiếp đi": là nói việc ấy',
+        'Họ chỉ nói ưng / thích / chốt mẫu mà không xin làm thêm: luu_yeu_thich',
+        "Họ xin cách điệu trên chất liệu hay logo KHÁC với lượt đã gửi mà không dựa vào mẫu nào: tao_thiet_ke, tao_thiet_ke_tu_catalog",
+        "Các số là số chất liệu trên CATALOG: tao_thiet_ke_tu_catalog",
+        "Họ muốn gắn mẫu đó lên sản phẩm: gan_logo_len_san_pham",
+      ],
+      vi_du: [
+        { noi: "tôi ưng mẫu 1 và 8, thêm 20 ý tưởng từ 2 mẫu đó đi", goi: { mau: [1, 8], so_kieu: 20 } },
+        { noi: "làm thêm 6 kiểu giống mẫu 3 nhưng tối giản hơn", goi: { mau: [3], so_kieu: 6, ghi_chu: "tối giản hơn" } },
+        { noi: "(vừa gửi 20 mẫu) 1, 5, 8 tiếp tục đi", goi: { mau: [1, 5, 8] } },
+        { noi: "(reply vào một ảnh cách điệu, hoặc nói trống không) tiếp tục đi", goi: {} },
+        { noi: "(gửi lại ảnh cách điệu có khoanh ô số 3 và 7) tiếp tục đi", goi: { mau: [3, 7] } },
+        { noi: "(gửi ảnh mẫu của nơi khác) tiếp tục theo mẫu này đi", goi: { anh_mau: true } },
       ],
     },
   },
@@ -398,6 +457,8 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
         san_pham: SAN_PHAM,
         y_tuong: Y_TUONG,
         so_kieu: SO_KIEU,
+        cach: CACH,
+        anh_mau: ANH_MAU,
         so_phuong_an: int("Đặt lên sản phẩm: số ảnh cho mỗi chất liệu, mặc định 1."),
         ghi_chu: GHI_CHU_THIET_KE,
       },
@@ -407,11 +468,12 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
     _meta: {
       nhom: "tao_anh",
       ton_luot: "Cách điệu: mỗi chất liệu một ảnh cho mỗi 4 kiểu. Đặt lên sản phẩm: số chất liệu x so_phuong_an.",
-      can_anh: "Không dùng ảnh trong cuộc chat: logo phải đã có trong hệ thống.",
-      khi_dung: ['Họ nêu MÃ chất liệu: "thiết kế logo Gió với chất liệu LW102 và ZY-12", "cách điệu logo này trên LW102"'],
+      can_anh: "Logo phải đã có trong hệ thống. Ảnh trong cuộc chat chỉ dùng làm ảnh mẫu phong cách, khi anh_mau = true.",
+      khi_dung: ['Họ nêu MÃ chất liệu: "thiết kế logo Gió với chất liệu LW102 và ZY-12", "cách điệu logo này trên LW102"', THEO_ANH_MAU],
       khong_dung: ["Họ chọn theo SỐ trên catalog: tao_thiet_ke_tu_catalog", "Họ không nêu chất liệu nào mà bảo làm theo mẫu khách từng ưng: tao_theo_lich_su", "Logo chưa có trong hệ thống (mới gửi ảnh): tao_catalog trước"],
       vi_du: [
         { noi: "thiết kế logo Gió với chất liệu LW102", goi: { logo: "Gió", chat_lieu: ["LW102"] } },
+        { noi: "(gửi ảnh mẫu các nhãn hình khiên) cách điệu logo Gió trên LW102 theo phong cách ảnh này, 8 mẫu", goi: { logo: "Gió", chat_lieu: ["LW102"], so_kieu: 8, cach: "tam_nen", anh_mau: true } },
         { noi: "làm móc khóa logo Gió bằng ZY-12, 2 phương án", goi: { logo: "Gió", chat_lieu: ["ZY-12"], san_pham: "móc khóa", so_phuong_an: 2 } },
       ],
     },
@@ -479,6 +541,7 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
         "Chỉ có ảnh chụp nhãn / logo thành phẩm của CHÍNH khách này (không có logo nào khác để đem làm theo kiểu đó) và họ muốn làm chất liệu, tạo lại, làm lại logo trong ảnh: tao_catalog_tu_anh_chup",
         '"Theo mẫu khách từng ưng", "như lần trước" (không có ảnh mẫu nào): tao_theo_lich_su',
         "Ảnh kia là ảnh SẢN PHẨM (áo, túi) để gắn logo lên: gan_logo_len_san_pham",
+        "Họ xin CÁCH ĐIỆU hay NHIỀU Ý TƯỞNG theo phong cách ảnh mẫu trên một chất liệu của xưởng (nêu số trên catalog, nêu mã, hoặc vừa cách điệu xong): tao_thiet_ke_tu_catalog hoặc tao_thiet_ke với anh_mau = true. Lệnh này chỉ dựng MỘT kiểu, đúng như tấm trong ảnh mẫu",
         '"Mẫu 3", "mẫu số 5" là số in trên ảnh trợ lý đã gửi, không phải ảnh mẫu tham chiếu',
       ],
       vi_du: [
@@ -584,6 +647,7 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
         'Lượt ảnh gần nhất là CATALOG và họ chỉ nhắn số / nói ưng số nào mà không nói "yêu thích", "lưu lại": đó là chọn chất liệu để thiết kế (tao_thiet_ke_tu_catalog)',
         'Họ nhờ lưu LOGO nằm trong ảnh HỌ gửi ("lưu lại logo này", "lưu logo mẫu của khách"): luu_logo. Thư mục Yêu thích chỉ nhận mẫu trong lượt ảnh trợ lý đã làm',
         "Họ muốn XEM thư mục Yêu thích: chuyen_tro_ly",
+        "Họ xin làm THÊM ý tưởng từ các mẫu ưng đó: phat_trien_mau",
       ],
       vi_du: [
         { noi: "khách ưng mẫu 2 và 5", goi: { mau: [2, 5] } },

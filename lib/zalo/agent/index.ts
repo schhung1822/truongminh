@@ -21,7 +21,7 @@ import { isContinuous, sampleRanges, startsWithTag, stripTag, tagNames } from ".
 import { sayToChat } from "./tasks";
 import { loadThread, saveThread } from "./thread";
 import { catalogBatch } from "./photo-logos";
-import { catalogImagesOf, freshImageCount, lastCatalogTask, lastSentBatch, latestImageMessage, recentCatalogs, type AskerContact, type ToolCtx } from "./tools";
+import { catalogImagesOf, freshImageCount, lastCatalogTask, latestImageMessage, recentCatalogs, runningTaskCount, sentBatchOf, type AskerContact, type ToolCtx } from "./tools";
 import { coCommanders, GROUP_THREAD_KEY, notePerson } from "../personal/commander";
 import type { Commander } from "../personal/commander-load";
 import { IMAGE_FRESH_MS, LOST_IMAGE_NOW } from "./image-note";
@@ -254,7 +254,7 @@ export async function runForStaff(
     thread.state.people = notePerson(thread.state.people ?? [], asker, now);
     staff = { ...staffRow, coUids: coCommanders(thread.state.people, asker.uid, now) };
   }
-  const [sheets, lastCatalog, newestImage, group, settings, groupContext, memory, sentBatch, freshImages] = await Promise.all([
+  const [sheets, lastCatalog, newestImage, group, settings, groupContext, memory, sentBatch, runningTasks, freshImages] = await Promise.all([
     db.sheet.findMany({ where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], select: { name: true } }),
     lastCatalogTask(chat.chatId),
     pinnedImage ? Promise.resolve(pinnedImage) : latestImageMessage(chat, staff),
@@ -264,7 +264,8 @@ export async function runForStaff(
     isGroup ? loadGroupContext(chat, input.messageId) : Promise.resolve(null),
     remembers ? loadPromptMemory(chat, { messageId: input.messageId, asker: asker?.name ?? null }) : Promise.resolve(null),
     // lượt ảnh bot gửi gần nhất (D190): để AI biết "thích mẫu 3" đang nói về ảnh cách điệu, catalog hay ảnh thiết kế. Lỗi thì coi như chưa có.
-    lastSentBatch(chat.chatId).catch(() => []),
+    sentBatchOf(chat.chatId, input.quoted?.resultAt).catch(() => []),
+    runningTaskCount(chat.chatId).catch(() => undefined),
     // số ảnh người ra lệnh vừa gửi (D195): model chat chỉ đọc chữ, phải được báo là họ vừa gửi một hay hai ảnh
     freshImageCount(chat, staff, IMAGE_FRESH_MS).catch(() => 0),
   ]);
@@ -287,7 +288,7 @@ export async function runForStaff(
   const lostImageAt = newestImage && !newestImage.mediaPath ? newestImage.createdAt : null;
   // thư mục khách của nhóm (D171): nhóm có khách của tài khoản Zalo cá nhân. Lệnh trong nhóm chỉ làm trong thư mục này.
   const folder = isGroup && chat.accountId && !internal && chat.agentMode === "CUSTOMER" ? await loadGroupFolder({ chat, actor: user, thread }) : null;
-  const ctx: ToolCtx = { user, access, botRole: bot.role, botName: bot.name, staff, asker: shared ? asker : null, chat, isGroup, guarded: isGroup && !internal, settings: s, thread, groupName, logoMsg, lostImageAt, pinnedImage, folder: folder ? { customerId: folder.customerId, name: folder.name } : null, groupContext, lastCatalog, say, messageId: input.messageId, quotedBrand: input.quoted?.resultBrand ?? null, memory: remembers };
+  const ctx: ToolCtx = { user, access, botRole: bot.role, botName: bot.name, staff, asker: shared ? asker : null, chat, isGroup, guarded: isGroup && !internal, settings: s, thread, groupName, logoMsg, lostImageAt, pinnedImage, folder: folder ? { customerId: folder.customerId, name: folder.name } : null, groupContext, lastCatalog, say, messageId: input.messageId, quotedBrand: input.quoted?.resultBrand ?? null, quotedAt: input.quoted?.resultAt ?? null, quotedNumbers: input.quoted?.resultNumbers ?? null, memory: remembers };
   const client = isGroup ? null : await getChatClient(chat.chatId); // "đang soạn tin" chỉ có ở chat riêng
   const image = input.kind === "IMAGE";
   try {
@@ -327,6 +328,7 @@ export async function runForStaff(
         recentCatalogBrands,
         lastCatalogSamples: isContinuous(catalogImages) ? { ranges: sampleRanges(catalogImages), count: catalogImages.reduce((n, i) => n + i.cells.length, 0) } : null,
         lastBatch: batchSummary(sentBatch),
+        runningTasks,
         sheetNames: sheets.map((sh) => sh.name),
         now: new Intl.DateTimeFormat("vi-VN", { timeZone: getEnv().APP_TIMEZONE, weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date()),
       },

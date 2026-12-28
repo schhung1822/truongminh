@@ -23,6 +23,33 @@ export function resultCaption(what: string, brandName: string): string {
   return `${kind} của logo "${brandName.replace(/["\s]+/g, " ").trim().slice(0, 140)}"`;
 }
 
+/**
+ * Loại kết quả kèm các số mẫu in trên ĐÚNG ảnh đó (D220): "ảnh cách điệu logo (mẫu số 5 đến 8)", để ai trả lời vào ảnh rồi chỉ nói
+ * "tiếp tục đi" thì trợ lý biết là các mẫu nào. Số trên một ảnh luôn liền nhau.
+ */
+export function numberedKind(what: string, numbers: readonly number[]): string {
+  if (numbers.length === 0) return what;
+  const from = Math.min(...numbers);
+  const to = Math.max(...numbers);
+  return `${what} (mẫu số ${from === to ? from : `${from} đến ${to}`})`;
+}
+
+const NUMBERS = / \(mẫu số (\d{1,4})(?: đến (\d{1,4}))?\)(?= của logo ")/;
+
+/** Các số mẫu ghi trong nhãn của một ảnh; nhãn không có số (ảnh cũ, catalog, ảnh thiết kế) thì rỗng. */
+export function numbersOfCaption(caption: string | null | undefined): number[] {
+  const m = brandOfCaption(caption) ? NUMBERS.exec(caption ?? "") : null;
+  if (!m) return [];
+  const from = Number(m[1]);
+  const to = Number(m[2] ?? m[1]);
+  return to >= from && to - from < 100 ? Array.from({ length: to - from + 1 }, (_, i) => from + i) : [];
+}
+
+/** Nhãn bỏ phần số mẫu: các ảnh của một album lại cùng một nhãn, để gộp thành một dòng. */
+export function captionWithoutNumbers(caption: string): string {
+  return caption.replace(NUMBERS, "");
+}
+
 /** Tên logo ghi trong một nhãn do resultCaption viết; null khi chữ đó không phải nhãn. */
 export function brandOfCaption(caption: string | null | undefined): string | null {
   const m = /^ảnh .{1,80} của logo "([^"]{1,140})"$/i.exec((caption ?? "").trim());

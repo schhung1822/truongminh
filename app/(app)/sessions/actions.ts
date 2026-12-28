@@ -130,6 +130,8 @@ export async function createDesignSessionAction(input: {
   mode?: "stylize" | "product";
   /** số mẫu cách điệu cho mỗi chất liệu (chế độ cách điệu) */
   styles?: number;
+  /** cách điệu: giữ nguyên đường bao của logo, chỉ đổi phần cắt khắc bên trong (D219) */
+  inside?: boolean;
   productType: string;
   variants: number;
   note: string;
@@ -145,6 +147,7 @@ export async function createDesignSessionAction(input: {
           materialIds: Array.isArray(input?.materialIds) ? input.materialIds.filter((x): x is string => typeof x === "string").slice(0, 50) : [],
           count: Number(input?.styles ?? DEFAULT_STYLES),
           note: String(input?.note ?? ""),
+          inside: input?.inside === true,
         });
   if (r.sessionId) {
     const id = r.sessionId;

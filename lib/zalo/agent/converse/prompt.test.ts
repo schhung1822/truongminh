@@ -41,7 +41,8 @@ describe("lời dặn của chế độ trò chuyện", () => {
     const named = [...new Set(p.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? [])];
     const params = new Set(TOOL_SPECS.flatMap((t) => Object.keys(toolInputSchema(t.name)?.properties ?? {})));
     const manifestParams = new Set(IMAGE_MANIFEST.flatMap((t) => Object.keys((t.inputSchema as unknown as S).properties)));
-    expect(named.filter((n) => !real.has(n) && !params.has(n) && !manifestParams.has(n) && !/^(mo_ta|san_pham)$/.test(n))).toEqual([]);
+    const choices = new Set(IMAGE_MANIFEST.flatMap((t) => Object.values((t.inputSchema as unknown as S).properties).flatMap((v) => (v as { enum?: string[] }).enum ?? [])));
+    expect(named.filter((n) => !real.has(n) && !params.has(n) && !manifestParams.has(n) && !choices.has(n) && !/^(mo_ta|san_pham)$/.test(n))).toEqual([]);
   });
 });
 
