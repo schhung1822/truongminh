@@ -13,6 +13,7 @@ import { ASSISTANT_MARKER, STEP_SUFFIX, TOOL_RESULT_PREFIX } from "@/lib/zalo/ag
 import { LEARN_MARKER } from "@/lib/zalo/care-learn";
 import { PLAN_MARKER, POST_MARKER } from "@/lib/zalo/care-plan";
 import { IDEAS_MARKER } from "@/lib/design/ideas";
+import { LOGO_SUBJECT_MARKER } from "@/lib/design/logo-subject";
 import { STYLIZE_MARKER } from "@/lib/design/stylize";
 import { LEARN_STYLE_MARKER } from "@/lib/design/stylize-learn";
 import { SENT_BACK_MARKER } from "@/lib/zalo/agent/continue-from";
@@ -249,19 +250,21 @@ export class MockChat implements ChatProvider {
         : cut
         ? [
             ["Cắt ôm sát", "Cắt rời đúng theo hình logo.", "A single flat layer of the FRONT material cut out exactly along the logo's own silhouette."],
-            ["Nền cắt thủng", "Logo cắt thủng trên tấm nền bo góc.", "One rounded base sheet of the FRONT material with the logo cut out of it as openings, stencil style."],
+            ["Dải lụa", "Nét cuối của logo kéo dài thành dải lượn ra ngoài.", "The last stroke of the logo runs on as one wide ribbon of the FRONT material, sweeping around the shape."],
             ["Chữ rỗng", "Chỉ giữ đường bao của logo.", "Only an even contour band of each logo shape remains; the interiors are cut away."],
             ["Khe sọc", "Thêm các khe sọc mảnh chạy ngang.", "The logo silhouette with a few thin parallel horizontal slits cut through it."],
           ]
         : [
             ["Viền mảnh", "Cắt ôm sát logo, viền mảnh lớp dưới.", "Piece die-cut to the logo's silhouette with a thin even border of the BACK material around every part."],
-            ["Nền khắc nét", "Logo khắc nét trên tấm nền bo góc.", "One rounded base sheet of the untouched FRONT material with the logo engraved into it as fine line art showing the BACK material."],
+            ["Dải lụa", "Nét cuối của logo kéo dài thành dải lượn ra ngoài.", "The last stroke of the logo runs on as one wide ribbon, FRONT material with engraved edges showing the BACK material, sweeping around the shape."],
             ["Đường bao kép", "Chỉ khắc hai nét bao song song.", "The logo drawn only by two fine parallel engraved contour lines showing the BACK material; interiors untouched."],
             ["Vân sọc", "Biểu tượng có vân sọc khắc thưa.", "Sparse fine diagonal hatch lines engraved inside the symbol only; lettering stays solid FRONT material."],
           ];
       const styles = Array.from({ length: want }, (_, i) => [...all[i % all.length], had + i + 1] as const).map(([name, desc, prompt, n]) => `{huong: ${JSON.stringify(`dáng giả ${n}`)}, name: ${JSON.stringify(`(Mock) ${name} ${n}`)}, desc: ${JSON.stringify(desc)}, prompt: ${JSON.stringify(prompt)}}`);
       return { text: `<text preserveWhitespace>{JSON.stringify({summary: "(Mock) Logo nét đậm, hợp khắc nét mảnh.", styles: [${styles.join(", ")}]},null,2)}</text>`, promptTokens: 40, completionTokens: 80 };
     }
+    // Logo vẽ gì (D222): hỏi trước khi nghĩ ý tưởng cách điệu
+    if (sys.includes(LOGO_SUBJECT_MARKER)) return { text: "<escape>LÀ: (Mock) một hình nét đậm\nBỘ PHẬN: thân, viền và chữ</escape>", promptTokens: 20, completionTokens: 15 };
     // Ảnh mẫu khách gửi khoe phần bên trong hay tấm nền (D219): bản giả luôn trả lời "bên trong"
     if (sys.includes(SAMPLE_WAY_MARKER)) return { text: "<escape>TRONG</escape>", promptTokens: 20, completionTokens: 2 };
     // Ảnh khách gửi lại rồi bảo "tiếp tục đi" (D220): bản giả luôn trả lời là ảnh của nơi khác

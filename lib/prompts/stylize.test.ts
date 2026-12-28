@@ -79,6 +79,25 @@ describe("renderStylizePrompt", () => {
     expect(draw(cut)).not.toContain("TWO-LAYER");
   });
 
+  it("mỗi mẫu một lối (D222): logo chỉ là điểm xuất phát, từng ô nói rõ có tấm hay không", () => {
+    const ideas = [
+      { name: "Đuôi lửa", desc: "", prompt: "The tail opens into flames.", approach: "MOC_RA" as const },
+      { name: "Nét liền", desc: "", prompt: "One continuous line.", approach: "DUNG_LAI" as const },
+      { name: "Nửa ẩn", desc: "", prompt: "A tall slab split by the horn.", approach: "KHUON" as const },
+    ];
+    const p = renderStylizePrompt({ material: engrave, badge: false, cols: 3, rows: 1, ideas, note: "", free: true });
+    const panel = (n: number) => p.split("\n").find((l) => l.includes(`Panel ${n} (`))!;
+    expect(panel(1)).toContain("NO plate behind it");
+    expect(panel(1)).toContain("The tail opens into flames.");
+    expect(panel(2)).toContain("do not reuse the original's solid shapes");
+    expect(panel(3)).toContain("on a plate of exactly the shape described");
+    // lần vẽ thử, AI vẽ bỏ mất chữ của logo vì lời tả không nhắc tới chữ
+    expect(p).toContain("that complete lettering is present in EVERY panel");
+    // lời dặn cũ buộc AI vẽ giữ y nguyên logo, đi ngược với việc biến hóa nó
+    expect(p).not.toContain("The logo itself is never altered");
+    // ảnh cũ không có lối thì vẽ lại vẫn như trước
+    expect(renderStylizePrompt({ material: engrave, badge: false, cols: 3, rows: 1, ideas: ideas.map((i) => ({ name: i.name, desc: i.desc, prompt: i.prompt })), note: "", free: true })).toContain("The logo itself is never altered");
+  });
   it("sửa mẫu đã gửi (D221): từng ô nhìn đúng ảnh mẫu cũ của nó, chỉ đổi chỗ được góp ý", () => {
     const p = renderStylizePrompt({ material: engrave, badge: false, cols: 2, rows: 2, ideas: engraveIdeas, note: "", free: true, inside: true, fix: true });
     expect(p).toContain(`Reference images 3 to ${engraveIdeas.length + 2} are our own earlier proposals`);

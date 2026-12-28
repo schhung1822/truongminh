@@ -5,10 +5,12 @@ const m = vi.hoisted(() => ({
   past: [] as { layoutSnapshot: unknown }[],
   learned: [] as unknown[],
   complete: vi.fn(),
+  /** lượt hỏi riêng "logo này vẽ gì" (D222), tách khỏi `complete` để đếm lượt nghĩ ý tưởng */
+  see: vi.fn(async (): Promise<{ text: string }> => ({ text: "LÀ: dãy núi\nBỘ PHẬN: ba đỉnh nhọn" })),
   liked: vi.fn(async () => [] as { name: string; desc: string }[]),
 }));
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/ai/chat", () => ({ getChatProvider: () => ({ complete: m.complete }), text: (t: string) => ({ type: "text", text: t }) }));
+vi.mock("@/lib/ai/chat", () => ({ getChatProvider: () => ({ complete: (input: { messages: { content: { text?: string }[] }[] }) => (input.messages[0].content[0].text!.includes("[[LOGO_VE_GI]]") ? m.see() : m.complete(input)) }), text: (t: string) => ({ type: "text", text: t }) }));
 vi.mock("@/lib/db", () => ({
   db: {
     generatedImage: {
@@ -45,7 +47,8 @@ const stylizeOf = (id: string) => (m.images.get(id)!.layoutSnapshot as LayoutSna
 
 /** AI giả: trả đúng số ý được xin, tên không bao giờ trùng nhau. */
 let told = 0;
-const answer = (n: number) => ({ text: JSON.stringify({ summary: "Logo núi.", styles: Array.from({ length: n }, () => ({ huong: `dáng riêng số ${++told}`, name: `Ý tưởng ${told}`, desc: "Lấy từ sừng núi.", prompt: `Outer shape number ${told}.` })) }) });
+const LOI = ["MOC_RA", "BEN_TRONG", "DUNG_LAI", "DOT_PHA"];
+const answer = (n: number) => ({ text: JSON.stringify({ summary: "Logo núi.", styles: Array.from({ length: n }, () => ({ loi: LOI[told % LOI.length], huong: `dáng riêng số ${++told}`, name: `Ý tưởng ${told}`, desc: "Lấy từ sừng núi.", prompt: `Outer shape number ${told}.` })) }) });
 const asked = (input: Ask) => Number(/(?:nghĩ ra|viết lại) đúng (\d+) (?:ý tưởng|cách xẻ|lời tả)/.exec(input.messages[1].content[0].text!)![1]);
 
 function lot(sizes: number[], extra: Partial<Stylize> = {}) {
@@ -82,8 +85,13 @@ describe("ensureStylizeAnalysis: AI tự nghĩ ý tưởng cho cả lượt (D21
     for (const [i, r] of results.entries()) {
       expect(stylizeOf(`i${i}`)).toMatchObject({ count: 4, source: "ai", free: true, summary: "Logo núi." });
       expect(r!.promptUsed).toContain(`Outer shape number ${i * 4 + 1}.`);
-      expect(r!.promptUsed).toContain("never swap it for a simpler stock shape");
+      // mỗi ý giữ lối của nó, nhờ đó AI vẽ biết ô nào không có tấm nền (D222)
+      expect(stylizeOf(`i${i}`).ideas!.map((x) => x.approach)).toEqual(LOI);
+      expect(r!.promptUsed).toContain("NO plate behind it");
     }
+    // chỉ xem logo một lần cho cả lượt, và lượt hỏi nào cũng được cho biết logo vẽ gì
+    expect(m.see).toHaveBeenCalledTimes(1);
+    for (const k of [0, 1]) expect(userText(k)).toContain("dãy núi (ba đỉnh nhọn)");
     // lượt hỏi sau biết các ý của lượt trước
     expect(userText(0)).not.toContain("ĐÃ LÀM CHO LOGO NÀY RỒI");
     expect(userText(1)).toContain("- Ý tưởng 1: dáng riêng số 1");
@@ -121,6 +129,25 @@ describe("ensureStylizeAnalysis: AI tự nghĩ ý tưởng cho cả lượt (D21
     expect(stylizeOf("i1")).toMatchObject({ source: "default", count: 4 });
     expect(stylizeOf("i1").free).toBeUndefined();
     expect(new Set(all.map((i) => i.name)).size).toBe(8);
+    // dự phòng của kiểu tự do cũng không rơi về khuôn (D222)
+    expect(all.every((i) => i.approach === "BEN_TRONG")).toBe(true);
+  });
+
+  it("AI quên ghi lối thì lấy lối đã giao; xem logo lỗi thì vẫn nghĩ được (D222)", async () => {
+    m.see.mockRejectedValueOnce(new Error("hết giờ"));
+    m.complete.mockImplementationOnce(async (input: Ask) => ({ text: answer(asked(input)).text.replace(/"loi":"[A-Z_]+",/g, "") }));
+    await ensureStylizeAnalysis(lot([4])[0]);
+    expect(stylizeOf("i0").ideas!.map((i) => i.approach)).toEqual(["MOC_RA", "BEN_TRONG", "DUNG_LAI", "DOT_PHA"]);
+    expect(userText(0)).not.toContain("dãy núi");
+  });
+
+  it("khách xin đặt trên tấm nền: nghĩ dáng tấm, vẽ đúng dáng được tả, không nhắc ý của các lối khác (D222)", async () => {
+    m.past = [{ layoutSnapshot: { design: { stylize: { ideas: [{ name: "Đuôi lửa", desc: "", prompt: "", approach: "MOC_RA" }, { name: "Khiên núi", desc: "", prompt: "" }] } } } }];
+    const r = await ensureStylizeAnalysis(lot([4], { plate: true })[0]);
+    expect(userText(0)).toContain("Khiên núi");
+    expect(userText(0)).not.toContain("Đuôi lửa");
+    expect(r!.promptUsed).toContain("never swap it for a simpler stock shape");
+    expect(r!.promptUsed).not.toContain("NO plate behind it");
   });
 
   it("AI nghĩ thiếu: ảnh đầu đủ ý của AI, phần thiếu bù bằng biến tấu của mẫu khách chọn", async () => {
@@ -147,11 +174,11 @@ describe("ensureStylizeAnalysis: AI tự nghĩ ý tưởng cho cả lượt (D21
     expect(userText(0)).not.toContain("GU CỦA KHÁCH");
     expect(stylizeOf("i0")).toMatchObject({ inside: true, refs: ["mau-a.jpg", "mau-b.jpg"], source: "ai", free: true });
     expect(r!.promptUsed).toContain("Its OUTLINE is fixed");
-    // kiểu thường thì ngược lại: không nhắc ý của kiểu bên trong
+    // kiểu tự do gồm cả đổi bên trong nên nhắc hết (D222)
     m.images.clear();
     await ensureStylizeAnalysis(lot([4])[0]);
     expect(userText(1)).toContain("Khiên núi");
-    expect(userText(1)).not.toContain("Sọc chéo");
+    expect(userText(1)).toContain("Sọc chéo");
   });
 
   it("AI hỏng hẳn ở kiểu bên trong: dùng cách xẻ dựng sẵn, không rơi về tấm nền", async () => {
@@ -183,6 +210,7 @@ describe("ensureStylizeAnalysis: sửa mẫu đã gửi, tránh mẫu bị loạ
     expect(stylizeOf("i0").ideas).toHaveLength(3);
     expect(stylizeOf("i1")).toMatchObject({ count: 2, source: "ai", fix: true });
     expect(m.images.get("i1")!.promptUsed).toContain("revising reference image 4");
+    expect(m.see).not.toHaveBeenCalled();
   });
 
   it("AI trả thiếu lời tả thì hỏi lại cả lượt; hỏng hẳn thì vẽ theo lời tả cũ kèm nguyên văn góp ý", async () => {

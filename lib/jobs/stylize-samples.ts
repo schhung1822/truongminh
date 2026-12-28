@@ -30,7 +30,8 @@ export async function storeSamples(refs: readonly StylizeSampleRef[], brandId: s
     if (!crop) return { error: `Mẫu ${item.number} không còn ảnh gốc nên chưa phát triển tiếp được.` };
     const path = refImageKey(brandId);
     await getStorage().put(path, await sharp(crop).jpeg({ quality: 92 }).toBuffer(), { contentType: "image/jpeg" });
-    samples.push({ path, number: item.number, name: item.title, desc: item.detail ?? "", prompt: item.recipe ?? item.detail ?? item.title });
+    const approach = image.snapshot.design?.stylize?.ideas?.[ref.panel]?.approach;
+    samples.push({ path, number: item.number, name: item.title, desc: item.detail ?? "", prompt: item.recipe ?? item.detail ?? item.title, ...(approach ? { approach } : {}) });
   }
   return { samples };
 }

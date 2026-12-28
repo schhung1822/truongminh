@@ -22,9 +22,13 @@ import {
   stylizeLayout,
   takenOf,
   validateStylizeRequest,
+  wayFlags,
+  wayOfFlags,
   type StylizeIdea,
   type StylizePromptInput,
 } from "@/lib/design/stylize";
+import { logoSubjectPrompt, parseLogoSubject } from "@/lib/design/logo-subject";
+import { dealSparks } from "@/lib/design/stylize-approaches";
 import { pickDirections, surfaceAdvice, surfaceTraits } from "@/lib/design/stylize-directions";
 import { loadOptions } from "@/lib/materials/options";
 import { optionLabel } from "@/lib/materials/option-types";
@@ -45,7 +49,8 @@ import { ensureLogoShape } from "@/lib/logos/shape";
 /**
  * CÁCH ĐIỆU LOGO TRÊN CHẤT LIỆU (docs/DECISIONS.md D154): chọn chất liệu để thiết kế thì mỗi chất liệu ra vài mẫu, mỗi ảnh
  * tối đa 4 ô (trên 4 mẫu thì nhiều ảnh, D160), mỗi ô là chính logo đó trên chính chất liệu đó theo một kiểu khắc / cắt khác
- * nhau, đánh số liên tục cả phiên. Không còn gắn lên sản phẩm.
+ * nhau, đánh số liên tục cả phiên. Không còn gắn lên sản phẩm. Ba cách làm (StylizeWay, lib/design/stylize.ts): tự do (mặc định, D222),
+ * chỉ đổi bên trong logo (D219), đặt logo trên tấm.
  *
  * Chuỗi việc của một ảnh:
  * 1. tạo phiên (ở đây): ảnh PENDING, bản chụp ghi `design.stylize` CHƯA có `ideas`, lời dặn vẽ còn là câu giữ chỗ;
@@ -67,10 +72,12 @@ export const STYLIZE_PENDING_PROMPT = "(Chờ AI phân tích mẫu để đề x
 
 /** Mỗi lượt hỏi AI chat tối đa ngần này. */
 const ANALYSIS_TIMEOUT_MS = 75_000;
+/** Hỏi riêng "logo này vẽ gì" trước khi nghĩ ý tưởng (D222); quá giờ thì bỏ qua, AI tự nhìn. */
+const SUBJECT_TIMEOUT_MS = 30_000;
 /** 20 ý cần hai lượt hỏi (IDEAS_PER_ASK); thêm một lượt dự phòng khi không đọc được câu trả lời (D121) hay thiếu ý. */
 const MAX_ASKS = 3;
 /** Giữ ảnh trong lúc phân tích để nơi khác không gửi trùng: dài hơn mọi lượt hỏi AI cộng thời gian chuẩn bị ảnh tham chiếu. */
-export const STYLIZE_LOCK_MS = MAX_ASKS * ANALYSIS_TIMEOUT_MS + 60_000;
+export const STYLIZE_LOCK_MS = SUBJECT_TIMEOUT_MS + MAX_ASKS * ANALYSIS_TIMEOUT_MS + 60_000;
 /** Nhắc AI tránh tối đa ngần này mẫu khách đã bảo bỏ; mẫu bỏ gần nhất đứng trước. */
 const MAX_AVOID = 10;
 /** Xem lại ngần này ảnh thiết kế gần nhất của logo để biết ý nào đã làm. */
@@ -100,6 +107,8 @@ export function buildStylizeImage(input: {
   from?: StoredSample[];
   /** chỉ đổi phần cắt khắc bên trong hình logo (D219) */
   inside?: boolean;
+  /** đặt logo trên tấm, nhãn, khung (D222) */
+  plate?: boolean;
   /** ảnh mẫu khách gửi để làm theo phong cách (D219): đường dẫn trong kho */
   refs?: string[];
   /** sửa đúng các mẫu ở `from`, mỗi mẫu một ô (D221) */
@@ -132,7 +141,7 @@ export function buildStylizeImage(input: {
         ...(input.first ? { first: input.first } : {}),
         ...(input.batch ? { batch: input.batch } : {}),
         ...(input.from?.length ? { from: input.from } : {}),
-        ...(input.inside ? { inside: true } : {}),
+        ...wayFlags(wayOfFlags(input)),
         ...(input.refs?.length ? { refs: input.refs } : {}),
         ...(input.fix ? { fix: true } : {}),
         ...(input.avoid?.length ? { avoid: input.avoid } : {}),
@@ -157,12 +166,12 @@ export function buildStylizeImage(input: {
 }
 
 /** Làm theo kiểu nào, theo ảnh mẫu nào (D219). `refs` = ảnh mẫu khách gửi, đã lưu trong kho (storeChatImage). */
-type StylizeWay = { inside?: boolean; refs?: string[] };
+type WayInput = { inside?: boolean; plate?: boolean; refs?: string[] };
 
 /** Cách điệu từ một phiên catalog: chất liệu phải có trong các ảnh catalog đã xong của phiên đó (giống bước 2 trước đây). */
 export async function createStylizeSession(
   user: SessionUser,
-  input: { parentSessionId: string; materialIds: string[]; count: number; note: string } & StylizeWay,
+  input: { parentSessionId: string; materialIds: string[]; count: number; note: string } & WayInput,
 ): Promise<{ error?: string; sessionId?: string }> {
   const materialIds = [...new Set(input.materialIds)];
   const invalid = validateStylizeRequest({ materialCount: materialIds.length, count: input.count });
@@ -180,7 +189,7 @@ export async function createStylizeSession(
   }
   if (materialIds.some((id) => !allowed.has(id))) return { error: "Có chất liệu không thuộc phiên catalog này." };
 
-  return saveStylizeSession(user, { logoId: parent.logoId, parentId: parent.id, materialIds, count: input.count, note: input.note, inside: input.inside, refs: input.refs });
+  return saveStylizeSession(user, { logoId: parent.logoId, parentId: parent.id, materialIds, count: input.count, note: input.note, inside: input.inside, plate: input.plate, refs: input.refs });
 }
 
 /**
@@ -189,7 +198,7 @@ export async function createStylizeSession(
  */
 export async function createDirectStylizeSession(
   user: SessionUser,
-  input: { logoId: string; materialIds: string[]; count: number; note: string; samples?: StylizeSampleRef[]; /** làm tiếp lượt của ảnh này (D220) */ like?: string; /** SỬA đúng các mẫu ở `samples` theo `note`, `count` bỏ qua (D221) */ fix?: boolean; /** các mẫu khách bảo bỏ (D221) */ avoid?: AvoidStyle[] } & StylizeWay,
+  input: { logoId: string; materialIds: string[]; count: number; note: string; samples?: StylizeSampleRef[]; /** làm tiếp lượt của ảnh này (D220) */ like?: string; /** SỬA đúng các mẫu ở `samples` theo `note`, `count` bỏ qua (D221) */ fix?: boolean; /** các mẫu khách bảo bỏ (D221) */ avoid?: AvoidStyle[] } & WayInput,
 ): Promise<{ error?: string; sessionId?: string }> {
   const materialIds = [...new Set(input.materialIds)];
   const fix = !!input.fix && !!input.samples?.length;
@@ -199,7 +208,7 @@ export async function createDirectStylizeSession(
   if (usable !== materialIds.length) return { error: "Có chất liệu đã tắt hoặc chưa có ảnh tham chiếu." };
   // "tiếp tục đi" không chọn mẫu nào (D220): theo tiếp đúng các mẫu gốc và ảnh mẫu của lượt trước, nếu lượt đó có
   const before = input.like && !input.samples?.length && !input.refs?.length ? await stylizeSource(input.like, input.logoId) : null;
-  return saveStylizeSession(user, { logoId: input.logoId, parentId: null, materialIds, count: fix ? input.samples!.length : input.count, note: input.note, samples: input.samples, from: before?.from, inside: input.inside, refs: input.refs?.length ? input.refs : before?.refs, fix, avoid: [...(input.avoid ?? []), ...(before?.avoid ?? [])] });
+  return saveStylizeSession(user, { logoId: input.logoId, parentId: null, materialIds, count: fix ? input.samples!.length : input.count, note: input.note, samples: input.samples, from: before?.from, inside: input.inside, plate: input.plate, refs: input.refs?.length ? input.refs : before?.refs, fix, avoid: [...(input.avoid ?? []), ...(before?.avoid ?? [])] });
 }
 
 /** Mẫu gốc, ảnh mẫu, và các mẫu phải tránh mà một ảnh cách điệu đã dựa vào. Ảnh của logo khác thì không lấy gì. */
@@ -211,7 +220,7 @@ async function stylizeSource(imageId: string, logoId: string): Promise<{ from?: 
 
 async function saveStylizeSession(
   user: SessionUser,
-  input: { logoId: string; parentId: string | null; materialIds: string[]; count: number; note: string; samples?: StylizeSampleRef[]; /** mẫu gốc đã có sẵn ảnh trong kho */ from?: StoredSample[]; fix?: boolean; avoid?: AvoidStyle[] } & StylizeWay,
+  input: { logoId: string; parentId: string | null; materialIds: string[]; count: number; note: string; samples?: StylizeSampleRef[]; /** mẫu gốc đã có sẵn ảnh trong kho */ from?: StoredSample[]; fix?: boolean; avoid?: AvoidStyle[] } & WayInput,
 ): Promise<{ error?: string; sessionId?: string }> {
   const note = input.note.trim().slice(0, 1000);
   const [logo, rows, settings] = await Promise.all([
@@ -242,7 +251,7 @@ async function saveStylizeSession(
     const seed = randomUUID();
     for (const [index, size] of sizes.entries()) {
       const batch = sizes.length > 1 ? { seed, sizes, index } : undefined;
-      const r = buildStylizeImage({ logo, material, count: size, imageNumber: built.length + 1, first, batch, from: input.fix ? from?.slice(first - 1, first - 1 + size) : from, inside: input.inside, refs: input.refs?.slice(0, MAX_STYLE_REFS), fix: input.fix, avoid: input.avoid?.slice(0, MAX_AVOID), note, settings });
+      const r = buildStylizeImage({ logo, material, count: size, imageNumber: built.length + 1, first, batch, from: input.fix ? from?.slice(first - 1, first - 1 + size) : from, inside: input.inside, plate: input.plate, refs: input.refs?.slice(0, MAX_STYLE_REFS), fix: input.fix, avoid: input.avoid?.slice(0, MAX_AVOID), note, settings });
       if ("error" in r) return { error: r.error };
       built.push(r.data);
       first += size;
@@ -250,7 +259,7 @@ async function saveStylizeSession(
   }
 
   const day = todayKey();
-  const mode = { stylize: { count: input.count, ...(input.inside ? { inside: true } : {}) }, ...(input.parentId ? {} : { direct: true }) };
+  const mode = { stylize: { count: input.count, ...wayFlags(wayOfFlags(input)) }, ...(input.parentId ? {} : { direct: true }) };
   const sessionId = await db.$transaction(async (tx) => {
     const session = await tx.consultSession.create({
       data: { type: "DESIGN", logoId: logo.id, parentId: input.parentId, aiAnalysis: mode as unknown as Prisma.InputJsonValue, variantsPerMaterial: 1, note: note || null, createdById: user.id },
@@ -282,7 +291,7 @@ export async function rebuildStylizeImage(old: { sessionId: string; materialId: 
   if (!session) return { error: "Không còn dữ liệu để tạo lại ảnh này." };
   if (!material) return { error: "Chất liệu của ảnh này đã bị xóa." };
   const keep = st.source === "ai" && st.ideas?.length ? { ideas: st.ideas, summary: st.summary ?? "", source: "ai" as const, curated: st.curated, free: st.free } : null;
-  const built = buildStylizeImage({ logo: session.logo, material, count: st.count, imageNumber: snap.imageNumber ?? 1, first: st.first, batch: st.batch, from: st.from, inside: st.inside, refs: st.refs, fix: st.fix, avoid: st.avoid, note: session.note ?? "", settings, analysis: keep });
+  const built = buildStylizeImage({ logo: session.logo, material, count: st.count, imageNumber: snap.imageNumber ?? 1, first: st.first, batch: st.batch, from: st.from, inside: st.inside, plate: st.plate, refs: st.refs, fix: st.fix, avoid: st.avoid, note: session.note ?? "", settings, analysis: keep });
   if ("error" in built) return built;
   const next = { ...(built.data.layoutSnapshot as object), ...(snap.labelPos ? { labelPos: snap.labelPos } : {}), ...(snap.labelStyle ? { labelStyle: snap.labelStyle } : {}) };
   return { data: { ...built.data, layoutSnapshot: next as Prisma.InputJsonValue } };
@@ -365,17 +374,21 @@ async function planIdeas(img: StylizeJob): Promise<void> {
   const kind = finishKindOf(material);
   const [logoUrl, materialUrl, samples, refs] = await Promise.all([ensureLogoUrl(img.session.logo), ensureMaterialUrl(material), sampleUrls(own.from), refUrls(own.refs)]);
   const traits = surfaceTraits(material);
+  const mode = wayOfFlags(own);
+  const seed = own.batch?.seed ?? img.id;
+  const subject = own.fix ? null : await once(`logo-subject:${img.session.logo.id}`, () => seeLogo({ url: logoUrl, model: zalo.chatModel, brandName: brand?.name, logoId: img.session.logo.id }));
   const colour = (name: string | null, family: string | null) => [name, optionLabel(options, "COLOR_FAMILY", family)].filter(Boolean).join(" / ");
   const { ideas, summary } = await askIdeas({
     label: `ảnh ${img.id}`,
     model: zalo.chatModel,
     total,
     urls: [logoUrl, materialUrl, ...samples.map((s) => s.url), ...refs],
-    // chỉ nhắc ý của cùng một kiểu (D219): dáng tấm đã làm không nói gì về cách xẻ bên trong, và ngược lại
+    // chỉ nhắc ý cùng loại (D219): dáng tấm đã làm không nói gì về cách xẻ bên trong, và ngược lại; kiểu tự do gồm cả hai nên nhắc hết
     taken: takenOf(
       past.flatMap((p) => {
         const old = (p.layoutSnapshot as unknown as LayoutSnapshot | null)?.design?.stylize;
-        return old && !!old.inside === !!own.inside ? (old.ideas ?? []) : [];
+        if (!old || mode === "free") return old?.ideas ?? [];
+        return (old.ideas ?? []).filter((i) => (old.inside || i.approach === "BEN_TRONG" ? mode === "inside" : mode === "plate" && (!i.approach || i.approach === "KHUON")));
       }),
     ),
     prompt: {
@@ -396,10 +409,13 @@ async function planIdeas(img: StylizeJob): Promise<void> {
         description: material.descHuman,
       },
       brandName: brand?.name,
+      subject,
       note: img.session.note,
       liked,
       samples,
       inside: own.inside,
+      plate: own.plate,
+      seed,
       refs: refs.length,
       fix: own.fix,
       avoid: own.avoid,
@@ -409,15 +425,16 @@ async function planIdeas(img: StylizeJob): Promise<void> {
     // AI chat không viết lại được thì vẽ theo lời tả cũ kèm nguyên văn góp ý: AI vẽ vẫn đang xem ảnh mẫu cũ
     const said = clean(img.session.note);
     const done = ideas.length === total;
-    const fixed = done ? ideas : (own.from ?? []).map((s) => ({ name: s.name, desc: s.desc, prompt: `${s.prompt} CHANGED, as the customer asked (in Vietnamese): "${said}".` }));
+    // mẫu sửa giữ lối của mẫu cũ: mất lối là AI vẽ được dặn "đặt nguyên logo gốc trên tấm" (D222)
+    const fixed = (done ? ideas : (own.from ?? []).map((s): StylizeIdea => ({ name: s.name, desc: s.desc, prompt: `${s.prompt} CHANGED, as the customer asked (in Vietnamese): "${said}".` }))).map((idea, k) => ({ ...idea, ...(own.from?.[k]?.approach ? { approach: own.from[k].approach } : {}) }));
     await writeIdeas(img.id, img.layoutSnapshot as LayoutSnapshot, { ideas: fixed, summary: done ? summary : "", source: done ? "ai" : "default", free: true });
     return;
   }
 
-  // dự phòng khi AI nghĩ thiếu hay không trả lời được: biến tấu từ mẫu khách chọn, không có mẫu thì theo gu xưởng đã học (D162) hoặc
-  // thư viện hướng dựng sẵn (D159)
+  // dự phòng khi AI nghĩ thiếu hay không trả lời được: biến tấu từ mẫu khách chọn; không có mẫu thì các cách xẻ bên trong dựng sẵn, riêng
+  // kiểu đặt trên tấm thì theo gu xưởng đã học (D162) hoặc thư viện hướng dựng sẵn (D159)
   const learned =
-    ideas.length < total && !own.from?.length && !own.inside
+    ideas.length < total && !own.from?.length && mode === "plate"
       ? await db.stylizeStyle.findMany({
           where: { usable: true, isActive: true, ...(kind === "CUT" ? { forCut: true } : {}) },
           select: { id: true, name: true, description: true, recipe: true, fine: true },
@@ -426,7 +443,7 @@ async function planIdeas(img: StylizeJob): Promise<void> {
   const parts = allotIdeas(ideas, group.map((g) => g.count));
   for (const [i, { id, snap, st, count }] of group.entries()) {
     const mine = parts[i];
-    const spare = mine.length < count ? pickDirections({ kind, traits, learned, imageId: id, count, batch: st.batch, samples: own.from, inside: own.inside }) : null;
+    const spare = mine.length < count ? pickDirections({ kind, traits, learned, imageId: id, count, batch: st.batch, samples: own.from, inside: own.inside, free: mode === "free" }) : null;
     const byAi = mine.length > 0;
     const analysis: Analysis = {
       ideas: spare ? fillStyles(mine, spare.directions, count) : mine,
@@ -435,6 +452,27 @@ async function planIdeas(img: StylizeJob): Promise<void> {
       ...(byAi ? { free: true } : { curated: spare?.curated }),
     };
     await writeIdeas(id, snap, analysis);
+  }
+}
+
+/** AI xem riêng logo để biết nó vẽ gì (D222, lib/design/logo-subject.ts). Lỗi hay không đọc được thì trả null, việc nghĩ ý tưởng vẫn chạy. */
+async function seeLogo(input: { url: string; model: string; brandName?: string; logoId: string }): Promise<string | null> {
+  const { system, user } = logoSubjectPrompt(input.brandName);
+  try {
+    const r = await getChatProvider().complete({
+      model: input.model,
+      messages: [
+        { role: "system", content: [text(system)] },
+        { role: "user", content: [text(user), { type: "image_url" as const, image_url: { url: input.url } }] },
+      ],
+      signal: AbortSignal.timeout(SUBJECT_TIMEOUT_MS),
+    });
+    const subject = parseLogoSubject(r.text);
+    if (!subject) console.error(`Cách điệu logo: AI xem logo ${input.logoId} (model ${input.model}) trả lời không đọc được:`, r.text.slice(0, 500));
+    return subject;
+  } catch (e) {
+    console.error(`Cách điệu logo: AI xem logo ${input.logoId} lỗi:`, e);
+    return null;
   }
 }
 
@@ -468,6 +506,13 @@ async function refUrls(refs: readonly string[] | undefined): Promise<string[]> {
   return found.filter((u) => u !== null);
 }
 
+/** Kiểu bên trong và kiểu trên tấm không có lối: AI lỡ ghi thì bỏ, để lời dặn vẽ không lẫn sang kiểu tự do. */
+function withoutApproach(idea: StylizeIdea): StylizeIdea {
+  const rest = { ...idea };
+  delete rest.approach;
+  return rest;
+}
+
 /**
  * Hỏi AI chat cho đủ `total` ý, mỗi lượt tối đa IDEAS_PER_ASK ý; lượt sau được nhắc các ý lượt trước để không trùng. AI lỗi hay trả lời
  * không đọc được thì còn lượt nào hỏi tiếp lượt đó, hết lượt thì trả những gì đã có (có thể rỗng), nơi gọi tự bù.
@@ -482,12 +527,18 @@ async function askIdeas(input: {
 }): Promise<{ ideas: StylizeIdea[]; summary: string }> {
   let ideas: StylizeIdea[] = [];
   let summary = "";
+  const { prompt } = input;
+  // kiểu tự do (D222): ý nào cũng phải có lối, đó là thứ cho AI vẽ biết ô này không có tấm nền. AI quên ghi thì lấy lối đã giao; không giao
+  // lối (theo mẫu gốc, ảnh mẫu) thì lấy DOT_PHA, lời dặn của lối này là cứ vẽ đúng lời tả
+  const free = !prompt.fix && wayOfFlags(prompt) === "free";
+  const dealt = free && !prompt.samples?.length && !prompt.refs;
   const startedAt = Date.now();
   for (let ask = 1; ask <= MAX_ASKS && ideas.length < input.total; ask++) {
     const count = Math.min(IDEAS_PER_ASK, input.total - ideas.length);
     // ý vừa nghĩ đứng trước ý cũ: danh sách dài quá thì phần bị cắt là ý của những lần xa nhất
     const taken = [...takenOf(ideas), ...input.taken].slice(0, MAX_TAKEN_IN_PROMPT);
-    const { system, user } = buildStylizeMessages({ ...input.prompt, count, taken });
+    const { system, user } = buildStylizeMessages({ ...prompt, count, taken, offset: ideas.length });
+    const slots = dealt ? dealSparks(count, ideas.length, prompt.seed ?? "") : [];
     const where = `Cách điệu logo (${input.label}, model ${input.model}, lượt ${ask}/${MAX_ASKS})`;
     try {
       const r = await getChatProvider().complete({
@@ -508,7 +559,8 @@ async function askIdeas(input: {
         console.error(`${where}: sửa ${count} mẫu mà chỉ có ${read.ideas.length} lời tả.`);
         continue;
       }
-      ideas = mergeIdeas(ideas, read.ideas, input.total);
+      const got = free ? read.ideas.map((idea, k) => ({ ...idea, approach: idea.approach ?? slots[k]?.approach ?? ("DOT_PHA" as const) })) : read.ideas.map(withoutApproach);
+      ideas = mergeIdeas(ideas, got, input.total);
       summary ||= read.summary;
     } catch (e) {
       console.error(`${where}, sau ${Math.round((Date.now() - startedAt) / 1000)} giây: AI phân tích lỗi:`, e);

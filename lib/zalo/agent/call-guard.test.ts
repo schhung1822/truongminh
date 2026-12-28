@@ -79,6 +79,8 @@ describe("một yêu cầu cách điệu là một lệnh (D217)", () => {
   it("kiểu đổi bên trong logo và kiểu tấm quanh logo là hai việc khác nhau (D219)", () => {
     const [a, b] = joinStylizeCalls([pick(8, { cach: "ben_trong" }), pick(4, { cach: "tam_nen" })]);
     expect([a.into, b.into]).toEqual([undefined, undefined]);
+    // không nói kiểu nào và "tu_do" là một (D222)
+    expect(joinStylizeCalls([pick(8), pick(4, { cach: "tu_do" })])[1].into).toBe(0);
     const same = joinStylizeCalls([pick(12, { cach: "ben_trong", anh_mau: true }), pick(8, { cach: "bên trong", anh_mau: true })]);
     expect(same[0].args.so_kieu).toBe(20);
     expect(same[1].into).toBe(0);

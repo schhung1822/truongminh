@@ -1,4 +1,5 @@
 import type { StylizeIdea } from "@/lib/design/stylize";
+import { APPROACH_NOTE } from "@/lib/design/stylize-approaches";
 import { FLAT_LOOK, LOGO_REF } from "./defaults";
 import { faceClause, type FaceInfo } from "./face-words";
 import { ENGRAVE_LOOK, finishKindOf } from "./finish";
@@ -36,6 +37,16 @@ const FREE_STYLISATION =
   "The logo itself is never altered: in every panel its symbol, letterforms, proportions and spacing are exactly those of reference image 1, it is the first thing the eye sees and it is recognisable at a glance. The rule above about not adding anything is about the logo's own shapes only. Around it, each panel is a bespoke design made for this one logo: cut the outer shape exactly as its treatment describes it, with every notch, curve and point it names, clean and well balanced, and never swap it for a simpler stock shape. Build it the way a real fashion brand makes a label or patch: a calm and balanced layout, generous empty space around the logo and only the details the treatment names, placed evenly. Add no extra effects, patterns or ornaments. Never add words, letters, numbers, other brands' symbols or new colours.";
 
 /**
+ * Kiểu TỰ DO (D222), thay cho LOGO_REF: câu chung kia cấm vẽ lại bất cứ nét nào của logo, còn ở đây chính logo là thứ được biến hóa. Điều
+ * phải giữ là nhận ra được logo, không phải từng nét của nó.
+ */
+const MIX_LOGO_REF =
+  "Reference image 1 is the customer's logo (a clean graphic, or a photo of a physical sample). It is the subject of every panel and must be recognised within a second by its subject, pose, facing direction and signature features. It is the starting point, not the result: each treatment redraws, splits, extends, repeats, mirrors, inverts or crops it, and that treatment decides how the logo looks in its panel. A panel that looks like reference image 1 with a few small marks added has failed. Never make the subject clumsy or turn it into another one. If reference image 1 contains lettering, that complete lettering is present in EVERY panel, spelled exactly, in its own letterforms and readable at once, placed close to the symbol so the two read as one design; this holds even when a treatment does not mention it or says there is no lettering. Leaving it out is a failure. Never copy its colours, its plain background or the surface it lies on, its perspective, its lighting or any relief.";
+
+const MIX_STYLISATION =
+  "These are bold, original proposals in which the logo itself is transformed; they are not one logo placed on a set of differently shaped plates. Unless a panel's treatment explicitly describes a plate, there is NO plate, tag, badge, label, patch, frame, ring or background shape behind or around the logo: the piece is cut to exactly the contour its treatment describes and lies directly on the backdrop, which shows through every gap and opening. Never add a plate or an outline to be safe, and never fall back to the plain original logo: the change each treatment describes is the whole point, so draw it completely, precisely and with confidence, clearly visible even at thumbnail size. Everything else stays calm: no extra effects, patterns or ornaments. Never add words, letters, numbers, other brands' symbols or new colours.";
+
+/**
  * Kiểu "đổi bên trong logo" (D219), thay cho LOGO_REF: câu chung kia cấm vẽ lại MỌI nét của logo, còn ở đây các nét BÊN TRONG biểu tượng
  * chính là thứ phải thay. Đường bao và chữ thì vẫn giữ tuyệt đối.
  */
@@ -57,12 +68,19 @@ const INSIDE_BADGE =
  * SỬA mẫu đã gửi (D221): ảnh các mẫu cũ đi kèm làm ảnh tham chiếu 3 trở đi, đúng thứ tự ô. Không có ảnh thì AI vẽ ra một mẫu khác hẳn dù
  * lời tả giống, khách sẽ thấy là không sửa mà làm lại.
  */
-const fixRef = (n: number) =>
-  `${n === 1 ? "Reference image 3 is our own earlier proposal" : `Reference images 3 to ${n + 2} are our own earlier proposals`} for this logo, already reviewed by the customer. ${n === 1 ? "The piece" : "Each panel"} rebuilds its earlier proposal faithfully: the same outer shape, layout, motifs, line directions and proportions, recognisable at a glance as the same design. Every opening, line and small detail visible in it is still there, in the same place and the same number, unless the treatment explicitly removes it: never drop, merge, add or move one. Change ONLY what the treatment says has changed, and make that change clearly visible. Take only the design from ${n === 1 ? "this image" : "these images"}: colours and texture always come from reference image 2, the logo's own shapes from reference image 1.`;
+const fixRef = (n: number, mix: boolean) =>
+  `${n === 1 ? "Reference image 3 is our own earlier proposal" : `Reference images 3 to ${n + 2} are our own earlier proposals`} for this logo, already reviewed by the customer. ${n === 1 ? "The piece" : "Each panel"} rebuilds its earlier proposal faithfully: the same outer shape, layout, motifs, line directions and proportions, recognisable at a glance as the same design. Every opening, line and small detail visible in it is still there, in the same place and the same number, unless the treatment explicitly removes it: never drop, merge, add or move one. Change ONLY what the treatment says has changed, and make that change clearly visible. Take only the design from ${n === 1 ? "this image" : "these images"}: colours and texture always come from reference image 2, ${mix ? "and the logo is drawn the way the earlier proposal draws it" : "the logo's own shapes from reference image 1"}.`;
+
+/**
+ * Kiểu tự do hay có khoảng cắt trống ngay cạnh nét khắc: nền chụp tối trùng màu mặt sau đen thì không phân biệt được đâu là lỗ, đâu là nét
+ * khắc (thử trên YYB-033). Chỉ cho hàng khắc; hàng cắt không có màu thứ hai.
+ */
+const MIX_BACKDROP = "a plain muted backdrop colour that is clearly lighter or darker than BOTH faces of the material (pale warm off-white when neither face is pale, a muted mid tone when one of them is), so that the silhouette stands out at once and an opening is never mistaken for an engraved mark; the same backdrop in every panel";
+const PLAIN_BACKDROP = "deep charcoal behind a light material, soft warm light grey behind a dark one, the same backdrop in every panel";
 
 /** Cách chụp: ảnh trình bày mẫu cho khách chứ không phải ảnh catalog đối chiếu chất liệu (D159). */
 const PRESENTATION =
-  "Presentation: high-end studio product photography, the way a design studio shows a concept to a client. The soft light comes slightly from the upper left so that the engraved or cut edges, the material's own sheen and its texture read clearly. Each piece fills most of its panel, on a seamless solid matte backdrop that makes it stand out: deep charcoal behind a light material, soft warm light grey behind a dark one, the same backdrop in every panel. The whole image is fully opaque.";
+  `Presentation: high-end studio product photography, the way a design studio shows a concept to a client. The soft light comes slightly from the upper left so that the engraved or cut edges, the material's own sheen and its texture read clearly. Each piece fills most of its panel, on a seamless solid matte backdrop that makes it stand out: ${PLAIN_BACKDROP}. The whole image is fully opaque.`;
 
 const MATERIAL_REF =
   "Reference image 2 is a two-panel material photo from our workshop: LEFT panel = FRONT material, RIGHT panel = BACK material. Take only texture, colour, pattern and gloss from the panels and reproduce them faithfully (a mirror material stays mirror-bright, glitter stays glittery, fabric keeps its weave). Never copy the shape, holes, labels, rulers, tables or backgrounds visible in the sample photo. Every panel uses this one material; it never changes from panel to panel.";
@@ -78,9 +96,11 @@ function materialLimits(m: StylizeMaterialForPrompt): string {
   return `TWO-LAYER LASER-ENGRAVED material (technique: ${clean(m.printTech) || "laser engraving"}). Every piece is cut from one thin two-layer sheet. Wherever the surface is untouched it shows the FRONT material (LEFT panel); wherever the laser engraves, a hair below the surface, it shows the BACK material (RIGHT panel). These are the only two looks on the piece: no third colour, no printing. Engraved line work may be rich and detailed, but in total the engraved area is always clearly SMALLER than the untouched FRONT surface, because engraving a large area scorches the material: never engrave away a whole background or any large solid fill. If a treatment below would do that, use lines or dots there instead. ${ENGRAVE_LOOK} The two materials must be clearly distinguishable so every engraved line reads.${colours}`;
 }
 
+type PanelIdea = Pick<StylizeIdea, "prompt" | "approach">;
+
 /** Danh sách ô theo thứ tự đọc, có hàng / cột làm điểm neo (cùng cách với catalog, D105). */
-function panelLines(ideas: Pick<StylizeIdea, "prompt">[], cols: number, rows: number, fix?: boolean): string[] {
-  const lines = ideas.map((idea, i) => `Panel ${i + 1} (row ${Math.floor(i / cols) + 1}, column ${(i % cols) + 1})${fix ? `, revising reference image ${i + 3}` : ""}: ${clean(idea.prompt)}`);
+function panelLines(ideas: PanelIdea[], cols: number, rows: number, fix?: boolean): string[] {
+  const lines = ideas.map((idea, i) => `Panel ${i + 1} (row ${Math.floor(i / cols) + 1}, column ${(i % cols) + 1})${fix ? `, revising reference image ${i + 3}` : ""}${idea.approach ? ` [${APPROACH_NOTE[idea.approach]}]` : ""}: ${clean(idea.prompt)}`);
   const total = cols * rows;
   if (ideas.length < total) {
     const first = ideas.length + 1;
@@ -95,7 +115,8 @@ export function renderStylizePrompt(input: {
   badge: boolean;
   cols: number;
   rows: number;
-  ideas: Pick<StylizeIdea, "prompt">[];
+  /** có `approach` = kiểu tự do (D222); không có = kiểu trong khuôn, hoặc ảnh làm trước D222 */
+  ideas: PanelIdea[];
   note: string;
   /** các kiểu theo gu xưởng học từ mẫu thật (D162) */
   curated?: boolean;
@@ -110,12 +131,15 @@ export function renderStylizePrompt(input: {
   // cả hai chế độ đều nhắm tới một cái mác thật, tiết chế; khác nhau ở đoạn dặn cách dựng tấm
   const curated = input.curated || free;
   const n = ideas.length;
+  const mix = !inside && ideas.some((i) => i.approach);
   const grid = `a strict grid of ${cols} column${cols > 1 ? "s" : ""} and ${rows} row${rows > 1 ? "s" : ""}, equal panels separated by thin white gutters`;
-  const single = inside ? "cut along the logo's own outline, with a custom treatment inside the symbol" : curated ? "as a tasteful, ready-to-produce fashion label" : "with a striking custom design";
+  const single = inside ? "cut along the logo's own outline, with a custom treatment inside the symbol" : mix ? "in a bold, original reinterpretation of the logo itself" : curated ? "as a tasteful, ready-to-produce fashion label" : "with a striking custom design";
   const many = fix
     ? "Every panel is a revised version of one earlier design for the SAME logo, made as ONE thin flat piece from the SAME workshop material and photographed top-down, as listed below."
     : inside
     ? "Every panel shows the SAME logo with exactly the SAME outline, at the same size and position, cut from the SAME thin flat workshop material and photographed top-down. Only the treatment inside the symbol differs from panel to panel, as listed below."
+    : mix
+    ? "Every panel is a different, daring reinterpretation of the SAME logo, the kind a design studio with a strong point of view would show a fashion brand, made as a thin flat cut piece from the SAME workshop material and photographed top-down, as listed below."
     : curated
     ? "Every panel is a different tasteful fashion label design for the SAME logo, the kind a clothing brand would really sew onto a garment, made as ONE thin flat piece from the SAME workshop material and photographed top-down, as listed below."
     : "Every panel is a different, striking design for the SAME logo, made as ONE thin flat piece from the SAME workshop material and photographed top-down. The designs differ in outer shape and composition, not just in their border, as listed below.";
@@ -125,19 +149,21 @@ export function renderStylizePrompt(input: {
       : `Create one premium design-proposal board for a customer's logo: ${grid}. ${many}`;
   return [
     `${board} Never show the piece on a product, tag, card or keychain; never add holes, rings or hands.`,
-    inside ? (fix ? INSIDE_LOGO_REF.replace(INSIDE_REPLACED, INSIDE_FROM_EARLIER) : INSIDE_LOGO_REF) : LOGO_REF,
-    inside ? INSIDE_STYLISATION : free ? FREE_STYLISATION : curated ? CURATED_STYLISATION : STYLISATION,
+    inside ? (fix ? INSIDE_LOGO_REF.replace(INSIDE_REPLACED, INSIDE_FROM_EARLIER) : INSIDE_LOGO_REF) : mix ? MIX_LOGO_REF : LOGO_REF,
+    inside ? INSIDE_STYLISATION : mix ? MIX_STYLISATION : free ? FREE_STYLISATION : curated ? CURATED_STYLISATION : STYLISATION,
     input.badge && inside
       ? INSIDE_BADGE
+      : input.badge && mix
+      ? "This logo is a badge: its own background plate and border are part of the logo and follow the same rules as the rest of it. Never put it on a further plate."
       : input.badge
       ? "This logo is a badge: it has its own background plate and border. Where a treatment does not say otherwise, keep that badge outline as the outer shape of the piece."
       : "",
     MATERIAL_REF,
-    fix ? fixRef(n) : "",
+    fix ? fixRef(n, mix) : "",
     `What this material allows (fixed by our workshop from its production technique; it overrides any conflicting detail in a panel's treatment): ${materialLimits(input.material)}`,
     [n === 1 ? "Treatment:" : "Treatments, panel by panel in reading order (left to right, top to bottom):", ...panelLines(ideas, cols, rows, fix)].join("\n"),
     FLAT_LOOK,
-    PRESENTATION,
+    mix && finishKindOf(input.material) === "ENGRAVE" ? PRESENTATION.replace(PLAIN_BACKDROP, MIX_BACKDROP) : PRESENTATION,
     [
       "Rules:",
       n > 1 ? "- Same camera, lighting and backdrop in every panel; each piece is centred in its panel with a little margin around it." : "",
@@ -146,6 +172,8 @@ export function renderStylizePrompt(input: {
           ? "- Each panel stays true to its own earlier proposal; never blend two designs or make them more alike."
           : inside
           ? "- The outline, size and lettering are the same in every panel; the insides of the symbol look clearly different from each other at a glance."
+          : mix
+          ? "- Placed side by side, the pieces have clearly different silhouettes or are clearly drawn in different ways; the viewer recognises the same logo in all of them. If the logo has lettering, count it: it appears complete and correctly spelled in every panel."
           : curated
           ? `- Each design is clearly its own, by outer shape ${free ? "and" : "or"} layout, and all of them share the same refined, wearable taste. The logo stays the same.`
           : "- The designs must look completely different from each other at a glance, while the logo stays the same."

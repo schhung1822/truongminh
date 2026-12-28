@@ -17,7 +17,7 @@ export type RefLogoMode = { kind: "refLogo"; samplePath: string; colorFrom: RefC
  */
 export type OnProductMode = { kind: "onProduct"; productPaths: string[]; pinIds: string[]; productImageIds: string[]; generated: string[] };
 /** CÁCH ĐIỆU LOGO TRÊN CHẤT LIỆU (D154): `{ stylize: { count } }`, phiên con của một phiên catalog hoặc đi thẳng từ logo (kèm `direct: true`). */
-export type StylizeMode = { kind: "stylize"; count: number; /** chỉ đổi phần cắt khắc bên trong logo (D219) */ inside?: boolean };
+export type StylizeMode = { kind: "stylize"; count: number; /** chỉ đổi phần cắt khắc bên trong logo (D219) */ inside?: boolean; /** đặt logo trên tấm, nhãn, khung (D222) */ plate?: boolean };
 export type SessionMode = RefLogoMode | OnProductMode | StylizeMode;
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length > 0) : []);
@@ -36,9 +36,9 @@ export function readSessionMode(raw: unknown): SessionMode | null {
     return { kind: "onProduct", productPaths: strings(p.productPaths), pinIds: strings(p.pinIds), productImageIds: strings(p.productImageIds), generated: strings(p.generated) };
   }
   if (o.stylize && typeof o.stylize === "object") {
-    const s = o.stylize as { count?: unknown; inside?: unknown };
+    const s = o.stylize as { count?: unknown; inside?: unknown; plate?: unknown };
     const n = Number(s.count);
-    return { kind: "stylize", count: Number.isFinite(n) && n > 0 ? Math.round(n) : 0, ...(s.inside === true ? { inside: true } : {}) };
+    return { kind: "stylize", count: Number.isFinite(n) && n > 0 ? Math.round(n) : 0, ...(s.inside === true ? { inside: true } : s.plate === true ? { plate: true } : {}) };
   }
   return null;
 }

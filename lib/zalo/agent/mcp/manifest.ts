@@ -74,12 +74,12 @@ const Y_TUONG = bool("true CHỈ khi họ xin gợi ý SẢN PHẨM phù hợp v
 const SO_KIEU = int(`Cách điệu: số kiểu cho MỖI chất liệu, 2 đến ${MAX_STYLES}, mặc định 4 ("10 mẫu", "20 ý tưởng" thì điền số đó). Gọi MỘT lần với đủ số họ xin, kể cả khi quá ${MAX_STYLES} (hệ thống tự giới hạn và báo họ); đừng chia thành nhiều lời gọi.`);
 const GHI_CHU_THIET_KE = str('Ý về kiểu dáng hoặc ngành hàng họ nói thêm ("sang trọng", "tối giản", "hãng cà phê", "có khung tròn").');
 
-/** Hai kiểu cách điệu và ảnh mẫu khách gửi để làm theo phong cách (D219). */
+/** Ba cách làm ảnh cách điệu (D219, D222) và ảnh mẫu khách gửi để làm theo phong cách. */
 const CACH: JsonProp = {
   type: "string",
-  enum: ["ben_trong", "tam_nen"],
+  enum: ["ben_trong", "tam_nen", "tu_do"],
   description:
-    'Kiểu CÁCH ĐIỆU. "ben_trong" = giữ nguyên hình dáng logo, KHÔNG có tấm nền, chỉ đổi cách cắt / khắc BÊN TRONG hình: khi họ nói "không thay đổi hình thức logo, chỉ thay đổi cắt xẻ bên trong", "giữ nguyên dáng con gà", "không thêm khung / tấm nền"; hoặc ảnh mẫu họ gửi cho thấy cùng một hình đứng một mình, mỗi mẫu chỉ khác đường cắt, sọc, vảy, mảng đặc rỗng ở trong. "tam_nen" = thiết kế tấm, nhãn, khung quanh logo: khi họ nói rõ muốn vậy, hoặc ảnh mẫu là logo nằm trên các tấm. Họ không nói và không có ảnh mẫu, hoặc nhìn ảnh mẫu vẫn không rõ: bỏ trống.',
+    'Kiểu CÁCH ĐIỆU. BỎ TRỐNG khi họ không dặn kiểu nào: hệ thống làm TỰ DO, mỗi mẫu một lối sáng tạo khác nhau. "ben_trong" = giữ nguyên hình dáng logo, chỉ đổi cách cắt / khắc BÊN TRONG hình: khi họ nói "không thay đổi hình thức logo, chỉ thay đổi cắt xẻ bên trong", "giữ nguyên dáng con gà"; hoặc ảnh mẫu họ gửi cho thấy cùng một hình đứng một mình, mỗi mẫu chỉ khác đường cắt, sọc, vảy, mảng đặc rỗng ở trong. "tam_nen" = đặt logo trên tấm, nhãn, khung: CHỈ khi chính họ nói muốn tấm, nhãn, khung, hoặc ảnh mẫu là logo nằm trên các tấm. "tu_do" = khi họ chê đặt logo vào khuôn, bảo sáng tạo hơn, đổi khác lượt trước. Nhìn ảnh mẫu vẫn không rõ: bỏ trống.',
 };
 const ANH_MAU = bool(
   "true khi họ gửi (hoặc đang reply vào) ẢNH MẪU của nơi khác và muốn cách điệu theo PHONG CÁCH ảnh đó: hệ thống tự lấy ảnh họ reply, không thì mọi ảnh mẫu họ vừa gửi (tối đa 3, một ảnh có thể là bảng nhiều mẫu nhỏ). Ghi loại các ảnh đó là MAU_THAM_CHIEU ở phan_tich.anh, kể cả khi ảnh là bảng các logo của hãng khác.",
@@ -396,6 +396,7 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
         { noi: "số 5 cho 8 kiểu, phong cách tối giản", goi: { chon: [{ anh: null, o: [5] }], so_kieu: 8, ghi_chu: "tối giản" } },
         { noi: "số 31 cách điệu 12 mẫu, không thay đổi hình thức logo con gà, chỉ thay đổi cắt xẻ bên trong", goi: { chon: [{ anh: null, o: [31] }], so_kieu: 12, cach: "ben_trong", ghi_chu: "giữ nguyên hình con gà, chỉ đổi cắt xẻ bên trong" } },
         { noi: "(gửi một bảng mẫu của hãng khác: cùng một con đại bàng, mỗi mẫu xẻ bên trong một kiểu; ngay trước đó trợ lý vừa làm số 31, 12 mẫu) ý tôi là thế này", goi: { chon: [{ anh: null, o: [31] }], so_kieu: 12, cach: "ben_trong", anh_mau: true, ghi_chu: "chỉ đổi cắt xẻ bên trong" } },
+        { noi: "số 12 làm 10 mẫu, đừng cho vào khuôn nữa, sáng tạo hơn đi", goi: { chon: [{ anh: null, o: [12] }], so_kieu: 10, cach: "tu_do", ghi_chu: "không đặt vào khuôn, sáng tạo hơn" } },
         { noi: "(vừa có catalog của hai logo) logo khiên lấy số 2 và 6", goi: { chon: [{ anh: null, o: [2, 6] }], logo: "Sey Active khiên" } },
         { noi: '(reply vào một ảnh catalog; mục đang trả lời ghi đó là catalog của logo "Sey.Active chữ ký") cách điệu vài mẫu số 50 đi', goi: { chon: [{ anh: null, o: [50] }], logo: "Sey.Active chữ ký" } },
         { noi: '(trợ lý vừa hỏi số 50 của logo nào, họ đáp) làm cả 2 đi', goi: { chon: [{ anh: null, o: [50] }], logos: ["Sey Active nhãn chữ nhật", "Sey.Active chữ ký"] } },

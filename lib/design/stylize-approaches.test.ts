@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import { APPROACH_NOTE, approachGuide, approachOf, APPROACHES, approachSlots, dealSparks, looseLimits } from "./stylize-approaches";
+
+describe("chia lối cho các ý của một lượt (D222)", () => {
+  it("bốn mẫu đầu là bốn lối khác nhau, không có khuôn; 20 mẫu chỉ có hai khuôn", () => {
+    const four = approachSlots(4);
+    expect(new Set(four).size).toBe(4);
+    expect(four).not.toContain("KHUON");
+    const twenty = approachSlots(20);
+    expect(twenty.filter((a) => a === "KHUON")).toHaveLength(2);
+    expect(new Set(twenty)).toEqual(new Set(APPROACHES));
+  });
+
+  it("hỏi làm hai lần vẫn ra đúng dãy của cả lượt, không ngón nào lặp giữa hai lần", () => {
+    const all = dealSparks(20, 0, "lo-1");
+    expect([...dealSparks(10, 0, "lo-1"), ...dealSparks(10, 10, "lo-1")]).toEqual(all);
+    expect(new Set(all.map((s) => s.spark)).size).toBe(20);
+  });
+
+  it("mỗi lượt xáo một khác, cùng một lượt thì luôn như nhau", () => {
+    expect(dealSparks(10, 0, "lo-1")).toEqual(dealSparks(10, 0, "lo-1"));
+    expect(dealSparks(10, 0, "lo-1")).not.toEqual(dealSparks(10, 0, "lo-2"));
+  });
+
+  it("xin 0 mẫu thì không có gì", () => expect(dealSparks(0, 0, "x")).toEqual([]));
+});
+
+it("approachOf: đọc mã lối kể cả khi AI viết thường hay dùng dấu cách; mã lạ thì bỏ", () => {
+  expect([" moc_ra ", "Dot pha", "KHUON", "tấm", "", 3, undefined].map(approachOf)).toEqual(["MOC_RA", "DOT_PHA", "KHUON", undefined, undefined, undefined, undefined]);
+});
+
+it("approachGuide: chỉ tả các lối được giao", () => {
+  expect(approachGuide()).toHaveLength(APPROACHES.length);
+  expect(approachGuide(["KHUON", "KHUON"])).toHaveLength(1);
+});
+
+it("mọi lối đều có lời nhắc cho AI vẽ; hàng cắt không nhắc tới hai màu", () => {
+  for (const a of APPROACHES) expect(APPROACH_NOTE[a].length).toBeGreaterThan(20);
+  expect(looseLimits("ENGRAVE")).toContain("Hai màu");
+  expect(looseLimits("CUT")).not.toContain("Hai màu");
+});

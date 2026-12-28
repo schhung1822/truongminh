@@ -31,27 +31,34 @@ afterEach(async () => {
 
 const click = (label: string) => act(async () => [...box.querySelectorAll("button")].find((b) => b.textContent?.includes(label))!.click());
 const way = () => box.querySelector<HTMLSelectElement>("#stylize-way");
-const pickInside = () =>
+const pick = (value: string) =>
   act(async () => {
-    way()!.value = "inside";
+    way()!.value = value;
     way()!.dispatchEvent(new Event("change", { bubbles: true }));
   });
 
-it("mặc định thiết kế tấm quanh logo", async () => {
-  expect(way()!.value).toBe("plate");
+it("mặc định tự do, mỗi mẫu một lối (D222)", async () => {
+  expect(way()!.value).toBe("free");
+  expect(box.textContent).toContain("Phần lớn không có khuôn");
   await click("Bắt đầu cách điệu");
-  expect(m.create.mock.calls[0][0]).toMatchObject({ mode: "stylize", inside: false, materialIds: ["m1"] });
+  expect(m.create.mock.calls[0][0]).toMatchObject({ mode: "stylize", way: "free", materialIds: ["m1"] });
 });
 
 it("chọn chỉ đổi cắt xẻ bên trong (D219): trang nói rõ và gửi đúng lựa chọn", async () => {
-  await pickInside();
+  await pick("inside");
   expect(box.textContent).toContain("không thêm tấm nền");
   await click("Bắt đầu cách điệu");
-  expect(m.create.mock.calls[0][0]).toMatchObject({ mode: "stylize", inside: true });
+  expect(m.create.mock.calls[0][0]).toMatchObject({ mode: "stylize", way: "inside" });
 });
 
 it("chuyển sang đặt lên sản phẩm thì ô này ẩn đi", async () => {
-  await pickInside();
+  await pick("inside");
   await click("Đặt lên sản phẩm");
   expect(way()).toBeNull();
+});
+
+it("chọn đặt logo trên tấm nền (D222)", async () => {
+  await pick("plate");
+  await click("Bắt đầu cách điệu");
+  expect(m.create.mock.calls[0][0]).toMatchObject({ mode: "stylize", way: "plate" });
 });

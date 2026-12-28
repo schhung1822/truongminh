@@ -7,6 +7,7 @@
  * tấu theo hình khối của chính logo.
  */
 import type { StylizeKind } from "./stylize";
+import type { Approach } from "./stylize-approaches";
 
 export type Direction = {
   id: string;
@@ -23,6 +24,8 @@ export type Direction = {
   fine?: boolean;
   /** đẹp nhất trên bề mặt bóng, gương, ánh kim */
   shine?: boolean;
+  /** lối của kiểu tự do (D222), để AI vẽ biết ô này không có tấm nền */
+  approach?: Approach;
 };
 
 export const DIRECTIONS: Direction[] = [
@@ -483,22 +486,24 @@ export function pickDirections(input: {
   /** số ô của ảnh này */
   count: number;
   /** các mẫu khách chọn để phát triển tiếp (D218): có thì chỉ biến tấu từ chính các mẫu đó, không lấy gu hay thư viện */
-  samples?: readonly { number: number; name: string; desc: string; prompt: string }[];
+  samples?: readonly { number: number; name: string; desc: string; prompt: string; approach?: Approach }[];
   /** kiểu đổi bên trong logo (D219): gu và thư viện đều là về tấm quanh logo nên không dùng */
   inside?: boolean;
+  /** kiểu tự do (D222): dự phòng cũng không được rơi về khuôn, nên mượn các cách xẻ bên trong */
+  free?: boolean;
 }): { directions: Direction[]; curated: boolean } {
   const { kind, traits, learned, imageId, batch } = input;
-  const variations = input.inside ? INSIDE_VARIATIONS : VARIATIONS;
+  const variations = input.inside || (input.free && !input.samples?.length) ? INSIDE_VARIATIONS : VARIATIONS;
   if (input.samples?.length) {
-    const origin: Direction[] = input.samples.map((s) => ({ id: `mau-${s.number}`, kind, name: s.name, desc: s.desc, how: s.desc, prompt: s.prompt }));
+    const origin: Direction[] = input.samples.map((s) => ({ id: `mau-${s.number}`, kind, name: s.name, desc: s.desc, how: s.desc, prompt: s.prompt, ...(input.free ? { approach: s.approach ?? "DOT_PHA" } : {}) }));
     const own = batch?.sizes ?? [input.count];
     // bỏ chính các mẫu gốc: khách đã có chúng rồi
     return { directions: dealDirections(withVariations(origin, origin.length + sum(own), variations).slice(origin.length), own, batch?.index ?? 0), curated: true };
   }
-  if (input.inside) {
+  if (input.inside || input.free) {
     const own = batch?.sizes ?? [input.count];
     const seed = batch?.seed ?? imageId;
-    const base = insideDirections(kind).sort((a, b) => hash(`${seed}:${a.id}`) - hash(`${seed}:${b.id}`));
+    const base = insideDirections(kind).map((d): Direction => (input.free ? { ...d, approach: "BEN_TRONG" } : d)).sort((a, b) => hash(`${seed}:${a.id}`) - hash(`${seed}:${b.id}`));
     return { directions: dealDirections(withVariations(base, sum(own), variations), own, batch?.index ?? 0), curated: true };
   }
   if (learned.length === 0) {

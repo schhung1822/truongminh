@@ -6,7 +6,7 @@ import type { SessionUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
 import { DEFAULT_VARIANTS, MAX_VARIANTS } from "@/lib/design/assign";
 import { asksForIdeas, ideaCount, ideasLabel } from "@/lib/design/ideas";
-import { asksForInside, designMode, fixSizes, insideOf, MAX_SAMPLES, MAX_STYLE_REFS, MAX_STYLES, pointsAtStyleImage, sampleNumbers, splitStyles, styleCount } from "@/lib/design/stylize";
+import { designMode, fixSizes, MAX_SAMPLES, MAX_STYLE_REFS, MAX_STYLES, pointsAtStyleImage, sampleNumbers, splitStyles, styleCount, wayFlags, wayNamed, wayOf, wayOfFlags, type StylizeWay } from "@/lib/design/stylize";
 import { ON_PRODUCT_MAX_PRODUCTS, refLogoImagesPerLogo, validateOnProductRequest, validateRefLogoRequest } from "@/lib/design/reference";
 import { countOnProductImages, PRODUCT_DESCRIPTION_MAX, type OnProductProduct, type OnProductSource } from "@/lib/design/on-product";
 import { placementFromText, placementLabel } from "@/lib/design/placement";
@@ -1281,15 +1281,15 @@ const taoTheoLichSu: ToolDef<HistoryArgs> = {
 
 /** Lời mô tả dùng chung cho hai lệnh thiết kế: khi nào để trống san_pham, khi nào bật y_tuong. */
 const DESIGN_HINT =
-  'MẶC ĐỊNH là CÁCH ĐIỆU: họ chọn chất liệu rồi bảo "thiết kế", "cách điệu", "làm mẫu", "cho vài ý tưởng", "làm vài kiểu" mà KHÔNG nêu tên một sản phẩm thì BỎ TRỐNG cả san_pham lẫn y_tuong; chương trình tự xem logo và chất liệu, nghĩ các kiểu khắc / cắt khác nhau của chính logo đó (so_kieu = số mẫu cho MỖI chất liệu, 2 đến ' +
+  'MẶC ĐỊNH là CÁCH ĐIỆU: họ chọn chất liệu rồi bảo "thiết kế", "cách điệu", "làm mẫu", "cho vài ý tưởng", "làm vài kiểu" mà KHÔNG nêu tên một sản phẩm thì BỎ TRỐNG cả san_pham lẫn y_tuong; chương trình tự xem logo và chất liệu, tự nghĩ các ý tưởng biến hóa chính logo đó, mỗi mẫu một lối (so_kieu = số mẫu cho MỖI chất liệu, 2 đến ' +
   `${MAX_STYLES}, mặc định 4; ` +
   'họ nói "10 mẫu", "20 ý tưởng" thì so_kieu = số đó, gọi MỘT lần, đừng chia thành nhiều lệnh; mỗi ảnh chứa tối đa 4 mẫu). san_pham = MỘT sản phẩm cụ thể họ nêu ("móc khóa", "mũ lưỡi trai") thì mới đặt logo lên sản phẩm đó, mỗi chất liệu so_phuong_an ảnh. Họ hỏi gợi ý SẢN PHẨM ("chất liệu này làm được sản phẩm gì", "gợi ý vài sản phẩm phù hợp") mà không nói cách điệu: "y_tuong": true và bỏ trống san_pham. Đừng chép câu của họ vào san_pham; ngành hàng của thương hiệu ("hãng cà phê", "đồ thể thao") và ý về kiểu dáng ("sang trọng", "tối giản", "có khung tròn") ghi vào ghi_chu. ' +
-  'Cách điệu có hai kiểu, ghi ở cach: "ben_trong" khi họ dặn giữ nguyên hình logo, chỉ đổi cách cắt / khắc BÊN TRONG hình ("không thay đổi hình thức logo, chỉ thay đổi cắt xẻ bên trong", "giữ nguyên dáng con gà, không thêm tấm nền"); "tam_nen" khi họ nói rõ muốn tấm, nhãn, khung quanh logo; họ không nói thì bỏ trống. anh_mau = true khi họ vừa gửi, hoặc đang trả lời vào, một ẢNH MẪU và bảo làm theo phong cách ảnh đó.';
+  'cach: BỎ TRỐNG là tự do, nhiều kiểu, luôn dùng khi họ không dặn gì. "ben_trong" khi họ dặn giữ nguyên hình logo, chỉ đổi cách cắt / khắc BÊN TRONG hình ("không thay đổi hình thức logo, chỉ thay đổi cắt xẻ bên trong"). "tam_nen" CHỈ khi chính họ nói muốn đặt logo trên tấm, nhãn, khung. "tu_do" khi họ chê khuôn, khung hoặc bảo sáng tạo hơn, bỏ kiểu cũ. anh_mau = true khi họ vừa gửi, hoặc đang trả lời vào, một ẢNH MẪU và bảo làm theo phong cách ảnh đó.';
 
 type DesignWants = { san_pham?: string; y_tuong?: boolean; so_phuong_an?: number; so_kieu?: number; ghi_chu?: string; cach?: string; anh_mau?: boolean };
 
 /** Cách làm của một lệnh thiết kế, xem designMode ở lib/design/stylize.ts (D154). */
-const designModeOf = (args: DesignWants, hasPins = false) => designMode({ product: args.san_pham, wantsIdeas: args.y_tuong === true, note: args.ghi_chu, hasPins, inside: insideOf(args.cach) });
+const designModeOf = (args: DesignWants, hasPins = false) => designMode({ product: args.san_pham, wantsIdeas: args.y_tuong === true, note: args.ghi_chu, hasPins, way: wayOf(args.cach) });
 
 /** Ghi chú đưa cho AI phân tích kiểu cách điệu: ý về kiểu dáng, kể cả khi AI trợ lý lỡ chép nó vào san_pham. */
 function stylizeNote(args: DesignWants): string {
@@ -1307,7 +1307,7 @@ function stylizeShape(asked: number | undefined, materials: number): { count: nu
 
 /* ---------- Cách điệu kiểu nào, theo ảnh mẫu nào (D219) ---------- */
 
-const ASK_WAY = "Anh/chị muốn em giữ nguyên dáng logo rồi chỉ đổi phần cắt xẻ bên trong, hay thiết kế thêm tấm nền quanh logo ạ?";
+const ASK_WAY = "Anh/chị muốn em giữ nguyên dáng logo rồi chỉ đổi phần cắt xẻ bên trong, đặt logo trên tấm nền, hay để em tự do nhiều kiểu ạ?";
 const PRODUCT_IGNORES_SAMPLE = "Ảnh đặt lên sản phẩm em chưa làm theo ảnh mẫu được, em thiết kế theo lời anh/chị dặn ạ.";
 
 /**
@@ -1334,18 +1334,18 @@ async function pointedImages(ctx: ToolCtx): Promise<{ images: { id: string; medi
 }
 
 /**
- * Kiểu của một lệnh cách điệu: `inside` = giữ nguyên hình logo, chỉ đổi phần cắt khắc bên trong; không thì thiết kế tấm quanh logo như
- * trước. Theo thứ tự: AI trợ lý ghi ra (cach), lời người ra lệnh, kiểu của các mẫu gốc (`origin`, lệnh phát triển tiếp), điều AI nhìn thấy ở
- * ảnh mẫu. Có ảnh mẫu mà vẫn không rõ thì hỏi MỘT câu trước khi tốn lượt; không có ảnh mẫu và không ai nói gì thì là tấm quanh logo.
+ * Cách làm của một lệnh cách điệu (D219, D222): tự do (mặc định), chỉ đổi bên trong logo, hay đặt logo trên tấm. Theo thứ tự: AI trợ lý ghi
+ * ra và lời người ra lệnh (wayNamed), kiểu của các mẫu gốc (`origin`, lệnh phát triển tiếp), điều AI nhìn thấy ở ảnh mẫu. Có ảnh mẫu mà vẫn
+ * không rõ thì hỏi MỘT câu trước khi tốn lượt; không có ảnh mẫu và không ai nói gì thì là tự do.
  * `given` (D220): nơi gọi đã tự tìm ảnh mẫu (có thể không có ảnh nào), không tìm lại; `unsure` = kiểu dùng khi nhìn ảnh vẫn không rõ, thay
  * cho việc hỏi.
  */
 async function stylizeWay(
   ctx: ToolCtx,
   args: DesignWants,
-  origin: boolean | null = null,
-  opts: { given?: { id: string; mediaPath: string }[]; unsure?: boolean } = {},
-): Promise<{ inside: boolean; refs: string[] } | { final: string }> {
+  origin: StylizeWay | null = null,
+  opts: { given?: { id: string; mediaPath: string }[]; unsure?: StylizeWay } = {},
+): Promise<{ way: StylizeWay; refs: string[] } | { final: string }> {
   const words = userWords(ctx)?.[0];
   const sure = args.anh_mau === true && !opts.given;
   const { images, lostAt } = opts.given ? { images: opts.given, lostAt: null } : sure || pointsAtStyleImage(words) ? await styleImages(ctx, sure) : { images: [], lostAt: null };
@@ -1353,24 +1353,24 @@ async function stylizeWay(
     return { final: lostAt ? lostImageText(lostAt) : `Em chưa thấy ảnh mẫu nào vừa gửi ạ. Anh/chị gửi lại ảnh mẫu${ctx.isGroup ? " kèm tag em" : ""}${ctx.chat.accountId ? ", hoặc trả lời vào đúng tin ảnh đó" : ""} giúp em.` };
   }
   const refs = images.map((m) => m.id);
-  const said = insideOf(args.cach) ?? ([stylizeNote(args), words].some(asksForInside) ? true : origin);
-  if (said !== null || refs.length === 0) return { inside: said === true, refs };
+  const said = wayNamed(args.cach, [stylizeNote(args), words], refs.length > 0) ?? origin;
+  if (said !== null || refs.length === 0) return { way: said ?? "free", refs };
   // vừa hỏi câu này xong mà vẫn không rõ: làm kiểu mặc định, không hỏi vòng vòng
-  if (ctx.thread.state.messages.filter((m) => m.r !== "u").at(-1)?.c.includes(ASK_WAY)) return { inside: false, refs };
+  if (ctx.thread.state.messages.filter((m) => m.r !== "u").at(-1)?.c.includes(ASK_WAY)) return { way: "free", refs };
   const seen = await readSampleWay({ mediaPaths: images.map((m) => m.mediaPath), model: ctx.settings.chatModel });
-  if (seen) return { inside: seen === "inside", refs };
-  if (opts.unsure !== undefined) return { inside: opts.unsure, refs };
+  if (seen) return { way: seen, refs };
+  if (opts.unsure !== undefined) return { way: opts.unsure, refs };
   ctx.thread.pending = null; // "ok" sau đó là trả lời cho câu hỏi này, không phải việc đang chờ cũ
   return { final: ASK_WAY };
 }
 
+const WAY_TEXT: Record<StylizeWay, string> = { free: "", inside: ", giữ nguyên dáng logo, chỉ đổi cắt xẻ bên trong", plate: ", đặt logo trên tấm nền" };
+
 /** ", giữ nguyên dáng logo, chỉ đổi cắt xẻ bên trong, theo ảnh mẫu anh/chị gửi": đứng sau số mẫu trong lời nhận việc và câu hỏi lại. */
-function wayText(way: { inside?: boolean; refs?: number }): string {
-  return `${way.inside ? ", giữ nguyên dáng logo, chỉ đổi cắt xẻ bên trong" : ""}${way.refs ? ", theo ảnh mẫu anh/chị gửi" : ""}`;
-}
+const wayText = (way: StylizeWay, refs = 0): string => `${WAY_TEXT[way]}${refs > 0 ? ", theo ảnh mẫu anh/chị gửi" : ""}`;
 
 /** Phần ghi vào việc đã chốt; bỏ trống khi là kiểu mặc định, để việc cũ và việc mới giống nhau vẫn nhận ra là trùng. */
-const wayExec = (way: { inside: boolean; refs: string[] }) => ({ ...(way.inside ? { inside: true } : {}), ...(way.refs.length > 0 ? { refMessageIds: way.refs } : {}) });
+const wayExec = (way: { way: StylizeWay; refs: string[] }) => ({ ...wayFlags(way.way), ...(way.refs.length > 0 ? { refMessageIds: way.refs } : {}) });
 
 const ASK_PRODUCT = 'Anh/chị muốn thiết kế sản phẩm gì ạ? Nói tên sản phẩm (ví dụ "móc khóa"), hoặc bảo em "gợi ý vài sản phẩm phù hợp" để em tự đề xuất theo chất liệu.';
 
@@ -1436,7 +1436,7 @@ const taoThietKe: ToolDef<DesignArgs> = {
         {
           exec: { kind: "design_direct", logoId: l.id, materialIds: materials.map((m) => m.id), pinIds: [], productType: "", variants: 1, note: stylizeNote(args), stylize: shape.count, ...wayExec(way), labels: materials.map(sampleLabel) },
           tasks: shape.images,
-          summary: `Em sẽ cách điệu ${l.label} trên chất liệu ${materials.map((m) => m.code).join(", ")}: ${shape.text}${wayText({ inside: way.inside, refs: way.refs.length })}.`,
+          summary: `Em sẽ cách điệu ${l.label} trên chất liệu ${materials.map((m) => m.code).join(", ")}: ${shape.text}${wayText(way.way, way.refs.length)}.`,
         },
         { inferred: false, notice: shape.notice },
       );
@@ -2175,7 +2175,7 @@ const taoThietKeTuCatalog: ToolDef<PickArgs> = {
         {
           exec: { kind: "design_catalog", parentSessionId: last.sessionId, materialIds, productType: "", variants: 1, note: stylizeNote(args), stylize: shape.count, ...wayExec(way), labels },
           tasks: shape.images,
-          summary: `Em sẽ cách điệu logo${found.brandName ? ` "${found.brandName}"` : ""} trên ${picked.materials.length} chất liệu: ${labels.join("; ")}. Em làm ${shape.text}${wayText({ inside: way.inside, refs: way.refs.length })}.`,
+          summary: `Em sẽ cách điệu logo${found.brandName ? ` "${found.brandName}"` : ""} trên ${picked.materials.length} chất liệu: ${labels.join("; ")}. Em làm ${shape.text}${wayText(way.way, way.refs.length)}.`,
         },
         { inferred: false, label: found.brandName || undefined, notice: shape.notice },
       );
@@ -2335,8 +2335,8 @@ function pickedLine(labels: string[] | undefined): string {
 }
 
 /** Câu nhận việc cách điệu (D154), giữ ngắn (D212): mẫu đã chọn hoặc tên logo, và số mẫu sẽ làm. */
-function stylizeStarted(exec: { materialIds: string[]; stylize?: number; inside?: boolean; refMessageIds?: string[] }, brand: string | null, labels?: string[]): string {
-  return `Dạ em nhận rồi ạ.${pickedLine(labels)} Đang làm ${exec.stylize} mẫu cách điệu${exec.materialIds.length > 1 ? " mỗi chất liệu" : ""}${brand ? ` cho ${brand}` : ""}${wayText({ inside: exec.inside, refs: exec.refMessageIds?.length })}. ${DONE_TAIL}`;
+function stylizeStarted(exec: { materialIds: string[]; stylize?: number; inside?: boolean; plate?: boolean; refMessageIds?: string[] }, brand: string | null, labels?: string[]): string {
+  return `Dạ em nhận rồi ạ.${pickedLine(labels)} Đang làm ${exec.stylize} mẫu cách điệu${exec.materialIds.length > 1 ? " mỗi chất liệu" : ""}${brand ? ` cho ${brand}` : ""}${wayText(wayOfFlags(exec), exec.refMessageIds?.length)}. ${DONE_TAIL}`;
 }
 
 /** Chép các ảnh mẫu họ gửi sang chỗ AI đọc được (D219). Ảnh nào không dùng được thì dừng và nói ra, không lặng lẽ làm thiếu. */
@@ -2459,7 +2459,7 @@ async function runPlan(ctx: ToolCtx, exec: PlanExec): Promise<string> {
         const parent = await db.consultSession.findUnique({ where: { id: exec.parentSessionId }, select: { logoId: true, logo: { select: { brandId: true } } } });
         const stored = await storeStyleRefs(exec.refMessageIds, parent?.logo.brandId);
         if ("error" in stored) return stored.error;
-        const r = await createStylizeSession(user, { parentSessionId: exec.parentSessionId, materialIds: exec.materialIds, count: exec.stylize, note: exec.note, inside: exec.inside, refs: stored.refs });
+        const r = await createStylizeSession(user, { parentSessionId: exec.parentSessionId, materialIds: exec.materialIds, count: exec.stylize, note: exec.note, inside: exec.inside, plate: exec.plate, refs: stored.refs });
         if (!r.sessionId) return r.error ?? "Em chưa tạo được ảnh cách điệu.";
         await startTask(ctx, "DESIGN", r.sessionId, { logoId: parent?.logoId ?? null });
         return stylizeStarted(exec, null, exec.labels);
@@ -2475,7 +2475,7 @@ async function runPlan(ctx: ToolCtx, exec: PlanExec): Promise<string> {
         const brandId = (await db.logo.findUnique({ where: { id: exec.logoId }, select: { brandId: true } }))?.brandId;
         const stored = await storeStyleRefs(exec.refMessageIds, brandId);
         if ("error" in stored) return stored.error;
-        const r = await createDirectStylizeSession(user, { logoId: exec.logoId, materialIds: exec.materialIds, count: exec.stylize, note: exec.note, samples: exec.samples, like: exec.like, inside: exec.inside, refs: stored.refs, fix: exec.fix, avoid: exec.avoid?.map(({ name, desc }) => ({ name, desc })) });
+        const r = await createDirectStylizeSession(user, { logoId: exec.logoId, materialIds: exec.materialIds, count: exec.stylize, note: exec.note, samples: exec.samples, like: exec.like, inside: exec.inside, plate: exec.plate, refs: stored.refs, fix: exec.fix, avoid: exec.avoid?.map(({ name, desc }) => ({ name, desc })) });
         if (!r.sessionId) return r.error ?? "Em chưa tạo được ảnh cách điệu.";
         await startTask(ctx, "DESIGN", r.sessionId, { logoId: exec.logoId });
         // đang nói về mẫu của chính logo đó thì không cần nhắc lại tên logo
@@ -3296,7 +3296,7 @@ const phatTrienMau: ToolDef<DevelopArgs> = {
   name: "phat_trien_mau",
   usage: `mau[số in trên ảnh cách điệu, bỏ trống khi họ không nói số], tranh[số các mẫu họ bảo bỏ], sua=true (chỉ khi họ góp ý để chỉnh mẫu đã có), so_kieu (chỉ khi họ nói số lượng, tối đa ${MAX_STYLES}), chat_lieu[mã, chỉ khi họ đổi chất liệu], thuong_hieu, phien: mã P, cach, anh_mau, ghi_chu`,
   description:
-    'Làm TIẾP ảnh cách điệu em ĐÃ GỬI: thêm ý tưởng mới, phát triển từ các mẫu họ chọn theo số ("thêm 20 ý tưởng từ mẫu 1 và 8", "ưng mẫu 3, làm thêm vài kiểu giống vậy", "3 và 7, tiếp tục đi"), hoặc họ chỉ nói "tiếp tục đi", "làm tiếp đi". Chương trình tự lấy logo, chất liệu và cho AI xem đúng ảnh các mẫu đó. mau = các số họ nói; họ không nói số thì BỎ TRỐNG, chương trình tự biết từ ảnh họ trả lời, ảnh họ vừa gửi, hoặc mẫu họ đã khen. so_kieu = tổng số ý tưởng mới họ xin ("vài" = 4), gọi MỘT lần; họ không nói thì BỎ TRỐNG, chương trình làm bằng lượt trước. chat_lieu chỉ điền khi họ bảo làm trên chất liệu khác. cach ("ben_trong", "tam_nen") chỉ điền khi họ muốn đổi kiểu so với mẫu gốc; anh_mau = true khi họ gửi thêm ảnh mẫu để theo. Lệnh tự trả lời.',
+    'Làm TIẾP ảnh cách điệu em ĐÃ GỬI: thêm ý tưởng mới, phát triển từ các mẫu họ chọn theo số ("thêm 20 ý tưởng từ mẫu 1 và 8", "ưng mẫu 3, làm thêm vài kiểu giống vậy", "3 và 7, tiếp tục đi"), hoặc họ chỉ nói "tiếp tục đi", "làm tiếp đi". Chương trình tự lấy logo, chất liệu và cho AI xem đúng ảnh các mẫu đó. mau = các số họ nói; họ không nói số thì BỎ TRỐNG, chương trình tự biết từ ảnh họ trả lời, ảnh họ vừa gửi, hoặc mẫu họ đã khen. so_kieu = tổng số ý tưởng mới họ xin ("vài" = 4), gọi MỘT lần; họ không nói thì BỎ TRỐNG, chương trình làm bằng lượt trước. chat_lieu chỉ điền khi họ bảo làm trên chất liệu khác. cach ("ben_trong", "tam_nen", "tu_do") chỉ điền khi họ muốn đổi kiểu so với mẫu gốc ("thôi đừng đặt vào khuôn nữa" = "tu_do"); anh_mau = true khi họ gửi thêm ảnh mẫu để theo. Lệnh tự trả lời.',
   schema: z.object({ mau: numbersArg, tranh: numbersArg, sua: flag, so_kieu: stylesArg, chat_lieu: list(text(60), 10), thuong_hieu: opt(NAME_ARG_MAX), phien: opt(20), cach: opt(40), anh_mau: flag, ghi_chu: text(1000).optional() }),
   async run(ctx, given) {
     let args = given;
@@ -3368,9 +3368,10 @@ const phatTrienMau: ToolDef<DevelopArgs> = {
       materials = all.filter((m) => own.some(([id]) => id === m.id));
       if (materials.length === 0) return { final: `Chất liệu ${own[0]?.[1] ?? "của mẫu này"} đang tắt nên em chưa làm tiếp được ạ. Anh/chị cho em mã chất liệu khác nhé.` };
     }
-    // mẫu mới cùng kiểu với mẫu gốc, trừ khi họ nói khác: gốc là kiểu đổi bên trong thì mẫu mới cũng không có tấm nền (D219). Chỉ có ảnh mẫu của
-    // nơi khác mà không có mẫu gốc thì ảnh mẫu quyết định kiểu; nhìn không ra mới theo lượt trước.
-    const inside = base.every((i) => i.snapshot.design?.stylize?.inside === true);
+    // mẫu mới cùng kiểu với mẫu gốc, trừ khi họ nói khác (D219). Mẫu gốc lẫn nhiều kiểu, hay là mẫu trong khuôn của trước D222 thì làm tự do.
+    // Chỉ có ảnh mẫu của nơi khác mà không có mẫu gốc thì ảnh mẫu quyết định kiểu; nhìn không ra mới theo lượt trước.
+    const ways = new Set(base.map((i) => wayOfFlags(i.snapshot.design?.stylize)));
+    const origin: StylizeWay = ways.size === 1 ? [...ways][0] : "free";
     const samples = chosen.map((i) => ({ imageId: i.imageId, panel: i.panel, number: i.number }));
     const codes = materials.map((m) => m.code).join(", ");
     const asked = askedStyles(args.so_kieu, words, samples.map((s) => s.number));
@@ -3383,7 +3384,7 @@ const phatTrienMau: ToolDef<DevelopArgs> = {
       return planOrRun(
         ctx,
         {
-          exec: { kind: "design_direct", logoId, materialIds: materials.map((m) => m.id), pinIds: [], productType: "", variants: 1, note, stylize: samples.length, fix: true, samples, ...(inside ? { inside: true } : {}), labels: [`${moved ? "Làm lại" : "Sửa lại"} ${what}`] },
+          exec: { kind: "design_direct", logoId, materialIds: materials.map((m) => m.id), pinIds: [], productType: "", variants: 1, note, stylize: samples.length, fix: true, samples, ...wayFlags(origin), labels: [`${moved ? "Làm lại" : "Sửa lại"} ${what}`] },
           tasks: fixSizes(samples.length).length * materials.length,
           summary: `Em sẽ ${moved ? "làm lại" : "sửa lại"} ${what}.`,
         },
@@ -3391,7 +3392,7 @@ const phatTrienMau: ToolDef<DevelopArgs> = {
       );
     }
     const fromRefsOnly = chosen.length === 0 && !!from.refs?.length;
-    const way = await stylizeWay(ctx, args, fromRefsOnly ? null : inside, { given: from.refs, unsure: inside });
+    const way = await stylizeWay(ctx, args, fromRefsOnly ? null : origin, { given: from.refs, unsure: origin });
     if ("final" in way) return way;
     const shape = stylizeShape(asked ?? lastStyleCount(styled.filter((i) => i.logoId === logoId), materials.map((m) => m.id)), materials.length);
     const more = samples.length === 0 && way.refs.length === 0;
@@ -3415,7 +3416,7 @@ const phatTrienMau: ToolDef<DevelopArgs> = {
           ...(avoid.length > 0 ? { avoid } : {}),
         },
         tasks: shape.images,
-        summary: `Em sẽ ${samples.length > 0 ? `phát triển từ ${sampleNumbers(samples.map((x) => x.number))}` : "làm thêm ý mới"}${avoid.length > 0 ? `, tránh kiểu ${sampleNumbers(avoid.map((x) => x.number))}` : ""} trên chất liệu ${codes}: ${shape.text}${wayText({ inside: way.inside, refs: way.refs.length })}.`,
+        summary: `Em sẽ ${samples.length > 0 ? `phát triển từ ${sampleNumbers(samples.map((x) => x.number))}` : "làm thêm ý mới"}${avoid.length > 0 ? `, tránh kiểu ${sampleNumbers(avoid.map((x) => x.number))}` : ""} trên chất liệu ${codes}: ${shape.text}${wayText(way.way, way.refs.length)}.`,
       },
       { inferred: false, notice: shape.notice },
     );

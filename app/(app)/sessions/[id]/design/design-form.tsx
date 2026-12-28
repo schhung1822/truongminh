@@ -14,7 +14,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { DEFAULT_VARIANTS, MAX_VARIANTS, MIN_VARIANTS, validateDesignRequest } from "@/lib/design/assign";
 import { PRODUCT_TYPE_SUGGESTIONS } from "@/lib/design/product-types";
-import { DEFAULT_STYLES, MAX_STYLES, MIN_STYLES, PANELS_PER_IMAGE, splitStyles, validateStylizeRequest } from "@/lib/design/stylize";
+import { DEFAULT_STYLES, MAX_STYLES, MIN_STYLES, PANELS_PER_IMAGE, splitStyles, validateStylizeRequest, type StylizeWay } from "@/lib/design/stylize";
 import { estimateCost, formatCostLabel } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 import type { QuotaInfo } from "../../new/sheets-steps";
@@ -22,6 +22,12 @@ import { createDesignSessionAction } from "../../actions";
 import { ImagePicker, type CatalogImage } from "./image-picker";
 import { PinterestStylePicker } from "./pinterest-picker";
 import type { PickerPin } from "./pinterest-actions";
+
+const WAY_HINT: Record<StylizeWay, string> = {
+  free: "Phần lớn không có khuôn: logo mọc thêm chi tiết, đổi bên trong, vẽ lại bằng nét khác hoặc một ý đột phá.",
+  inside: "Đường viền ngoài và chữ của logo giữ nguyên, không thêm tấm nền.",
+  plate: "Hình logo giữ nguyên, mỗi mẫu một dáng tấm.",
+};
 
 export function DesignForm({
   parentSessionId,
@@ -57,8 +63,8 @@ export function DesignForm({
   // mặc định là CÁCH ĐIỆU (D154): mỗi chất liệu một ảnh gồm vài kiểu khắc / cắt; "product" là cách cũ, đặt logo lên sản phẩm
   const [mode, setMode] = useState<"stylize" | "product">("stylize");
   const [styles, setStyles] = useState(DEFAULT_STYLES);
-  // cách điệu kiểu nào (D219): thiết kế tấm quanh logo, hay giữ nguyên đường bao của logo rồi chỉ đổi phần cắt khắc bên trong
-  const [inside, setInside] = useState(false);
+  // cách điệu kiểu nào: tự do mỗi mẫu một lối (mặc định, D222), chỉ đổi phần cắt khắc bên trong (D219), hay đặt logo trên tấm
+  const [way, setWay] = useState<StylizeWay>("free");
   const [productType, setProductType] = useState("");
   const [variants, setVariants] = useState(DEFAULT_VARIANTS);
   const [note, setNote] = useState("");
@@ -103,7 +109,7 @@ export function DesignForm({
           materialIds: selected,
           mode,
           styles,
-          inside: stylize && inside,
+          way,
           productType,
           variants,
           note,
@@ -177,10 +183,11 @@ export function DesignForm({
 
           {stylize && (
             <div className="flex flex-col gap-1.5 sm:max-w-md">
-              <Label htmlFor="stylize-way">Đổi phần nào</Label>
-              <NativeSelect id="stylize-way" value={inside ? "inside" : "plate"} onChange={(e) => setInside(e.target.value === "inside")}>
-                <option value="plate">Thiết kế tấm quanh logo</option>
+              <Label htmlFor="stylize-way">Cách làm</Label>
+              <NativeSelect id="stylize-way" value={way} onChange={(e) => setWay(e.target.value as StylizeWay)}>
+                <option value="free">Tự do, mỗi mẫu một lối sáng tạo</option>
                 <option value="inside">Giữ nguyên dáng logo, chỉ đổi cắt xẻ bên trong</option>
+                <option value="plate">Đặt logo trên tấm nền, nhãn, khung</option>
               </NativeSelect>
             </div>
           )}
@@ -292,7 +299,7 @@ export function DesignForm({
           ) : stylize ? (
             <p className="text-sm text-muted-foreground">
               Với mỗi chất liệu, AI xem logo và ảnh chất liệu rồi tự nghĩ <b>{styles} ý tưởng khắc / cắt</b> riêng cho logo này, không lặp lại ý đã làm, vẽ tối đa {PANELS_PER_IMAGE} mẫu
-              trên một ảnh, đánh số liên tục. {inside ? "Đường viền ngoài và chữ của logo giữ nguyên, không thêm tấm nền." : "Hình logo và chất liệu được giữ nguyên."} Ảnh {resolution}, khung tự chọn theo hình dáng logo.
+              trên một ảnh, đánh số liên tục. {WAY_HINT[way]} Ảnh {resolution}, khung tự chọn theo hình dáng logo.
             </p>
           ) : (
             <p className="text-sm text-muted-foreground">

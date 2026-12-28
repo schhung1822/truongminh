@@ -1,3 +1,4 @@
+import type { Approach } from "@/lib/design/stylize-approaches";
 import type { OnProductSource } from "@/lib/design/on-product";
 import type { LogoPlacement } from "@/lib/design/placement";
 import type { LabelPos, LabelStyle } from "@/lib/imaging/label-pos";
@@ -112,15 +113,17 @@ export type LayoutSnapshot = {
       count: number;
       cols: number;
       rows: number;
-      ideas?: { name: string; desc: string; prompt: string; direction?: string }[];
+      ideas?: { name: string; desc: string; prompt: string; direction?: string; approach?: Approach }[];
       summary?: string;
       source?: "ai" | "default";
       /** các ý tưởng do AI tự nghĩ cho riêng logo này (D218); ảnh cũ và ảnh dùng kiểu dự phòng không có */
       free?: boolean;
       /** các mẫu khách chọn để phát triển tiếp (D218): `path` = ảnh cắt của mẫu trong kho, gửi cho AI chat xem lúc nghĩ ý tưởng */
-      from?: { path: string; number: number; name: string; desc: string; prompt: string }[];
-      /** chỉ đổi phần cắt khắc BÊN TRONG hình logo, giữ nguyên đường bao, không tấm nền (D219); không có = thiết kế tấm quanh logo */
+      from?: { path: string; number: number; name: string; desc: string; prompt: string; approach?: Approach }[];
+      /** chỉ đổi phần cắt khắc BÊN TRONG hình logo, giữ nguyên đường bao, không tấm nền (D219) */
       inside?: boolean;
+      /** họ xin đặt logo trên tấm, nhãn, khung (D222). Không có cả hai cờ = tự do, mỗi ý một lối (`approach`); ảnh trước D222 không có `approach` */
+      plate?: boolean;
       /** ảnh mẫu khách gửi để làm theo phong cách của nó (D219): đường dẫn trong kho, gửi cho AI chat xem lúc nghĩ ý tưởng */
       refs?: string[];
       /** ảnh SỬA mẫu đã gửi (D221): mỗi ô là bản sửa của một mẫu ở `from`, đúng thứ tự; ảnh các mẫu đó cũng gửi cho AI vẽ */

@@ -8,6 +8,7 @@
  *  - ảnh thiết kế khác (đặt lên sản phẩm, logo theo mẫu, gắn logo lên sản phẩm): cả ảnh một số, là số thứ tự ảnh trong phiên
  *    (D156); số ứng với cả tấm ẢNH THIẾT KẾ đó.
  */
+import type { Approach } from "@/lib/design/stylize-approaches";
 import { cellLabels } from "@/lib/imaging/cell-labels";
 import { favoriteCountText, type FavoriteKindValue } from "./keys";
 
@@ -21,7 +22,7 @@ export type FavSnapshot = {
     productType?: string;
     styleName?: string;
     note?: string;
-    stylize?: { count?: number; cols: number; rows: number; first?: number; inside?: boolean; fix?: boolean; ideas?: { name: string; desc: string; prompt: string }[]; batch?: { sizes: number[] } };
+    stylize?: { count?: number; cols: number; rows: number; first?: number; inside?: boolean; plate?: boolean; fix?: boolean; ideas?: { name: string; desc: string; prompt: string; approach?: Approach }[]; batch?: { sizes: number[] } };
   };
 };
 
