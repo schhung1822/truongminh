@@ -39,6 +39,23 @@ describe("parseQuick: lệnh rút gọn", () => {
     expect(parseQuick("catalog, shop Mây")).toEqual({ kind: "tat_ca", khach: "shop Mây" });
   });
 
+  it("nói thêm cỡ logo (D225): không nhầm cỡ thành tên khách hay thương hiệu, dấu phẩy số lẻ không tách đoạn", () => {
+    expect(parseQuick("toàn bộ chất liệu, rộng 3cm, anh Hùng, adidas")).toEqual({ kind: "tat_ca", khach: "anh Hùng", thuongHieu: "adidas", size: { w: 3 } });
+    expect(parseQuick("catalog, adidas, logo ngang 3,5 cm")).toEqual({ kind: "tat_ca", thuongHieu: "adidas", size: { w: 3.5 } });
+    expect(parseQuick("catalog, adidas, 30x20mm")?.size).toEqual({ w: 3, h: 2 });
+    expect(parseQuick("catalog, adidas, dài 5cm")?.size).toEqual({ long: 5 });
+    // không nói cỡ thì không có trường nào thêm
+    expect(parseQuick("catalog, adidas")).toEqual({ kind: "tat_ca", thuongHieu: "adidas" });
+    // có số đo mà không chắc là cỡ logo: để AI đọc
+    expect(parseQuick("catalog, adidas, gắn cách cổ áo 5cm")).toBeNull();
+    expect(parseQuick("theo mẫu, rộng 3cm")).toBeNull();
+  });
+
+  it("cỡ logo đi vào đúng tham số của lệnh", () => {
+    const cmd = parseQuick("toàn bộ chất liệu, rộng 3cm, anh Hùng, adidas")!;
+    expect(quickCall(cmd, { newLogo: true } as unknown as QuickChat)).toMatchObject({ args: { kieu: "tat_ca", rong_cm: 3 } });
+  });
+
   it("tên dễ lẫn với nhãn vẫn giữ nguyên", () => {
     expect(parseQuick("catalog, Khách sạn Mường Thanh, TH True Milk")).toEqual({ kind: "tat_ca", khach: "Khách sạn Mường Thanh", thuongHieu: "TH True Milk" });
     expect(parseQuick("catalog, anh Lâm, Gia Huy")).toEqual({ kind: "tat_ca", khach: "anh Lâm", thuongHieu: "Gia Huy" });

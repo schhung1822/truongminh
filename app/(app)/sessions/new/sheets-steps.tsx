@@ -9,8 +9,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import { readWidth } from "@/lib/design/logo-size";
 import { estimateCost, formatCostLabel } from "@/lib/pricing";
 import { QualityToggle } from "@/components/customers/quality-toggle";
+import { SizeInput } from "@/components/customers/size-input";
 import { createCatalogSessionAction } from "../actions";
 import type { BrandOption, CustomerOption, LogoOption } from "./actions";
 
@@ -184,12 +186,15 @@ export function ConfirmStep({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [quality, setQuality] = useState(qualityDefault);
+  // có cỡ logo thì ảnh ghép từ ảnh decal, không tốn lượt (D225); logo không ghép được thì máy chủ tự làm cách thường và tự kiểm tra lượt
+  const [width, setWidth] = useState("");
+  const { wish: size, bad: badSize } = readWidth(width);
   // số ảnh = tổng số ảnh của các trang (trang dài chia nhiều ảnh)
   const imageCount = sheets.reduce((n, s) => n + s.images, 0);
   // số lượt = số tác vụ AI: thường mỗi ảnh một lượt, chất lượng cao thì mỗi mảnh 4 chất liệu một lượt (D120)
   const sheetTasks = (s: SheetOption) => (quality ? s.qualityTasks : s.images);
   const needed = sheets.reduce((n, s) => n + sheetTasks(s), 0);
-  const overQuota = quota !== null && needed > quota.left;
+  const overQuota = !size && quota !== null && needed > quota.left;
   const cost = estimateCost(imageModel, sheets.flatMap((x) => Array<string>(sheetTasks(x)).fill(x.resolution)));
 
   function start() {
@@ -200,6 +205,7 @@ export function ConfirmStep({
           logo.id,
           sheets.map((s) => s.id),
           quality,
+          size,
         );
         if (r.error || !r.sessionId) return setError(r.error ?? "Không tạo được phiên.");
         toast.success("Đã bắt đầu tạo ảnh. Đang chuyển sang màn hình theo dõi tiến độ...");
@@ -249,9 +255,9 @@ export function ConfirmStep({
             </dd>
             <dt className="text-muted-foreground">Số trang mẫu</dt>
             <dd className="font-medium">
-              {sheets.length} (tạo {imageCount} ảnh{quality ? `, tính ${needed} lượt` : ""})
+              {sheets.length} (tạo {imageCount} ảnh{size ? ", đúng cỡ, không tốn lượt" : quality ? `, tính ${needed} lượt` : ""})
             </dd>
-            {showCost && (
+            {showCost && !size && (
               <>
                 <dt className="text-muted-foreground">Chi phí ước tính</dt>
                 <dd className="font-medium text-amber-700">
@@ -263,7 +269,7 @@ export function ConfirmStep({
               <>
                 <dt className="text-muted-foreground">Lượt hôm nay</dt>
                 <dd>
-                  Còn {quota.left}/{quota.limit}, sau khi tạo còn {Math.max(0, quota.left - needed)}
+                  Còn {quota.left}/{quota.limit}, sau khi tạo còn {size ? quota.left : Math.max(0, quota.left - needed)}
                 </dd>
               </>
             )}
@@ -281,7 +287,8 @@ export function ConfirmStep({
           ))}
         </ul>
 
-        <QualityToggle checked={quality} onChange={setQuality} disabled={pending} />
+        <SizeInput value={width} onChange={setWidth} bad={badSize} disabled={pending} />
+        {!size && <QualityToggle checked={quality} onChange={setQuality} disabled={pending} />}
 
         {overQuota && (
           <Alert variant="destructive">
@@ -292,7 +299,7 @@ export function ConfirmStep({
         )}
 
         <div className="flex flex-wrap gap-2">
-          <Button type="button" className="h-12 px-6 text-base" onClick={start} disabled={pending || overQuota}>
+          <Button type="button" className="h-12 px-6 text-base" onClick={start} disabled={pending || overQuota || badSize}>
             {pending ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />}
             {pending ? "Đang bắt đầu..." : "Bắt đầu tạo ảnh"}
           </Button>

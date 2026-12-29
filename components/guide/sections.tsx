@@ -426,6 +426,14 @@ export function BotInGroup({ n }: { n: number }) {
             </>,
           ],
           [
+            <>
+              Xem logo <B>đúng cỡ thật</B> trên tấm decal
+            </>,
+            <>
+              Nói thêm chiều rộng của logo: <Cmd>@Bot làm các chất liệu decal cho logo này rộng 3cm</Cmd> <span className="text-neutral-500">(bot tự tính chiều cao, đặt logo đúng cỡ lên ảnh từng tấm decal để thấy đúng phần caro, dải màu, họa tiết sẽ cắt; không tốn lượt. Không nói cỡ thì làm như bình thường)</span>
+            </>,
+          ],
+          [
             "Làm logo theo ảnh mẫu",
             <>
               <Cmd>@Bot theo mẫu</Cmd>, rồi gửi lần lượt ảnh mẫu, ảnh logo, tên khách và thương hiệu <span className="text-neutral-500">(mỗi thứ một tin, tin nào cũng tag bot; logo đã có trong hệ thống thì chỉ cần ảnh mẫu rồi tên thương hiệu; gửi 2 ảnh cùng lúc thì bot hỏi lại ảnh nào là logo. Logo được xếp theo bố cục và kiểu chữ của mẫu; cần y nguyên logo thì thêm &quot;giữ nguyên logo&quot;)</span>
@@ -679,6 +687,9 @@ export function WebTasks({ n }: { n: number }) {
           </div>
           Dòng <B>Chi phí ước tính</B> cho biết mỗi cách tốn bao nhiêu. Tick <B>Chất lượng cao</B> khi cần logo to, nét hơn (tốn gấp đôi lượt).
         </li>
+        <li>
+          Decal có <B>caro, dải màu, đường chéo hay nhiều họa tiết</B>: nhập chiều rộng thật vào ô <B>Logo rộng ... cm</B>. Hệ thống tính chiều còn lại, đặt logo đúng cỡ lên ảnh từng tấm decal và lấy đúng phần sẽ cắt; không tốn lượt. Logo là ảnh chụp, hoặc lớn hơn tấm decal mẫu 5 x 11 cm, thì ảnh vẫn làm theo cách thường.
+        </li>
         <li>Hệ thống chuyển sang trang phiên và bắt đầu tạo ảnh. Để trang mở, trang tự cập nhật khi xong.</li>
         <li>
           Ở trang kết quả, các mẫu được <B>đánh số liên tục qua mọi ảnh</B> (ảnh 1 là 1 đến 8, ảnh 2 là 9 đến 16...); mã và tên từng mẫu xem ở <B>Danh sách mẫu</B> bên phải. <B>Bấm số dưới ảnh</B> hoặc bấm một dòng trong danh sách để chọn mẫu khách ưng, rồi sang <B>Bước 2</B>. Mặc định hệ thống <B>cách điệu</B>: AI xem logo và chất liệu, giữ nguyên logo gốc và nghĩ 4 ý tưởng, mỗi ý thêm một chi tiết khác nhau, rồi vẽ chung vào một ảnh có đánh số từng mẫu. Chỉ muốn đổi bên trong, không thêm gì ở ngoài thì ở ô <B>Cách làm</B> chọn <B>chỉ đổi cắt xẻ bên trong</B>; muốn logo nằm trên tấm, nhãn, khung thì chọn <B>đặt logo trên tấm nền</B>. Muốn xem logo trên một món đồ thì chọn <B>Đặt lên sản phẩm</B>.
@@ -784,7 +795,7 @@ export function Notes({ n }: { n: number }) {
             </li>
             <li>Việc tốn từ 12 lượt trở lên, bot luôn hỏi xác nhận trước.</li>
             <li>
-              Tính giá, lưu báo giá, gửi lại ảnh cũ <B>không tốn lượt</B>.
+              Tính giá, lưu báo giá, gửi lại ảnh cũ, làm catalog có nói cỡ logo <B>không tốn lượt</B>.
             </li>
             <li>
               Mỗi bot gửi tối đa <B>{vn(ZALO_BASIC_LIMITS.messagesPerMonth)} tin mỗi tháng</B> (ảnh cũng tính 1 tin). Hết thì bot ngừng gửi.

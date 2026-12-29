@@ -5,6 +5,7 @@ import { after } from "next/server";
 import { requireUser } from "@/lib/auth/dal";
 import { retryAutoCatalogSession, runAutoCatalogAnalysis, startAutoCatalogSession } from "@/lib/jobs/auto";
 import { createAllMaterialsSession, createCatalogSession, retryImage } from "@/lib/jobs/create";
+import { cleanWish, type SizeWish } from "@/lib/design/logo-size";
 import { DEFAULT_STYLES, type StylizeWay } from "@/lib/design/stylize";
 import { ON_PRODUCT_MAX_SOURCES, parseProducts, parseSources } from "@/lib/design/on-product";
 import { ON_PRODUCT_MAX_PRODUCTS } from "@/lib/design/reference";
@@ -36,14 +37,18 @@ async function guarded(what: string, run: () => Promise<{ error?: string; sessio
   }
 }
 
-/** `quality`: ô "Chất lượng cao" (D120) người dùng chọn; bỏ trống = theo mặc định ở Quản trị > Cấu hình. */
+/**
+ * `quality`: ô "Chất lượng cao" (D120) người dùng chọn; bỏ trống = theo mặc định ở Quản trị > Cấu hình.
+ * `size`: ô "Logo rộng ... cm" (D225); bỏ trống = tạo ảnh như thường.
+ */
 export async function createCatalogSessionAction(
   logoId: string,
   sheetIds: string[],
   quality?: boolean,
+  size?: SizeWish | null,
 ): Promise<{ error?: string; sessionId?: string }> {
   const user = await requireUser();
-  const r = await guarded("tạo phiên ảnh mẫu", () => createCatalogSession(user, { logoId, sheetIds, quality: typeof quality === "boolean" ? quality : undefined }));
+  const r = await guarded("tạo phiên ảnh mẫu", () => createCatalogSession(user, { logoId, sheetIds, quality: typeof quality === "boolean" ? quality : undefined, size: cleanWish(size) }));
   if (r.sessionId) {
     const id = r.sessionId;
     after(() => kickSession(id)); // gửi sang nhà cung cấp SAU khi đã trả lời trình duyệt
@@ -52,9 +57,9 @@ export async function createCatalogSessionAction(
 }
 
 /** Tạo ảnh mẫu với TẤT CẢ chất liệu đang bật (nút "Tất cả chất liệu", D126). */
-export async function createAllMaterialsSessionAction(logoId: string, quality?: boolean): Promise<{ error?: string; sessionId?: string }> {
+export async function createAllMaterialsSessionAction(logoId: string, quality?: boolean, size?: SizeWish | null): Promise<{ error?: string; sessionId?: string }> {
   const user = await requireUser();
-  const r = await guarded("tạo ảnh với tất cả chất liệu", () => createAllMaterialsSession(user, { logoId: String(logoId ?? "").slice(0, 191), quality: typeof quality === "boolean" ? quality : undefined }));
+  const r = await guarded("tạo ảnh với tất cả chất liệu", () => createAllMaterialsSession(user, { logoId: String(logoId ?? "").slice(0, 191), quality: typeof quality === "boolean" ? quality : undefined, size: cleanWish(size) }));
   if (r.sessionId) {
     const id = r.sessionId;
     after(() => kickSession(id)); // gửi sang nhà cung cấp SAU khi đã trả lời trình duyệt
@@ -67,9 +72,9 @@ export async function createAllMaterialsSessionAction(logoId: string, quality?: 
  * không, trừ khi logo đã được đánh dấu là huy hiệu (D126: công tắc tay ở khung logo đã bỏ). Trả về NGAY mã phiên; việc AI phân tích (30-60 giây) và tạo ảnh chạy
  * nền qua after(), trang phiên tự hiện "AI đang phân tích" rồi hiện ảnh (D119). Nhờ vậy request không bao giờ bị proxy cắt.
  */
-export async function autoCatalogSessionAction(logoId: string, quality?: boolean): Promise<{ error?: string; sessionId?: string }> {
+export async function autoCatalogSessionAction(logoId: string, quality?: boolean, size?: SizeWish | null): Promise<{ error?: string; sessionId?: string }> {
   const user = await requireUser();
-  const r = await guarded("bắt đầu AI chọn chất liệu", () => startAutoCatalogSession(user, { logoId, decideBadge: true, quality: typeof quality === "boolean" ? quality : undefined }));
+  const r = await guarded("bắt đầu AI chọn chất liệu", () => startAutoCatalogSession(user, { logoId, decideBadge: true, quality: typeof quality === "boolean" ? quality : undefined, size: cleanWish(size) }));
   if (r.sessionId) {
     const id = r.sessionId;
     after(() => runAutoCatalogAnalysis(id));

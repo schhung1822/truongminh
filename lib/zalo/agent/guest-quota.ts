@@ -1,4 +1,5 @@
 import "server-only";
+import { SIZED_MODEL } from "@/lib/jobs/snapshot";
 import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import { dayKey, zonedStartOfDay } from "@/lib/time";
@@ -11,6 +12,6 @@ export async function guestImagesToday(chatId: string, now = new Date()): Promis
   const tz = getEnv().APP_TIMEZONE;
   const since = zonedStartOfDay(dayKey(now, tz), tz) ?? new Date(now.getTime() - 24 * 3600_000);
   return db.generatedImage.count({
-    where: { status: { not: "FAILED" }, session: { zaloBotTasks: { some: { chatId, askerGuest: true, createdAt: { gte: since } } } } },
+    where: { status: { not: "FAILED" }, model: { not: SIZED_MODEL }, session: { zaloBotTasks: { some: { chatId, askerGuest: true, createdAt: { gte: since } } } } },
   });
 }

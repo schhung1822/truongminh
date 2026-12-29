@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { renderCatalogPrompt } from "@/lib/prompts/render";
 import { getSettings } from "@/lib/settings";
 import { ALL_MATERIALS_SHEET_NAME, AUTO_SHEET_LAYOUT, AUTO_SHEET_NAME, autoSheetLayout, MAX_REFERENCE_IMAGES } from "@/lib/image-options";
+import { sizeText, type LogoSize, type SizeSkipped, type SizeWish } from "@/lib/design/logo-size";
 import type { LabelPos, LabelStyle } from "@/lib/imaging/label-pos";
 import { partTitle } from "@/lib/sheets/split";
 import { planImages, type PlannedImage } from "@/lib/sheets/plan";
@@ -17,7 +18,8 @@ import { combinedPrompt, planTiles, stitchedAspect, stitchedGrid, taskCount, TIL
 import { canEditOwned } from "@/lib/permissions";
 import { fallbackImageNumber } from "./finish";
 import { assertQuota, todayKey } from "./limits";
-import { getUsedPinIds, MAX_IMAGES_PER_SESSION, type LayoutSnapshot } from "./snapshot";
+import { planLogoSize, SIZED_RESOLUTION } from "./sized";
+import { getUsedPinIds, MAX_IMAGES_PER_SESSION, SIZED_MODEL, sizedOf, type LayoutSnapshot } from "./snapshot";
 import { ensureLogoShape } from "@/lib/logos/shape";
 
 type SheetRow = NonNullable<Awaited<ReturnType<typeof findSheet>>>;
@@ -99,6 +101,16 @@ const sheetLayout = (sheet: SheetRow): PartLayout => ({
   aspectRatio: sheet.aspectRatio,
 });
 
+/** Cỡ logo người ra lệnh nói (D225): ghép được thì có `logoSize`, không ghép được thì `sizeSkipped` là lý do và ảnh do AI vẽ như thường. */
+export type SizeOpts = { logoSize?: LogoSize; sizeSkipped?: SizeSkipped; cutRound?: number };
+
+/** Lệnh có nói cỡ thì tính cỡ đủ hai cạnh cho logo này; không nói cỡ thì không có gì thay đổi. */
+export async function sizeOptsFor(logo: { normalizedPath: string }, isBadge: boolean, wish: SizeWish | null | undefined): Promise<SizeOpts> {
+  if (!wish) return {};
+  const r = await planLogoSize(logo, isBadge, wish);
+  return "size" in r ? { logoSize: r.size } : { sizeSkipped: r.skipped };
+}
+
 /**
  * Dựng dữ liệu một ảnh catalog (một đoạn chất liệu của trang mẫu hoặc của danh sách AI chọn): đánh số mẫu liên tục, sinh prompt
  * từ mẫu. `materials` là các Ô theo thứ tự đọc (D170): chất liệu có biến thể chiếm nhiều ô liền nhau, mỗi ô mang `variant`.
@@ -120,9 +132,10 @@ export function buildPartImage(
    * tiles = số ô của từng mảnh ở chế độ chất lượng cao, lấy từ kế hoạch chia ảnh (lib/sheets/plan.ts): biến thể của một chất
    * liệu không được bị cắt đôi giữa hai mảnh nên mảnh không phải lúc nào cũng 4 ô; bỏ trống = chia đều từng 4 ô như trước
    */
-  opts: { quality?: boolean; firstNumber?: number; tiles?: number[] } = {},
+  opts: { quality?: boolean; firstNumber?: number; tiles?: number[] } & SizeOpts = {},
 ): { error: string } | { data: BuiltImage } {
-  const quality = opts.quality === true && materials.length > 0;
+  const { logoSize } = opts;
+  const quality = opts.quality === true && materials.length > 0 && !logoSize;
   const grid = quality ? stitchedGrid(materials.length) : { cols: sheet.cols, rows: sheet.rows };
   const snapshot: LayoutSnapshot = {
     cols: grid.cols,
@@ -131,6 +144,7 @@ export function buildPartImage(
     imageNumber,
     ...(opts.firstNumber && opts.firstNumber > 0 ? { firstNumber: opts.firstNumber } : {}),
     ...(quality ? { quality: true } : {}),
+    ...(logoSize ? { logoSize, ...(opts.cutRound ? { cutRound: opts.cutRound } : {}) } : opts.sizeSkipped ? { sizeSkipped: opts.sizeSkipped } : {}),
     ...(part.total > 1 ? { part } : {}),
     ...(label?.pos ? { labelPos: label.pos } : {}),
     ...(label?.style ? { labelStyle: label.style } : {}),
@@ -146,7 +160,9 @@ export function buildPartImage(
   let promptUsed: string;
   let tiles: ImageTile[] | null = null;
   try {
-    if (quality) {
+    if (logoSize) {
+      promptUsed = `Máy chủ ghép từ ảnh chụp tấm decal mẫu, logo cỡ thật ${sizeText(logoSize)}. Không gọi AI.`;
+    } else if (quality) {
       // mỗi mảnh có prompt riêng cho lưới 2 x 2 của nó, đánh số ô và ảnh tham chiếu lại từ đầu: ảnh số 1 vẫn là logo, các ảnh sau
       // là chất liệu của mảnh (biến thể của một chất liệu dùng chung một ảnh)
       const sizes = opts.tiles && opts.tiles.reduce((n, k) => n + k, 0) === materials.length ? opts.tiles : planTiles(materials.length).map((t) => t.count);
@@ -174,10 +190,9 @@ export function buildPartImage(
       sheetId: sheet.sheetId,
       layoutSnapshot: snapshot as unknown as Prisma.InputJsonValue,
       promptUsed,
-      promptTemplateId: template.id,
-      promptVersion: template.version,
-      model,
-      resolution: sheet.resolution,
+      ...(logoSize ? {} : { promptTemplateId: template.id, promptVersion: template.version }),
+      model: logoSize ? SIZED_MODEL : model,
+      resolution: logoSize ? SIZED_RESOLUTION : sheet.resolution,
       // ảnh chất lượng cao: tỉ lệ của phần ảnh AI SAU khi ghép (mỗi mảnh gửi AI luôn là khung vuông)
       aspectRatio: tiles ? stitchedAspect(materials.length) : sheet.aspectRatio,
       ...(tiles ? { tiles: tiles as unknown as Prisma.InputJsonValue } : {}),
@@ -187,12 +202,17 @@ export function buildPartImage(
 
 /** Tổng số tác vụ AI (= số lượt tính vào hạn mức) của các ảnh sắp tạo. */
 export function totalTasks(images: BuiltImage[]): number {
-  return images.reduce((n, b) => n + taskCount(b.tiles), 0);
+  return images.reduce((n, b) => n + tasksOf(b), 0);
+}
+
+/** Số lượt của một ảnh: bằng số tác vụ AI; ảnh ghép đúng cỡ từ ảnh decal (D225) không gọi AI nên không tính lượt. */
+function tasksOf(image: Pick<BuiltImage, "tiles" | "layoutSnapshot">): number {
+  return sizedOf(image.layoutSnapshot) ? 0 : taskCount(image.tiles);
 }
 
 /** Ghi lượt dùng cho một ảnh vừa tạo: mỗi tác vụ AI một dòng (ảnh chất lượng cao có nhiều dòng). */
-export function usageRows(userId: string, imageId: string, kind: "SHEET" | "DESIGN", day: string, tiles: unknown) {
-  return Array.from({ length: taskCount(tiles) }, () => ({ userId, imageId, kind, day }));
+export function usageRows(userId: string, imageId: string, kind: "SHEET" | "DESIGN", day: string, image: Pick<BuiltImage, "tiles" | "layoutSnapshot">) {
+  return Array.from({ length: tasksOf(image) }, () => ({ userId, imageId, kind, day }));
 }
 
 /**
@@ -202,7 +222,8 @@ export function usageRows(userId: string, imageId: string, kind: "SHEET" | "DESI
 export async function createCatalogSession(
   user: SessionUser,
   /** quality: bật chế độ chất lượng cao (D120); bỏ trống = theo mặc định ở Quản trị > Cấu hình */
-  input: { logoId: string; sheetIds: string[]; quality?: boolean },
+  /** size: cỡ thật của logo nếu người ra lệnh có nói (D225); bỏ trống = ảnh do AI vẽ như thường */
+  input: { logoId: string; sheetIds: string[]; quality?: boolean; size?: SizeWish | null },
 ): Promise<{ error?: string; sessionId?: string }> {
   const sheetIds = [...new Set(input.sheetIds)];
   if (sheetIds.length === 0) return { error: "Vui lòng chọn ít nhất một trang mẫu." };
@@ -216,7 +237,10 @@ export async function createCatalogSession(
   const sheets = await db.sheet.findMany({ where: { id: { in: sheetIds } }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] });
   if (sheets.length === 0) return { error: "Không tìm thấy trang mẫu nào để tạo." };
   const settings = await getSettings();
-  const quality = input.quality ?? settings.qualityDefault;
+  // logo chưa ai xét hình dạng thì AI xem một lần: logo dạng nhãn phải giữ tấm nền, không cắt ôm theo chữ (D191)
+  const logoIsBadge = await ensureLogoShape(logo.id);
+  const sizeOpts = await sizeOptsFor(logo, logoIsBadge, input.size);
+  const quality = !sizeOpts.logoSize && (input.quality ?? settings.qualityDefault);
   const loaded: { sheet: SheetRow; parts: PlannedImage<UsableMaterial>[] }[] = [];
   for (const s of sheets) {
     const r = await loadSheetMaterials(s.id);
@@ -239,8 +263,6 @@ export async function createCatalogSession(
     return { error: e instanceof Error ? e.message : "Thiếu prompt." };
   }
 
-  // logo chưa ai xét hình dạng thì AI xem một lần: logo dạng nhãn phải giữ tấm nền, không cắt ôm theo chữ (D191)
-  const logoIsBadge = await ensureLogoShape(logo.id);
   const built: BuiltImage[] = [];
   // số của mẫu chạy liên tục qua mọi ảnh của phiên (D155): ảnh 1 là 1-8, ảnh 2 là 9-16...; mỗi chất liệu một số dù có nhiều biến thể (D170)
   let firstNumber = 1;
@@ -248,7 +270,7 @@ export async function createCatalogSession(
     for (const [i, part] of parts.entries()) {
       const cells = partCells(part);
       // số thứ tự ảnh trong phiên chạy liên tục qua các trang mẫu: Ảnh 1, Ảnh 2...
-      const r = buildPartImage(sheetLayout(sheet), cells, template, settings.imageModel, built.length + 1, { index: i + 1, total: parts.length }, logoIsBadge, undefined, { quality, firstNumber, tiles: part.tiles });
+      const r = buildPartImage(sheetLayout(sheet), cells, template, settings.imageModel, built.length + 1, { index: i + 1, total: parts.length }, logoIsBadge, undefined, { quality, firstNumber, tiles: part.tiles, ...sizeOpts });
       if ("error" in r) return { error: r.error };
       built.push(r.data);
       firstNumber += numberCount(cells);
@@ -267,7 +289,7 @@ export async function createCatalogSession(
       const image = await tx.generatedImage.create({
         data: { ...data, sessionId: session.id, createdById: user.id },
       });
-      await tx.usageLog.createMany({ data: usageRows(user.id, image.id, "SHEET", day, data.tiles) });
+      await tx.usageLog.createMany({ data: usageRows(user.id, image.id, "SHEET", day, data) });
     }
     return session.id;
   });
@@ -281,7 +303,8 @@ export async function createCatalogSession(
 export async function createAllMaterialsSession(
   user: SessionUser,
   /** quality: bật chế độ chất lượng cao (D120); bỏ trống = theo mặc định ở Quản trị > Cấu hình */
-  input: { logoId: string; quality?: boolean },
+  /** size: cỡ thật của logo nếu người ra lệnh có nói (D225) */
+  input: { logoId: string; quality?: boolean; size?: SizeWish | null },
 ): Promise<{ error?: string; sessionId?: string }> {
   const logo = await db.logo.findUnique({ where: { id: input.logoId } });
   if (!logo) return { error: "Không tìm thấy logo." };
@@ -289,7 +312,10 @@ export async function createAllMaterialsSession(
   const materials = await db.material.findMany({ where: { isActive: true, referencePath: { not: null } }, orderBy: [{ sortOrder: "asc" }, { code: "asc" }] });
   if (materials.length === 0) return { error: "Chưa có chất liệu nào đang bật và có ảnh tham chiếu." };
   const settings = await getSettings();
-  const quality = input.quality ?? settings.qualityDefault;
+  // logo chưa ai xét hình dạng thì AI xem một lần: logo dạng nhãn phải giữ tấm nền, không cắt ôm theo chữ (D191)
+  const logoIsBadge = await ensureLogoShape(logo.id);
+  const sizeOpts = await sizeOptsFor(logo, logoIsBadge, input.size);
+  const quality = !sizeOpts.logoSize && (input.quality ?? settings.qualityDefault);
   const parts = planImages(materials, { cols: AUTO_SHEET_LAYOUT.cols, rows: AUTO_SHEET_LAYOUT.rows, quality });
   if (parts.length > MAX_IMAGES_PER_SESSION) {
     return { error: `Tất cả ${materials.length} chất liệu sẽ tạo ${parts.length} ảnh, một phiên tối đa ${MAX_IMAGES_PER_SESSION} ảnh. Hãy dùng "Chọn bộ chất liệu" để tạo từng phần.` };
@@ -302,8 +328,6 @@ export async function createAllMaterialsSession(
   }
 
   const layout = autoSheetLayout(logo.width, logo.height);
-  // logo chưa ai xét hình dạng thì AI xem một lần: logo dạng nhãn phải giữ tấm nền, không cắt ôm theo chữ (D191)
-  const logoIsBadge = await ensureLogoShape(logo.id);
   const built: BuiltImage[] = [];
   let firstNumber = 1;
   for (const [i, part] of parts.entries()) {
@@ -317,7 +341,7 @@ export async function createAllMaterialsSession(
       { index: i + 1, total: parts.length },
       logoIsBadge,
       undefined,
-      { quality, firstNumber, tiles: part.tiles },
+      { quality, firstNumber, tiles: part.tiles, ...sizeOpts },
     );
     if ("error" in r) return { error: r.error };
     built.push(r.data);
@@ -332,14 +356,14 @@ export async function createAllMaterialsSession(
     const session = await tx.consultSession.create({ data: { type: "CATALOG", logoId: logo.id, createdById: user.id } });
     for (const data of built) {
       const image = await tx.generatedImage.create({ data: { ...data, sessionId: session.id, createdById: user.id } });
-      await tx.usageLog.createMany({ data: usageRows(user.id, image.id, "SHEET", day, data.tiles) });
+      await tx.usageLog.createMany({ data: usageRows(user.id, image.id, "SHEET", day, data) });
     }
     return session.id;
   });
   return { sessionId };
 }
 
-/** "Tạo lại": ảnh mới trỏ về ảnh cũ (parentImageId), dựng từ trạng thái hiện tại. Tính 1 lượt (ảnh chất lượng cao: mỗi mảnh 1 lượt). */
+/** "Tạo lại": ảnh mới trỏ về ảnh cũ (parentImageId), dựng từ trạng thái hiện tại. Tính 1 lượt (ảnh chất lượng cao: mỗi mảnh 1 lượt; ảnh ghép đúng cỡ: không tính). */
 export async function retryImage(user: SessionUser, imageId: string): Promise<{ error?: string; sessionId?: string }> {
   const old = await db.generatedImage.findUnique({ where: { id: imageId }, include: { retries: { select: { id: true } } } });
   if (!old) return { error: "Không tìm thấy ảnh." };
@@ -350,6 +374,14 @@ export async function retryImage(user: SessionUser, imageId: string): Promise<{ 
   const settings = await getSettings();
   // ảnh cũ tạo ở chế độ chất lượng cao thì bản tạo lại cũng vậy
   const quality = (old.layoutSnapshot as unknown as LayoutSnapshot).quality === true;
+  /** ảnh ghép đúng cỡ (D225): tạo lại vẫn đúng cỡ đó, cắt ở chỗ khác trên tấm mẫu; ảnh cũ bị lỗi thì giữ nguyên chỗ cắt */
+  const resize = async (logoIsBadge: boolean): Promise<SizeOpts> => {
+    const snap = old.layoutSnapshot as unknown as LayoutSnapshot;
+    const size = sizedOf(snap);
+    if (!size) return snap.sizeSkipped ? { sizeSkipped: snap.sizeSkipped } : {};
+    const { logo } = await db.consultSession.findUniqueOrThrow({ where: { id: old.sessionId }, select: { logo: { select: { normalizedPath: true } } } });
+    return { ...(await sizeOptsFor(logo, logoIsBadge, { w: size.w })), cutRound: (snap.cutRound ?? 0) + (old.status === "SUCCESS" ? 1 : 0) };
+  };
   let built: BuiltImage;
   if (old.kind === "SHEET" && old.sheetId) {
     let template: Template;
@@ -388,7 +420,7 @@ export async function retryImage(user: SessionUser, imageId: string): Promise<{ 
       oldSnap.part ?? { index: 1, total: 1 },
       logoIsBadge,
       { pos: oldSnap.labelPos, style: oldSnap.labelStyle },
-      { quality, firstNumber: oldSnap.firstNumber, tiles: planned.parts[0].tiles },
+      { quality, firstNumber: oldSnap.firstNumber, tiles: planned.parts[0].tiles, ...(await resize(logoIsBadge)) },
     );
     if ("error" in r) return { error: r.error };
     built = r.data;
@@ -425,7 +457,7 @@ export async function retryImage(user: SessionUser, imageId: string): Promise<{ 
       oldSnap.part ?? { index: 1, total: 1 },
       logoIsBadge,
       { pos: oldSnap.labelPos, style: oldSnap.labelStyle },
-      { quality, firstNumber: oldSnap.firstNumber, tiles: planned[0].tiles },
+      { quality, firstNumber: oldSnap.firstNumber, tiles: planned[0].tiles, ...(await resize(logoIsBadge)) },
     );
     if ("error" in r) return { error: r.error };
     built = r.data;
@@ -437,14 +469,14 @@ export async function retryImage(user: SessionUser, imageId: string): Promise<{ 
     return { error: "Loại ảnh này chưa hỗ trợ tạo lại." };
   }
 
-  const quotaError = await assertQuota(user, taskCount(built.tiles));
+  const quotaError = await assertQuota(user, totalTasks([built]));
   if (quotaError) return { error: quotaError };
 
   await db.$transaction(async (tx) => {
     const image = await tx.generatedImage.create({
       data: { ...built, sessionId: old.sessionId, createdById: old.createdById, parentImageId: old.id },
     });
-    await tx.usageLog.createMany({ data: usageRows(user.id, image.id, old.kind, todayKey(), built.tiles) });
+    await tx.usageLog.createMany({ data: usageRows(user.id, image.id, old.kind, todayKey(), built) });
     if (old.kind === "DESIGN") {
       // pin dùng làm ảnh phong cách, hoặc làm mẫu sản phẩm để gắn logo (D146)
       const usedPinIds = getUsedPinIds(built.layoutSnapshot as unknown as LayoutSnapshot);

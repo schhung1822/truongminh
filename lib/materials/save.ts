@@ -1,6 +1,7 @@
 import "server-only";
 import { REFERENCE_TAG_VERSION } from "@/lib/imaging/reference-tag";
-import { refTagKeys } from "@/lib/storage/keys";
+import { FLAT_SHEET_VERSION } from "@/lib/imaging/sample-sheet";
+import { flatSheetKey, refTagKeys } from "@/lib/storage/keys";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { composeReference, processMaterialImage, type ProcessedImage } from "@/lib/imaging/material-images";
@@ -136,13 +137,13 @@ export async function saveMaterial(id: string | null, form: FormData): Promise<S
 
     if (processed.layer1) {
       update.layer1Path = await store(processed.layer1, "layer1");
-      if (keep1) toDelete.push(keep1);
+      if (keep1) toDelete.push(keep1, flatSheetKey(keep1, FLAT_SHEET_VERSION));
     } else if (swap) {
       update.layer1Path = keep1;
     }
     if (processed.layer2) {
       update.layer2Path = await store(processed.layer2, "layer2");
-      if (keep2) toDelete.push(keep2);
+      if (keep2) toDelete.push(keep2, flatSheetKey(keep2, FLAT_SHEET_VERSION));
     } else if (swap) {
       update.layer2Path = keep2;
     }

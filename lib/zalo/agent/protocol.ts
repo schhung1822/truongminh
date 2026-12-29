@@ -178,6 +178,9 @@ export function buildSystemPrompt(tools: ToolSpec[], f: PromptFacts): string {
   }
   // tin mẫu để chép (D161): máy chủ tự gửi khi thấy đúng chữ "mẫu lệnh"
   if (has("tao_catalog")) {
+    extra.push(
+      'Làm catalog, làm các chất liệu mà họ có nói cỡ logo: điền số cm vào lệnh tao_catalog, "rộng 3cm" hay "ngang 3cm" → rong_cm=3, "cao 2cm" → cao_cm=2, "dài 5cm" → dai_cm=5, "30mm" → 3. Chương trình tự tính cạnh kia và đặt logo đúng cỡ lên ảnh decal thật. Họ không nói cỡ LOGO thì bỏ trống, không hỏi, không tự đoán: size áo ("áo size 30", "size L"), số lượng, chỗ gắn cách mép mấy cm đều KHÔNG phải cỡ logo. Câu có hỏi GIÁ ("bao nhiêu tiền", "báo giá") thì vẫn là tinh_gia.',
+    );
     extra.push('Họ hỏi cách ra lệnh, cách gõ mà bạn không ra được lệnh nào: bảo họ nhắn đúng hai chữ "mẫu lệnh", chương trình sẽ gửi sẵn tin để chép.');
   }
   // lệnh thiết kế (D153, D154): không nêu sản phẩm thì CÁCH ĐIỆU, không hỏi lại sản phẩm gì, cũng không tự đặt tên sản phẩm

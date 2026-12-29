@@ -2,6 +2,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { chatErrorNotice, getChatProvider, text } from "@/lib/ai/chat";
 import type { SessionUser } from "@/lib/auth/dal";
+import type { SizeWish } from "@/lib/design/logo-size";
 import { db } from "@/lib/db";
 import { AUTO_SHEET_LAYOUT, AUTO_SHEET_NAME, autoSheetLayout } from "@/lib/image-options";
 import { loadOptions } from "@/lib/materials/options";
@@ -16,7 +17,7 @@ import { countSheetTasks } from "@/lib/sheets/split";
 import { getZaloSettings } from "@/lib/zalo/settings";
 import { readAiState, type SessionAiAnalysis, type SessionAiFailed, type SessionAiPending } from "./ai-state";
 import type { BuiltImage } from "./built";
-import { buildPartImage, partCells, totalTasks, usageRows } from "./create";
+import { buildPartImage, partCells, sizeOptsFor, totalTasks, usageRows } from "./create";
 import { assertQuota, todayKey } from "./limits";
 import { kickSession } from "./process";
 import { ensureLogoUrl } from "./references";
@@ -51,14 +52,14 @@ export type AiPickResult = { analysis: LogoAnalysis; rows: UsableMaterialRow[]; 
  * Các điều kiện kiểm tra được ngay, không cần gọi AI. Trả về số chất liệu sẽ yêu cầu và chế độ chất lượng, hoặc lỗi.
  * `quality` bỏ trống = theo mặc định ở Quản trị > Cấu hình.
  */
-async function precheck(user: Actor, quality?: boolean): Promise<{ requested: number; quality: boolean } | { error: string }> {
+async function precheck(user: Actor, quality?: boolean, /** ảnh sẽ được ghép từ ảnh decal, không tốn lượt (D225) */ free = false): Promise<{ requested: number; quality: boolean } | { error: string }> {
   const [settings, usable] = await Promise.all([getSettings(), db.material.count({ where: USABLE_MATERIAL })]);
   if (usable === 0) return { error: "Chưa có chất liệu nào đang bật và có ảnh tham chiếu." };
   const requested = Math.min(settings.autoMaterialCount, usable);
   const useQuality = quality ?? settings.qualityDefault;
   // kiểm tra hạn mức TRƯỚC khi gọi AI phân tích, để không tốn token phân tích rồi mới báo hết lượt.
   // Số lượt = số tác vụ AI: chế độ chất lượng cao (D120) tốn mỗi mảnh 4 chất liệu một lượt.
-  const quotaError = await assertQuota(user, countSheetTasks(requested, AUTO_SHEET_LAYOUT.cols, AUTO_SHEET_LAYOUT.rows, useQuality));
+  const quotaError = await assertQuota(user, free ? 0 : countSheetTasks(requested, AUTO_SHEET_LAYOUT.cols, AUTO_SHEET_LAYOUT.rows, useQuality));
   if (quotaError) return { error: quotaError };
   try {
     await getActiveTemplate("CATALOG");
@@ -67,6 +68,9 @@ async function precheck(user: Actor, quality?: boolean): Promise<{ requested: nu
   }
   return { requested, quality: useQuality };
 }
+
+/** Logo này với cỡ đã nói có ghép được từ ảnh decal không. AI chưa xét hình dạng logo thì tạm tính theo dấu hiện có; lúc dựng ảnh tính lại. */
+const isFree = async (logo: { normalizedPath: string; isBadge: boolean }, size?: SizeWish | null) => !!(await sizeOptsFor(logo, logo.isBadge, size)).logoSize;
 
 /**
  * Phiên catalog do AI chọn chất liệu (D115), BƯỚC 1, chạy ngay trong request: kiểm tra nhanh rồi tạo phiên ở trạng thái
@@ -80,14 +84,15 @@ async function precheck(user: Actor, quality?: boolean): Promise<{ requested: nu
 export async function startAutoCatalogSession(
   user: SessionUser,
   /** quality: bật chế độ chất lượng cao (D120); bỏ trống = theo mặc định ở Quản trị > Cấu hình */
-  input: { logoId: string; decideBadge: boolean; quality?: boolean },
+  /** size: cỡ thật của logo nếu người ra lệnh có nói (D225) */
+  input: { logoId: string; decideBadge: boolean; quality?: boolean; size?: SizeWish | null },
 ): Promise<{ error?: string; sessionId?: string }> {
-  const logo = await db.logo.findUnique({ where: { id: input.logoId }, select: { id: true } });
+  const logo = await db.logo.findUnique({ where: { id: input.logoId }, select: { id: true, normalizedPath: true, isBadge: true } });
   if (!logo) return { error: "Không tìm thấy logo." };
-  const pre = await precheck(user, input.quality);
+  const pre = await precheck(user, input.quality, await isFree(logo, input.size));
   if ("error" in pre) return pre;
 
-  const pending: SessionAiPending = { status: "ANALYZING", startedAt: new Date().toISOString(), requested: pre.requested, decideBadge: input.decideBadge, quality: pre.quality };
+  const pending: SessionAiPending = { status: "ANALYZING", startedAt: new Date().toISOString(), requested: pre.requested, decideBadge: input.decideBadge, quality: pre.quality, ...(input.size ? { size: input.size } : {}) };
   const session = await db.consultSession.create({ data: { type: "CATALOG", logoId: logo.id, createdById: user.id, aiAnalysis: json(pending) } });
   return { sessionId: session.id };
 }
@@ -97,16 +102,16 @@ export async function startAutoCatalogSession(
  * Nơi gọi chạy tiếp runAutoCatalogAnalysis ở nền. Chỉ người tạo phiên hoặc quản trị viên.
  */
 export async function retryAutoCatalogSession(user: SessionUser, sessionId: string): Promise<{ error?: string; ok?: true }> {
-  const session = await db.consultSession.findUnique({ where: { id: sessionId }, select: { createdById: true, aiAnalysis: true, _count: { select: { images: true } } } });
+  const session = await db.consultSession.findUnique({ where: { id: sessionId }, select: { createdById: true, aiAnalysis: true, logo: { select: { normalizedPath: true, isBadge: true } }, _count: { select: { images: true } } } });
   if (!session) return { error: "Không tìm thấy phiên." };
   if (!canEditOwned(user, session.createdById)) return { error: "Bạn chỉ thử lại được phiên do mình tạo." };
   const state = readAiState(session.aiAnalysis);
   if (state.kind === "analyzing") return { error: "AI đang phân tích logo này, vui lòng chờ." };
   if (state.kind !== "failed" || session._count.images > 0) return { error: "Phiên này không cần thử lại." };
-  const pre = await precheck(user, state.quality);
+  const pre = await precheck(user, state.quality, await isFree(session.logo, state.size));
   if ("error" in pre) return pre;
 
-  const pending: SessionAiPending = { status: "ANALYZING", startedAt: new Date().toISOString(), requested: pre.requested, decideBadge: state.decideBadge, quality: pre.quality };
+  const pending: SessionAiPending = { status: "ANALYZING", startedAt: new Date().toISOString(), requested: pre.requested, decideBadge: state.decideBadge, quality: pre.quality, ...(state.size ? { size: state.size } : {}) };
   await db.consultSession.update({ where: { id: sessionId }, data: { aiAnalysis: json(pending) } });
   return { ok: true };
 }
@@ -118,7 +123,7 @@ export async function markAiFailed(sessionId: string, error: string): Promise<vo
     if (!session || session._count.images > 0) return;
     const state = readAiState(session.aiAnalysis);
     if (state.kind === "done" || state.kind === "none") return;
-    const failed: SessionAiFailed = { status: "FAILED", error: error.slice(0, 500), failedAt: new Date().toISOString(), requested: state.requested, decideBadge: state.decideBadge, quality: state.quality, ...(state.pinIds.length > 0 ? { pinIds: state.pinIds } : {}) };
+    const failed: SessionAiFailed = { status: "FAILED", error: error.slice(0, 500), failedAt: new Date().toISOString(), requested: state.requested, decideBadge: state.decideBadge, quality: state.quality, ...(state.pinIds.length > 0 ? { pinIds: state.pinIds } : {}), ...(state.size ? { size: state.size } : {}) };
     await db.consultSession.update({ where: { id: sessionId }, data: { aiAnalysis: json(failed) } });
   } catch (e) {
     console.error(`AI chọn chất liệu: không ghi được lỗi cho phiên ${sessionId}:`, e);
@@ -247,7 +252,9 @@ async function analyseAndBuild(sessionId: string): Promise<{ error?: string; cre
   const byId = new Map(rows.map((m) => [m.id, m]));
   const picked = analysis.picks.map((p) => byId.get(p.materialId)).filter((m): m is NonNullable<typeof m> => !!m);
   // chia ảnh theo nhóm prompt và biến thể (D170): chất liệu có biến thể chiếm nhiều ô, mỗi lần gửi AI tối đa 2 nhóm
-  const parts = planImages(picked, { cols: AUTO_SHEET_LAYOUT.cols, rows: AUTO_SHEET_LAYOUT.rows, quality: state.quality });
+  const sizeOpts = await sizeOptsFor(logo, isBadge, state.size);
+  const quality = !sizeOpts.logoSize && state.quality;
+  const parts = planImages(picked, { cols: AUTO_SHEET_LAYOUT.cols, rows: AUTO_SHEET_LAYOUT.rows, quality });
   // Ảnh thường: 8 ô chia theo hình dạng logo (logo gần vuông dùng ô cao, logo ngang dùng ô dẹt) để logo to nhất có thể.
   // Ảnh chất lượng cao bỏ qua bố cục này (luôn là các mảnh 2 x 2 ghép thành 2 cột).
   const layout = autoSheetLayout(logo.width, logo.height);
@@ -266,7 +273,7 @@ async function analyseAndBuild(sessionId: string): Promise<{ error?: string; cre
       { index: i + 1, total: parts.length },
       isBadge,
       undefined,
-      { quality: state.quality, firstNumber, tiles: part.tiles },
+      { quality, firstNumber, tiles: part.tiles, ...sizeOpts },
     );
     if ("error" in r) return { error: r.error };
     built.push(r.data);
@@ -288,7 +295,7 @@ async function analyseAndBuild(sessionId: string): Promise<{ error?: string; cre
     await tx.consultSession.update({ where: { id: sessionId }, data: { aiAnalysis: json(done) } });
     for (const data of built) {
       const image = await tx.generatedImage.create({ data: { ...data, sessionId, createdById: user.id } });
-      await tx.usageLog.createMany({ data: usageRows(user.id, image.id, "SHEET", day, data.tiles) });
+      await tx.usageLog.createMany({ data: usageRows(user.id, image.id, "SHEET", day, data) });
     }
     return true;
   });

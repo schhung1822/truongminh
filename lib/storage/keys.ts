@@ -99,6 +99,14 @@ export function refTagKeys(referenceKey: string, version: string): string[] {
 }
 
 /**
+ * Key tấm decal mẫu đã nắn phẳng, suy ra từ key ảnh chụp của nó (D225). Ảnh chụp đổi là key mới nên không bao giờ dùng nhầm bản cũ;
+ * xóa hay thay ảnh chụp thì xóa luôn bản này.
+ */
+export function flatSheetKey(photoKey: string, version: string): string {
+  return photoKey.replace(/\.[a-z0-9]+$/i, "") + `-flat-${version}.jpg`;
+}
+
+/**
  * Ảnh người dùng tải lên để AI xem khi làm việc cho một thương hiệu (D146): ảnh mẫu logo tham chiếu và ảnh sản phẩm cần gắn
  * logo. Nằm dưới "mockups/{brandId}/refs/" nên công khai như ảnh mockup (đưa thẳng địa chỉ cho kie.ai), tên file ngẫu nhiên,
  * luôn là JPEG (đã chuẩn hóa ở lib/imaging/ref-image.ts).

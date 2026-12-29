@@ -9,9 +9,11 @@ import type { QuotaInfo, SheetOption } from "@/app/(app)/sessions/new/sheets-ste
 import type { PinDesignData } from "@/components/pinterest/pin-design-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { readWidth } from "@/lib/design/logo-size";
 import { estimateCost, formatCostLabel } from "@/lib/pricing";
 import { ACTION_BUTTON_CLASS, ActionLabel } from "./action-label";
 import { QualityToggle } from "./quality-toggle";
+import { SizeInput } from "./size-input";
 
 /** Ước tính cho một cách tạo ảnh: số chất liệu, số ảnh, số lượt nếu bật chất lượng cao (D120), độ phân giải để tính chi phí. */
 export type CreateEstimate = { count: number; images: number; resolution: string; qualityTasks: number };
@@ -59,20 +61,23 @@ export function QuickCreate({
   const [running, setRunning] = useState<"ai" | "all" | null>(null);
   const { quota, showCost, imageModel, auto, allMaterials: all } = data;
   const [quality, setQuality] = useState(data.qualityDefault);
+  // có cỡ logo thì ảnh ghép từ ảnh decal, không tốn lượt (D225); logo không ghép được thì máy chủ tự làm cách thường và tự kiểm tra lượt
+  const [width, setWidth] = useState("");
+  const { wish: size, bad: badSize } = readWidth(width);
   // số lượt = số tác vụ AI: thường mỗi ảnh một lượt, chất lượng cao thì mỗi mảnh 4 chất liệu một lượt (D120)
   const autoTasks = quality ? auto.qualityTasks : auto.images;
   const allTasks = quality ? all.qualityTasks : all.images;
-  const autoOverQuota = quota !== null && autoTasks > quota.left;
-  const allOverQuota = quota !== null && allTasks > quota.left;
+  const autoOverQuota = !size && quota !== null && autoTasks > quota.left;
+  const allOverQuota = !size && quota !== null && allTasks > quota.left;
   const noQuota = `Không đủ lượt hôm nay (còn ${quota?.left ?? 0})`;
-  const hint = (e: CreateEstimate, tasks: number, lead: string) => `${lead} · ${e.images} ảnh${tasks !== e.images ? `, tính ${tasks} lượt` : ""}`;
+  const hint = (e: CreateEstimate, tasks: number, lead: string) => `${lead} · ${e.images} ảnh${size ? ", đúng cỡ" : tasks !== e.images ? `, tính ${tasks} lượt` : ""}`;
 
   function startAuto() {
     setError(null);
     setRunning("ai");
     startTransition(async () => {
       try {
-        const r = await autoCatalogSessionAction(logoId, quality);
+        const r = await autoCatalogSessionAction(logoId, quality, size);
         if (r.error || !r.sessionId) return setError(r.error ?? "Không tạo được phiên.");
         toast.success("AI đang xem logo và chọn chất liệu. Ảnh mẫu sẽ tự hiện ở trang phiên.");
         router.push(`/sessions/${r.sessionId}`);
@@ -86,12 +91,13 @@ export function QuickCreate({
   function startAll() {
     // nhiều ảnh, nhiều lượt: hỏi lại trước khi tạo
     const left = quota ? ` Bạn còn ${quota.left} lượt hôm nay.` : "";
-    if (!window.confirm(`Tạo ảnh với tất cả ${all.count} chất liệu: ${all.images} ảnh, tính ${allTasks} lượt.${left}\n\nTiếp tục?`)) return;
+    const cost = size ? `Đặt logo đúng cỡ lên ảnh decal thật thì không tốn lượt; logo nào không ghép được thì tạo như thường, tính ${allTasks} lượt.` : `Tính ${allTasks} lượt.`;
+    if (!window.confirm(`Tạo ảnh với tất cả ${all.count} chất liệu: ${all.images} ảnh. ${cost}${left}\n\nTiếp tục?`)) return;
     setError(null);
     setRunning("all");
     startTransition(async () => {
       try {
-        const r = await createAllMaterialsSessionAction(logoId, quality);
+        const r = await createAllMaterialsSessionAction(logoId, quality, size);
         if (r.error || !r.sessionId) return setError(r.error ?? "Không tạo được phiên.");
         toast.success(`Đã bắt đầu tạo ${all.images} ảnh với tất cả chất liệu.`);
         router.push(`/sessions/${r.sessionId}`);
@@ -112,7 +118,7 @@ export function QuickCreate({
 
       <div className="flex flex-wrap items-stretch gap-3">
         {auto.count > 0 && (
-          <Button type="button" className={ACTION_BUTTON_CLASS} onClick={startAuto} disabled={pending || autoOverQuota}>
+          <Button type="button" className={ACTION_BUTTON_CLASS} onClick={startAuto} disabled={pending || autoOverQuota || badSize}>
             {pending && running === "ai" ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />}
             <ActionLabel
               title={pending && running === "ai" ? "Đang bắt đầu..." : "AI chọn chất liệu"}
@@ -121,7 +127,7 @@ export function QuickCreate({
           </Button>
         )}
         {all.count > 0 && (
-          <Button type="button" variant="outline" className={ACTION_BUTTON_CLASS} onClick={startAll} disabled={pending || allOverQuota}>
+          <Button type="button" variant="outline" className={ACTION_BUTTON_CLASS} onClick={startAll} disabled={pending || allOverQuota || badSize}>
             {pending && running === "all" ? <Loader2Icon className="animate-spin" /> : <LayoutGridIcon />}
             <ActionLabel
               title={pending && running === "all" ? "Đang bắt đầu..." : "Tất cả chất liệu"}
@@ -139,10 +145,11 @@ export function QuickCreate({
         </Alert>
       )}
 
-      <QualityToggle compact checked={quality} onChange={setQuality} disabled={pending} />
+      <SizeInput value={width} onChange={setWidth} bad={badSize} disabled={pending} />
+      {!size && <QualityToggle compact checked={quality} onChange={setQuality} disabled={pending} />}
 
       {/* Chi phí ước tính của hai nút tạo ngay (chỉ hiện khi dùng kie.ai thật) */}
-      {showCost && (auto.count > 0 || all.count > 0) && (
+      {showCost && !size && (auto.count > 0 || all.count > 0) && (
         <p className="text-xs text-muted-foreground">
           Chi phí ước tính:
           {auto.count > 0 && <> AI chọn chất liệu {formatCostLabel(estimateCost(imageModel, Array<string>(autoTasks).fill(auto.resolution)))}</>}

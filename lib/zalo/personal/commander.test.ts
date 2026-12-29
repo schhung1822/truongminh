@@ -150,6 +150,9 @@ describe("guestQuotaError", () => {
   it("còn đủ lượt thì không lỗi", () => {
     expect(guestQuotaError(30, 10, 20)).toBeNull();
     expect(guestQuotaError(30, 0, 1)).toBeNull();
+    // việc không tốn lượt (catalog đúng cỡ, D225): hết lượt vẫn làm được, nhưng nhóm chưa mở thì vẫn không
+    expect(guestQuotaError(30, 30, 0)).toBeNull();
+    expect(guestQuotaError(0, 0, 0)).toContain("chưa mở việc tạo ảnh");
   });
 
   it("vượt hạn mức của nhóm thì nói rõ đã dùng bao nhiêu và còn bao nhiêu", () => {

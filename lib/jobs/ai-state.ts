@@ -4,6 +4,7 @@
  * (danh sách chất liệu đã chọn) hoặc FAILED kèm lý do. File này chỉ có kiểu và phép đọc thuần, dùng được ở cả máy chủ lẫn
  * trình duyệt và kiểm thử được.
  */
+import { cleanWish, type SizeWish } from "@/lib/design/logo-size";
 import { sessionModeLabel } from "./session-mode";
 
 /** Kết quả cuối: nhận xét logo và lý do chọn từng chất liệu. Bản ghi cũ (trước D119) không có `status`. */
@@ -19,11 +20,11 @@ export type SessionAiAnalysis = {
   pinIds?: string[];
 };
 
-/** AI đang phân tích (hoặc sắp phân tích). `decideBadge` giữ lại để lần thử lại làm đúng như lần đầu. */
-export type SessionAiPending = { status: "ANALYZING"; startedAt: string; requested: number; decideBadge: boolean; quality?: boolean; pinIds?: string[] };
+/** AI đang phân tích (hoặc sắp phân tích). `decideBadge`, `size` (cỡ logo họ nói, D225) giữ lại để lần thử lại làm đúng như lần đầu. */
+export type SessionAiPending = { status: "ANALYZING"; startedAt: string; requested: number; decideBadge: boolean; quality?: boolean; pinIds?: string[]; size?: SizeWish };
 
 /** Phân tích không thành: `error` là câu báo cho người dùng. */
-export type SessionAiFailed = { status: "FAILED"; error: string; failedAt: string; requested: number; decideBadge: boolean; quality?: boolean; pinIds?: string[] };
+export type SessionAiFailed = { status: "FAILED"; error: string; failedAt: string; requested: number; decideBadge: boolean; quality?: boolean; pinIds?: string[]; size?: SizeWish };
 
 export type SessionAiState = SessionAiAnalysis | SessionAiPending | SessionAiFailed;
 
@@ -38,8 +39,8 @@ export const AI_STALE_MESSAGE = "AI phân tích quá lâu hoặc máy chủ vừ
 
 export type AiStateView =
   | { kind: "none" }
-  | { kind: "analyzing"; startedAt: number; requested: number; decideBadge: boolean; quality: boolean; pinIds: string[] }
-  | { kind: "failed"; error: string; requested: number; decideBadge: boolean; quality: boolean; pinIds: string[] }
+  | { kind: "analyzing"; startedAt: number; requested: number; decideBadge: boolean; quality: boolean; pinIds: string[]; size?: SizeWish }
+  | { kind: "failed"; error: string; requested: number; decideBadge: boolean; quality: boolean; pinIds: string[]; size?: SizeWish }
   | { kind: "done"; analysis: SessionAiAnalysis };
 
 /** Các pin Pinterest ghi trong cột aiAnalysis (phiên thiết kế theo mẫu, D125); dữ liệu lạ thì coi như không có. */
@@ -57,14 +58,16 @@ export function readAiState(raw: unknown, now = Date.now()): AiStateView {
   const decideBadge = o.decideBadge === true;
   const quality = o.quality === true; // chế độ chất lượng cao (D120), giữ lại để lần thử lại làm đúng như lần đầu
   const pinIds = readPinIds(raw);
+  const wish = cleanWish(o.size);
+  const size = wish ? { size: wish } : {};
 
   if (o.status === "ANALYZING") {
     const startedAt = typeof o.startedAt === "string" ? Date.parse(o.startedAt) : Number.NaN;
-    if (Number.isNaN(startedAt) || now - startedAt > AI_STALE_MS) return { kind: "failed", error: AI_STALE_MESSAGE, requested, decideBadge, quality, pinIds };
-    return { kind: "analyzing", startedAt, requested, decideBadge, quality, pinIds };
+    if (Number.isNaN(startedAt) || now - startedAt > AI_STALE_MS) return { kind: "failed", error: AI_STALE_MESSAGE, requested, decideBadge, quality, pinIds, ...size };
+    return { kind: "analyzing", startedAt, requested, decideBadge, quality, pinIds, ...size };
   }
   if (o.status === "FAILED") {
-    return { kind: "failed", error: typeof o.error === "string" && o.error ? o.error : "AI chưa phân tích được logo này.", requested, decideBadge, quality, pinIds };
+    return { kind: "failed", error: typeof o.error === "string" && o.error ? o.error : "AI chưa phân tích được logo này.", requested, decideBadge, quality, pinIds, ...size };
   }
   if (Array.isArray(o.picks)) return { kind: "done", analysis: raw as SessionAiAnalysis };
   return { kind: "none" };

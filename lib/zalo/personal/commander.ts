@@ -153,7 +153,8 @@ export function duplicateQuestion(summary: string, last: LastRun, now: number): 
 /** Lỗi tiếng Việt nếu nhóm không còn đủ lượt cho người chưa ghép nối; null = còn đủ. */
 export function guestQuotaError(limit: number, used: number, needed: number): string | null {
   if (limit <= 0) return "Nhóm này chưa mở việc tạo ảnh cho người chưa ghép nối với em. Anh/chị nhờ nhân viên của xưởng tag em giúp ạ.";
-  if (used + needed <= limit) return null;
+  // việc không tốn lượt (ảnh ghép đúng cỡ từ ảnh decal, D225) thì hết lượt vẫn làm được
+  if (needed <= 0 || used + needed <= limit) return null;
   const left = Math.max(0, limit - used);
   return `Hôm nay nhóm này đã dùng ${used}/${limit} lượt tạo ảnh dành cho người chưa ghép nối với em, việc này cần ${needed} lượt${left > 0 ? ` (còn ${left})` : ""}. Nhân viên đã ghép nối vẫn ra lệnh được, hoặc anh/chị chờ sang ngày mai ạ.`;
 }

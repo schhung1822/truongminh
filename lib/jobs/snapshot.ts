@@ -1,5 +1,6 @@
 import type { Approach } from "@/lib/design/stylize-approaches";
 import type { OnProductSource } from "@/lib/design/on-product";
+import { cleanWish, type LogoSize, type SizeSkipped } from "@/lib/design/logo-size";
 import type { LogoPlacement } from "@/lib/design/placement";
 import type { LabelPos, LabelStyle } from "@/lib/imaging/label-pos";
 import type { VariantLetter } from "@/lib/materials/variants";
@@ -31,6 +32,15 @@ export type LayoutSnapshot = {
   labelStyle?: LabelStyle;
   /** true = ảnh tạo ở chế độ chất lượng cao (D120): AI vẽ từng mảnh 4 ô rồi ghép; `cols`/`rows` là lưới SAU khi ghép */
   quality?: boolean;
+  /**
+   * Cỡ thật của logo (cm) khi người ra lệnh nói cỡ (D225). Có trường này thì ảnh KHÔNG do AI vẽ: máy chủ ghép từ ảnh chụp tấm decal
+   * mẫu, mỗi ô là đúng mẩu decal cỡ đó, không tốn lượt (lib/jobs/sized.ts). Đọc bằng sizedOf().
+   */
+  logoSize?: LogoSize;
+  /** ảnh ghép đúng cỡ được tạo lại lần thứ mấy: mỗi lần cắt ở một chỗ khác trên tấm mẫu */
+  cutRound?: number;
+  /** họ có nói cỡ nhưng logo này không ghép đúng cỡ được nên ảnh vẫn do AI vẽ; để nói lại lý do */
+  sizeSkipped?: SizeSkipped;
   /** các ô theo thứ tự đọc; ảnh thiết kế chỉ có một ô */
   cells: {
     materialId: string;
@@ -146,6 +156,15 @@ export type LayoutSnapshot = {
  */
 export function cellNumber(snap: Pick<LayoutSnapshot, "firstNumber">, index: number): number {
   return (snap.firstNumber && snap.firstNumber > 0 ? snap.firstNumber : 1) + index;
+}
+
+/** Ghi ở cột model của ảnh ghép đúng cỡ (D225): không phải ảnh AI nên không tính vào hạn mức hay tỉ lệ lỗi của model nào. */
+export const SIZED_MODEL = "ghep-anh-decal";
+
+/** Cỡ logo của ảnh ghép đúng cỡ thật (D225); null = ảnh do AI vẽ. */
+export function sizedOf(raw: unknown): LogoSize | null {
+  const s = cleanWish((raw as Pick<LayoutSnapshot, "logoSize"> | null | undefined)?.logoSize);
+  return s?.w && s.h ? { w: s.w, h: s.h } : null;
 }
 
 export { cellLabels, numberCount, type CellLabel } from "@/lib/imaging/cell-labels";

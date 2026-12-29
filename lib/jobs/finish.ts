@@ -4,7 +4,8 @@ import { finishImage } from "@/lib/imaging/finish-image";
 import { opaqueAiImage } from "@/lib/imaging/opaque";
 import { getSettings } from "@/lib/settings";
 import { compareSessionImages } from "./order";
-import type { LayoutSnapshot } from "./snapshot";
+import { sizeText } from "@/lib/design/logo-size";
+import { sizedOf, type LayoutSnapshot } from "./snapshot";
 
 /** Số thứ tự ảnh trong phiên (1, 2, 3...) theo đúng thứ tự hiển thị; dùng cho ảnh cũ chưa lưu số thứ tự. */
 export async function fallbackImageNumber(sessionId: string, imageId: string): Promise<number | undefined> {
@@ -46,6 +47,7 @@ export async function renderFinal(
   // Đầu ảnh không còn ghi "Ảnh N" (D156). Ảnh thiết kế (một ảnh một mẫu) lấy luôn số thứ tự của ảnh trong phiên làm số in
   // trên ảnh, để "ảnh 2" trong lời bot và lệnh gắn logo vẫn chỉ đúng một ảnh; ảnh catalog thì theo số mẫu liên tục (D155).
   const firstNumber = snapshot.design ? (snapshot.imageNumber ?? (await fallbackImageNumber(img.sessionId, img.id))) : snapshot.firstNumber;
+  const size = sizedOf(snapshot);
   return finishImage({
     ...(stylize?.ideas?.length ? { panels: { cols: stylize.cols, rows: stylize.rows, count: stylize.ideas.length, first: stylize.first } } : {}),
     // ảnh gốc lưu trước D157 còn kênh trong suốt: "Vẽ lại" là hết loang, không phải gọi AI (ảnh đã đục thì giữ nguyên)
@@ -60,7 +62,8 @@ export async function renderFinal(
     labelPos: snapshot.labelPos ?? settings.labelPos,
     workshopName: settings.workshopName,
     footerNote: settings.footerNote,
-    footerDisclaimer: settings.footerDisclaimer,
+    // ảnh ghép đúng cỡ (D225) không phải do AI vẽ: ghi cỡ logo thay cho câu "Hình do AI tạo"
+    footerDisclaimer: size ? `Ghép từ ảnh decal thật, logo khoảng ${sizeText(size)}` : settings.footerDisclaimer,
     format: "webp", // ảnh lưu trên kho là WebP; nơi cần JPEG (tải về, ZIP, PDF, Zalo) tự đổi bằng toJpeg
   });
 }

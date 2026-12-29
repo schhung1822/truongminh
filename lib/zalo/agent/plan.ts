@@ -2,6 +2,7 @@
  * Phần thuần của việc "làm theo mẫu khách từng ưng" và quy tắc xác nhận trước khi tốn lượt (docs/DECISIONS.md D129).
  * Không đụng CSDL: nhận dữ liệu lịch sử đã đọc sẵn, xếp hạng chất liệu, lập kế hoạch, viết câu hỏi xác nhận. Có test.
  */
+import type { SizeWish } from "@/lib/design/logo-size";
 import type { OnProductSource } from "@/lib/design/on-product";
 import type { LogoPlacement } from "@/lib/design/placement";
 import { fold } from "../text";
@@ -75,11 +76,15 @@ export type PhotoLogoItem = {
  * nên không thể "nhớ nhầm" giữa lúc hỏi và lúc làm).
  */
 export type SinglePlanExec =
-  | { kind: "catalog_ai"; logoId: string }
-  | { kind: "catalog_sheets"; logoId: string; sheetIds: string[] }
-  | { kind: "catalog_all"; logoId: string }
+  /**
+   * `size` (D225, mọi việc catalog): cỡ thật của logo người ra lệnh nói; bỏ trống = ảnh do AI vẽ như thường. `sizeCost` đi kèm: số lượt
+   * phải tính nếu lúc làm mới biết logo này không ghép đúng cỡ được.
+   */
+  | { kind: "catalog_ai"; logoId: string; size?: SizeWish; sizeCost?: number }
+  | { kind: "catalog_sheets"; logoId: string; sheetIds: string[]; size?: SizeWish; sizeCost?: number }
+  | { kind: "catalog_all"; logoId: string; size?: SizeWish; sizeCost?: number }
   /** logo chưa có trong hệ thống: lấy ảnh vừa gửi trong cuộc chat, tạo khách/thương hiệu/logo lúc chạy */
-  | { kind: "catalog_new_logo"; imageMessageId: string; customerName: string; brandName: string; /** thư mục khách của nhóm (D171): có thì dùng đúng khách này, không tìm theo tên */ customerId?: string; mode: "ai" | "sheets" | "all"; sheetIds: string[] }
+  | { kind: "catalog_new_logo"; imageMessageId: string; customerName: string; brandName: string; /** thư mục khách của nhóm (D171): có thì dùng đúng khách này, không tìm theo tên */ customerId?: string; mode: "ai" | "sheets" | "all"; sheetIds: string[]; size?: SizeWish; sizeCost?: number }
   /**
    * catalog cho các logo nằm trong ẢNH CHỤP (D202): mỗi mục là một logo bước phân tích đã nhìn thấy. Lúc chạy, từng logo được cắt
    * khỏi ảnh `imageMessageId` (vùng `region`, phần trăm của ảnh), vẽ lại sạch theo lời tả `describe` / `ignore`, lưu thành logo của
@@ -92,6 +97,8 @@ export type SinglePlanExec =
       customerId?: string;
       mode: "ai" | "sheets" | "all";
       sheetIds: string[];
+      size?: SizeWish;
+      sizeCost?: number;
     }
   /**
    * LƯU các logo nằm trong ảnh gửi ở cuộc chat vào thư mục khách mà KHÔNG tạo ảnh catalog nào (D209: "lưu lại các logo này"). Từng

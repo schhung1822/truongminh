@@ -19,7 +19,8 @@ import { ensurePinterestPinUrl, PinterestReferenceError } from "./pinterest-refe
 import { finishKindOf } from "@/lib/prompts/finish";
 import { ensureLogoUrl, ensureMaterialUrl, ensureTaggedMaterialUrl, MissingReferenceFileError, missingReferenceMessage, NoReferenceError } from "./references";
 import { refLogoBrandLabel } from "./ref-logo";
-import { getRefLogoOwnIds, getStyleRefPinIds, MAX_ATTEMPTS, type LayoutSnapshot } from "./snapshot";
+import { composeSizedImage } from "./sized";
+import { getRefLogoOwnIds, getStyleRefPinIds, MAX_ATTEMPTS, sizedOf, type LayoutSnapshot } from "./snapshot";
 import { ensureStylizeAnalysis } from "./stylize";
 import { readTiles, TILE_ASPECT, type ImageTile } from "./tiles";
 import { MAX_REFERENCE_IMAGES } from "@/lib/image-options";
@@ -100,8 +101,9 @@ async function deferImage(id: string, waitMs: number, reason: string) {
  */
 async function submitGate(): Promise<number> {
   // đếm theo TÁC VỤ: ảnh chất lượng cao (D120) chạy nhiều tác vụ cùng lúc, mỗi mảnh chưa xong là một tác vụ
-  const rows = await db.generatedImage.findMany({ where: { status: "PROCESSING" }, select: { tiles: true } });
-  const active = rows.reduce((n, r) => n + (readTiles(r.tiles)?.filter((t) => !t.path).length ?? 1), 0);
+  const rows = await db.generatedImage.findMany({ where: { status: "PROCESSING" }, select: { tiles: true, taskId: true } });
+  // ảnh máy chủ tự ghép (D225) không có mã tác vụ nào ở nhà cung cấp nên không chiếm chỗ
+  const active = rows.reduce((n, r) => n + (readTiles(r.tiles)?.filter((t) => !t.path).length ?? (r.taskId ? 1 : 0)), 0);
   if (active >= MAX_ACTIVE_TASKS) return ACTIVE_CAP_WAIT_MS;
   return reserveSubmitSlot(shared().throttle);
 }
@@ -235,6 +237,14 @@ export async function submitImage(imageId: string): Promise<void> {
     include: { session: { include: { logo: true } } },
   });
   if (!img) return;
+
+  // Ảnh catalog đúng cỡ (D225): máy chủ tự ghép ngay tại đây, không gửi cho nhà cung cấp nào nên không phải chờ tới lượt gửi
+  if (sizedOf(img.layoutSnapshot)) {
+    await db.generatedImage.updateMany({ where: { id: imageId, status: "PENDING" }, data: { status: "PROCESSING", taskId: null, lastPolledAt: new Date(Date.now() + FINALIZE_LOCK_MS) } });
+    clearDeferred(shared().throttle, imageId);
+    await shared().finalizeLimit(() => finalizeSized(imageId));
+    return;
+  }
 
   if (getProvider().name === "kie") {
     const wait = await submitGate();
@@ -393,8 +403,9 @@ export async function pollImage(img: GeneratedImage): Promise<void> {
     await failOrRetry(img.id, MAX_ATTEMPTS, "Quá thời gian chờ nhà cung cấp tạo ảnh.", false);
     return;
   }
+  const sized = sizedOf(img.layoutSnapshot) !== null;
   const tiles = readTiles(img.tiles);
-  if (!tiles && !img.taskId) {
+  if (!sized && !tiles && !img.taskId) {
     await failOrRetry(img.id, img.attempt, "Thiếu mã tác vụ.", true);
     return;
   }
@@ -405,9 +416,14 @@ export async function pollImage(img: GeneratedImage): Promise<void> {
       status: "PROCESSING",
       OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: new Date(Date.now() - POLL_INTERVAL_MS) } }],
     },
-    data: { lastPolledAt: new Date() },
+    data: { lastPolledAt: new Date(Date.now() + (sized ? FINALIZE_LOCK_MS : 0)) },
   });
   if (claim.count === 0) return;
+  if (sized) {
+    // ghép dở (máy chủ khởi động lại, kho ảnh lỗi thoáng qua): ghép lại từ đầu
+    await shared().finalizeLimit(() => finalizeSized(img.id));
+    return;
+  }
   if (tiles) {
     await pollTiles(img, tiles);
     return;
@@ -518,6 +534,11 @@ async function finalizeImage(imageId: string, resultUrl: string, credits?: numbe
   });
 }
 
+/** Ảnh catalog đúng cỡ (D225): "ảnh gốc" là bản máy chủ ghép từ ảnh chụp tấm decal, phần còn lại như ảnh AI. */
+async function finalizeSized(imageId: string): Promise<void> {
+  await finalizeWith(imageId, async (img) => ({ buffer: await composeSizedImage(img), credits: 0 }));
+}
+
 type FinalizeRow = NonNullable<Awaited<ReturnType<typeof loadForFinalize>>>;
 
 function loadForFinalize(imageId: string) {
@@ -565,6 +586,12 @@ async function finalizeWith(imageId: string, getOriginal: (img: FinalizeRow) => 
     });
     finalizeFailures.delete(imageId);
   } catch (e) {
+    if (e instanceof NoReferenceError) {
+      // chất liệu mất ảnh: thử lại không tự hết, báo luôn đúng mã chất liệu
+      finalizeFailures.delete(imageId);
+      await failOrRetry(imageId, MAX_ATTEMPTS, errorText(e), false);
+      return;
+    }
     const n = (finalizeFailures.get(imageId) ?? 0) + 1;
     console.error(`finalizeImage ${imageId} lỗi lần ${n}:`, errorText(e));
     if (n >= MAX_FINALIZE_FAILURES) {

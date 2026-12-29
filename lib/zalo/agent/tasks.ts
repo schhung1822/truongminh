@@ -9,6 +9,8 @@ import { refinishSession } from "@/lib/jobs/refinish";
 import { hintForError } from "@/lib/jobs/error-hint";
 import { readSessionMode } from "@/lib/jobs/session-mode";
 import type { FavSnapshot } from "@/lib/favorites/pick";
+import { sizeSkippedText, sizeText } from "@/lib/design/logo-size";
+import { sizedOf, type LayoutSnapshot } from "@/lib/jobs/snapshot";
 import { stylizeDoneText } from "@/lib/design/stylize";
 import { syncSession } from "@/lib/jobs/process";
 import { shared } from "@/lib/jobs/throttle";
@@ -345,8 +347,14 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
 
   // catalog đánh số mẫu liên tục qua mọi ảnh (D155): ảnh chỉ in số, nên dặn luôn cách chọn mẫu
   let catalogNote = "";
+  // cỡ logo họ nói lúc ra lệnh (D225): ghép đúng cỡ thì nhắc lại cỡ, không ghép được thì nói lý do; không nói cỡ thì không có gì
+  let sizeNote = "";
   if (task.kind === "CATALOG") {
-    const snaps = rows.map((r) => r.layoutSnapshot as { firstNumber?: number; cells?: unknown[] } | null);
+    const snaps = rows.map((r) => r.layoutSnapshot as LayoutSnapshot | null);
+    const size = sizedOf(snaps[0]);
+    const skipped = snaps[0]?.sizeSkipped;
+    if (size) sizeNote = ` Logo khoảng ${sizeText(size)}, cắt đúng cỡ từ ảnh decal thật.`;
+    else if (skipped) sizeNote = ` ${sizeSkippedText(skipped)}`;
     if (snaps.length > 0 && snaps.every((x) => !!x?.firstNumber)) {
       const from = Math.min(...snaps.map((x) => x!.firstNumber!));
       // mỗi chất liệu một số mẫu: chất liệu vẽ nhiều biến thể (14a-14d) chiếm nhiều ô nhưng chỉ một số (D170)
@@ -367,7 +375,7 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
       catalogNote =
         others > 0
           ? `${NL}Các mẫu của logo này đánh số từ ${from} đến ${to} (mỗi logo một catalog, đánh số riêng). Ưng mẫu nào anh/chị nhắn tên logo kèm số, ví dụ "${brand.name} số ${pick}" để em cách điệu.`
-          : `${NL}Các mẫu đánh số từ ${from} đến ${to}. Ưng mẫu nào anh/chị chỉ cần nhắn số, ví dụ "số ${pick}" để em cách điệu, hoặc "tính giá số ${pick}, logo rộng 5 cm".`;
+          : `${NL}Các mẫu đánh số từ ${from} đến ${to}. Ưng mẫu nào anh/chị chỉ cần nhắn số, ví dụ "số ${pick}" để em cách điệu, hoặc "tính giá số ${pick}, logo rộng ${size ? String(size.w).replace(".", ",") : 5} cm".`;
     }
   }
 
@@ -376,7 +384,7 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
   if (failedRows.length > 0) notes.push(`${failedRows.length} ảnh bị lỗi`);
   if (stillOpen > 0) notes.push(`${stillOpen} ảnh chưa xong`);
   // phiên cách điệu (D154): tin báo gọn, chỉ tên logo và mã chất liệu; tên các kiểu không kể ra (D212)
-  const fullText = `Xong rồi ạ. ${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} (${brand.customer.name}): ${rows.length} ảnh${notes.length ? `, ${notes.join(", ")} (xem và tạo lại trên web)` : ""}.${ideaLines}${catalogNote}${doneLink ? `\nXem trên web: ${doneLink}` : ""}`;
+  const fullText = `Xong rồi ạ. ${what[0].toUpperCase()}${what.slice(1)} của ${brand.name} (${brand.customer.name}): ${rows.length} ảnh${notes.length ? `, ${notes.join(", ")} (xem và tạo lại trên web)` : ""}.${sizeNote}${ideaLines}${catalogNote}${doneLink ? `\nXem trên web: ${doneLink}` : ""}`;
   const doneText =
     mode === "stylize"
       ? stylizeDoneText({ brand: brand.name, codes: rows.map((r) => (r.layoutSnapshot as { cells?: { code?: string }[] } | null)?.cells?.[0]?.code), notes, link: doneLink })

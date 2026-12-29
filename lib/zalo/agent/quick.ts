@@ -8,13 +8,14 @@
  *   nguyên rồi thay các chỗ trong [ ]. Tin mẫu không kèm chữ "@tên bot": chữ dán vào chưa chắc thành tag thật, mà trong nhóm
  *   không có tag thì bot không nhận được tin, nên lời dặn bảo họ tự gõ @ chọn bot.
  */
+import { readSizePart, type SizeWish } from "@/lib/design/logo-size";
 import { MAX_STYLES } from "@/lib/design/stylize";
 import { fold } from "../text";
 
 /* ---------- Lệnh rút gọn ---------- */
 
 export type QuickKind = "tat_ca" | "ai_chon" | "bo_mac_dinh" | "theo_mau";
-export type QuickCommand = { kind: QuickKind; khach?: string; thuongHieu?: string; guiNhom?: string };
+export type QuickCommand = { kind: QuickKind; khach?: string; thuongHieu?: string; guiNhom?: string; /** "rộng 3cm" (D225) */ size?: SizeWish };
 
 const KIND_PATTERNS: [QuickKind, RegExp][] = [
   // "catalog" đứng một mình cũng là toàn bộ chất liệu (D206): xưởng gần như luôn muốn xem logo trên mọi chất liệu; AI chọn phải nói rõ
@@ -71,7 +72,8 @@ const unbracket = (v: string) => v.trim().replace(/[.!]+$/, "").replace(/^\[\s*(
 export function parseQuick(text: string): QuickCommand | null {
   const t = text.normalize("NFC").trim();
   if (!t || t.length > 200 || t.includes("?")) return null;
-  const parts = t.split(/[,;\n]+/).map((p) => p.trim()).filter(Boolean);
+  // dấu phẩy giữa hai chữ số là số lẻ ("rộng 3,5 cm"), không phải chỗ ngắt đoạn
+  const parts = t.split(/(?:[;\n]|,(?!\d)|(?<!\d),)+/).map((p) => p.trim()).filter(Boolean);
   if (parts.length === 0 || parts.length > 5) return null;
   const kind = kindOf(parts[0]);
   if (!kind) return null;
@@ -83,6 +85,14 @@ export function parseQuick(text: string): QuickCommand | null {
       cmd.guiNhom = unbracket(group[1]);
       continue;
     }
+    const size = readSizePart(part);
+    if (size) {
+      if (kind === "theo_mau" || cmd.size) return null;
+      cmd.size = size;
+      continue;
+    }
+    // có số đo mà không đọc được thành cỡ logo: để AI đọc, đừng lấy làm tên thương hiệu
+    if (/\d\s*(cm|mm|phân)(?![\p{L}\d])/iu.test(part)) return null;
     const other = kindOf(part); // "..., bộ mặc định" nói sau thì đổi kiểu catalog
     if (other) {
       if (kind === "theo_mau" || other === "theo_mau") return null;
@@ -138,7 +148,9 @@ export function quickCall(cmd: QuickCommand, chat: QuickChat): { tool: "tao_cata
     return { tool: "tao_logo_theo_mau", args: { ...logo, ...send } };
   }
   const newLogo = chat.freshImage || (names === 2 && chat.anyImage);
-  return { tool: "tao_catalog", args: { kieu: cmd.kind, ...(newLogo || !one ? named : { logo: one }), ...send } };
+  const { w, h, long } = cmd.size ?? {};
+  const size = { ...(w ? { rong_cm: w } : {}), ...(h ? { cao_cm: h } : {}), ...(long ? { dai_cm: long } : {}) };
+  return { tool: "tao_catalog", args: { kieu: cmd.kind, ...(newLogo || !one ? named : { logo: one }), ...size, ...send } };
 }
 
 /* ---------- Tin mẫu chép được ---------- */

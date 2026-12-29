@@ -17,7 +17,7 @@ import { MAX_SAMPLES, MAX_STYLES } from "@/lib/design/stylize";
 
 /** Lược đồ JSON của một tham số (đủ dùng cho bản khai; không dùng ràng buộc số hay độ dài, máy chủ tự kiểm bằng zod ở tools.ts). */
 export type JsonProp = {
-  type: "string" | "integer" | "boolean" | "array" | "object";
+  type: "string" | "integer" | "number" | "boolean" | "array" | "object";
   description?: string;
   enum?: string[];
   items?: JsonProp;
@@ -57,10 +57,18 @@ export type McpTool = {
 
 const str = (description: string): JsonProp => ({ type: "string", description });
 const int = (description: string): JsonProp => ({ type: "integer", description });
+const num = (description: string): JsonProp => ({ type: "number", description });
 const bool = (description: string): JsonProp => ({ type: "boolean", description });
 const strList = (description: string): JsonProp => ({ type: "array", description, items: { type: "string" } });
 const intList = (description: string): JsonProp => ({ type: "array", description, items: { type: "integer" } });
 const obj = (properties: Record<string, JsonProp>, required: string[] = []): JsonObjectSchema => ({ type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false });
+
+/** Cỡ thật của logo trên decal (D225), chung cho hai lệnh làm catalog. */
+const LOGO_SIZE = {
+  rong_cm: num('Chiều RỘNG (bề ngang) thật của logo tính bằng cm, CHỈ điền khi họ nói số: "logo này rộng 3cm" → 3, "ngang 30mm" → 3, "cỡ 3x2cm" → rong_cm 3 và cao_cm 2. Có cỡ thì hệ thống tự tính cạnh kia rồi đặt logo đúng cỡ đó lên ảnh các tấm decal thật, để thấy đúng phần caro, dải màu, họa tiết sẽ cắt. Họ KHÔNG nói cỡ thì bỏ trống, không hỏi, không tự đoán. Size áo ("áo size 30", "size L"), số đo của túi, chỗ gắn cách mép mấy cm KHÔNG phải cỡ logo.'),
+  cao_cm: num("Chiều CAO thật của logo (cm), chỉ khi họ nói. Biết một cạnh là đủ."),
+  dai_cm: num('Họ nói "dài N cm": cạnh dài hơn của logo, hệ thống tự biết đó là bề ngang hay bề cao. Chỉ khi họ nói.'),
+};
 
 const CREATES = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } as const;
 const WRITES = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
@@ -131,11 +139,12 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
       thuong_hieu: str("Tên thương hiệu của logo mới, CHỈ điền khi người ra lệnh hoặc tin trong nhóm nói rõ tên, hoặc bạn đọc được tên viết rõ ràng trên chính ảnh logo. Không chắc thì bỏ trống."),
       kieu: { type: "string", enum: ["ai_chon", "bo_mac_dinh", "trang_mau", "tat_ca"], description: 'Chọn chất liệu nào: "tat_ca" (MẶC ĐỊNH: toàn bộ chất liệu của xưởng. Xưởng gần như luôn muốn xem logo trên MỌI chất liệu, nên dùng kiểu này khi họ nói "làm catalog", "lên mẫu chất liệu", "tạo trên các loại decal / chất liệu mà tôi có", "toàn bộ", hoặc không nói gì về việc chọn chất liệu), "ai_chon" (CHỈ khi họ nhờ CHỌN GIÚP: "AI chọn chất liệu", "chọn giúp vài chất liệu hợp logo", "gợi ý chất liệu phù hợp"; khi đó AI chỉ lấy vài chất liệu hợp nhất), "bo_mac_dinh" (họ nói "bộ mặc định"), "trang_mau" (họ nêu tên trang mẫu, điền ở trang_mau).' },
       trang_mau: strList("Tên các trang mẫu họ nêu (xem danh sách trang mẫu trong bối cảnh). Có thì kieu là trang_mau."),
+      ...LOGO_SIZE,
     }),
     annotations: CREATES,
     _meta: {
       nhom: "tao_anh",
-      ton_luot: "Mỗi ảnh catalog một lượt; số ảnh theo số chất liệu (toàn bộ chất liệu, là mặc định: nhiều ảnh; AI chọn: ít ảnh).",
+      ton_luot: "Mỗi ảnh catalog một lượt; số ảnh theo số chất liệu (toàn bộ chất liệu, là mặc định: nhiều ảnh; AI chọn: ít ảnh). Họ có nói cỡ logo (rong_cm, cao_cm, dai_cm) thì ảnh được ghép từ ảnh decal thật, không tốn lượt.",
       can_anh: "Logo mới: MỘT ảnh logo sạch (tệp logo, nền trơn), hệ thống lấy Ảnh 1 (ảnh được reply, không thì ảnh mới nhất của người ra lệnh trong 24 giờ) và dùng NGUYÊN ảnh đó. Logo đã có: không cần ảnh.",
       khi_dung: ['Gửi ảnh logo kèm "làm catalog", "lên mẫu chất liệu", "xem logo này trên các chất liệu", "làm mẫu cho logo này"', "Khách mới, logo mới, chưa có gì để chọn", 'Logo đã có mà muốn xem lại trên bộ chất liệu khác ("làm catalog logo Gió với trang mẫu Da")', 'Trợ lý vừa nêu hay vừa làm NHIỀU logo đã có và họ bảo làm cho tất cả ("làm cả 2 đi", "đúng rồi làm đi" sau khi trợ lý nêu hai logo, "làm hết"): MỘT lời gọi với logos = đủ tên các logo đó'],
       khong_dung: [
@@ -151,6 +160,8 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
         { noi: "làm catalog logo này với toàn bộ chất liệu, thương hiệu Gió", goi: { thuong_hieu: "Gió", kieu: "tat_ca" } },
         { noi: "(gửi ảnh logo) tạo mẫu này trên các loại decal bên mình có", goi: { kieu: "tat_ca" } },
         { noi: "(gửi ảnh logo) chọn giúp anh mấy chất liệu hợp với logo này", goi: { kieu: "ai_chon" } },
+        { noi: "(gửi ảnh logo) làm các chất liệu decal cho logo này rộng 3cm", goi: { kieu: "tat_ca", rong_cm: 3 } },
+        { noi: "làm lại catalog logo Gió, logo ngang 4,5cm", goi: { logo: "Gió", rong_cm: 4.5 } },
         { noi: "làm lại catalog logo Gió bằng trang mẫu Da và Mica", goi: { logo: "Gió", kieu: "trang_mau", trang_mau: ["Da", "Mica"] } },
         { noi: "(hệ thống đã có hai logo Sey Active khiên và Sey.Active chữ ký) làm cả 2 đi", goi: { logos: ["Sey Active khiên", "Sey.Active chữ ký"], kieu: "tat_ca" } },
       ],
@@ -167,6 +178,7 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
         khach: str("Tên khách của các logo. Trong nhóm: bỏ trống (hệ thống lấy theo nhóm / thư mục khách)."),
         kieu: { type: "string", enum: ["ai_chon", "bo_mac_dinh", "trang_mau", "tat_ca"], description: 'Chọn chất liệu nào cho MỖI logo: "tat_ca" (MẶC ĐỊNH: toàn bộ chất liệu của xưởng. Xưởng gần như luôn muốn xem logo trên MỌI chất liệu, nên dùng kiểu này khi họ nói "làm catalog", "lên mẫu chất liệu", "tạo trên các loại decal / chất liệu mà tôi có", "toàn bộ", hoặc không nói gì về việc chọn chất liệu), "ai_chon" (CHỈ khi họ nhờ CHỌN GIÚP: "AI chọn chất liệu", "chọn giúp vài chất liệu hợp logo", "gợi ý chất liệu phù hợp"; khi đó AI chỉ lấy vài chất liệu hợp nhất), "bo_mac_dinh" (họ nói "bộ mặc định"), "trang_mau" (họ nêu tên trang mẫu, điền ở trang_mau).' },
         trang_mau: strList("Tên các trang mẫu họ nêu. Có thì kieu là trang_mau."),
+        ...LOGO_SIZE,
       },
       ["logos"],
     ),

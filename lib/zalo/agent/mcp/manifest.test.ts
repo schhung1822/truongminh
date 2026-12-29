@@ -47,10 +47,10 @@ const sorted = (a: readonly string[]) => [...a].sort();
 describe("bản khai khớp với lệnh thật ở tools.ts", () => {
   it("bộ đọc mã nguồn đọc đúng tham số của lệnh viết một dòng, viết nhiều dòng và lệnh không tham số", () => {
     expect(schemaKeys("tao_theo_lich_su")).toEqual(["khach", "logo", "san_pham", "so_phuong_an", "ghi_chu"]);
-    expect(schemaKeys("tao_catalog")).toEqual(["logo", "logos", "khach", "thuong_hieu", "kieu", "trang_mau"]);
+    expect(schemaKeys("tao_catalog")).toEqual(["logo", "logos", "khach", "thuong_hieu", "kieu", "trang_mau", "rong_cm", "cao_cm", "dai_cm"]);
     expect(schemaKeys("tao_thiet_ke_tu_catalog")).toEqual(["chon", "logo", "logos", "ma", "san_pham", "y_tuong", "so_phuong_an", "so_kieu", "cach", "anh_mau", "ghi_chu"]);
     // tham số lồng nhau (từng logo trong logos) không tính là tham số cấp một
-    expect(schemaKeys("tao_catalog_tu_anh_chup")).toEqual(["logos", "khach", "kieu", "trang_mau"]);
+    expect(schemaKeys("tao_catalog_tu_anh_chup")).toEqual(["logos", "khach", "kieu", "trang_mau", "rong_cm", "cao_cm", "dai_cm"]);
     expect(schemaKeys("xac_nhan")).toEqual([]);
   });
 

@@ -1,5 +1,6 @@
 import "server-only";
 import type { SessionUser } from "@/lib/auth/dal";
+import { sizeSkippedText, sizeText } from "@/lib/design/logo-size";
 import { db } from "@/lib/db";
 import { canEditOwned } from "@/lib/permissions";
 import { fileUrl } from "@/lib/storage";
@@ -7,7 +8,7 @@ import { headerRatioOf } from "@/lib/imaging/geometry";
 import { hintForError } from "./error-hint";
 import { compareSessionImages } from "./order";
 import { expectedDurationMs } from "./progress";
-import { cellLabels, type LayoutSnapshot } from "./snapshot";
+import { cellLabels, sizedOf, type LayoutSnapshot } from "./snapshot";
 import type { ImageView } from "./view";
 
 /** Danh sách ảnh của một phiên để hiển thị: mỗi "chỗ" chỉ lấy bản mới nhất (bỏ các bản đã được tạo lại). */
@@ -23,6 +24,7 @@ export async function loadSessionViews(sessionId: string, user: SessionUser): Pr
 
   return images.map((img) => {
     const snapshot = img.layoutSnapshot as unknown as LayoutSnapshot;
+    const size = sizedOf(snapshot);
     const label =
       img.kind === "DESIGN" && snapshot.design ? `${snapshot.title} · ${snapshot.design.styleName}` : snapshot.title;
     return {
@@ -56,6 +58,8 @@ export async function loadSessionViews(sessionId: string, user: SessionUser): Pr
             }
           : null,
       quality: snapshot.quality === true,
+      size: size ? sizeText(size) : null,
+      sizeNote: snapshot.sizeSkipped ? sizeSkippedText(snapshot.sizeSkipped) : null,
       stylize:
         img.kind === "DESIGN" && snapshot.design?.stylize
           ? {
