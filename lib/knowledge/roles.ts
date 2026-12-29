@@ -85,6 +85,12 @@ export type CategoryInfo = {
   hint: string;
 };
 
+/**
+ * Danh mục "Lưu ý kỹ thuật khi tư vấn mẫu" (D229): ngoài việc được tra như mọi bài khác, các bài ở đây còn được đưa cho bước tự nhắc
+ * kèm ảnh kết quả của trợ lý Zalo (lib/advice/).
+ */
+export const ADVICE_CATEGORY = "luu-y-ky-thuat";
+
 export const CATEGORIES: CategoryInfo[] = [
   { key: "dich-vu", label: "Dịch vụ và sản phẩm làm được", visibility: "PUBLIC", roles: ["SALE_ASSISTANT", "DRAFT_REPLY", "CARE_PLANNER"], hint: "Xưởng nhận làm gì và không nhận làm gì: in, thêu, ép nhiệt, cắt khắc laser, đính đá, phôi có sẵn..." },
   { key: "cong-nghe", label: "Công nghệ sản xuất", visibility: "INTERNAL", roles: ["SALE_ASSISTANT"], hint: "Mỗi công nghệ một bài (in lưới, in PET, DTG, chuyển nhiệt, thêu, decal và khắc laser, đính đá): làm được gì, không làm được gì, hợp vải nào." },
@@ -94,6 +100,13 @@ export const CATEGORIES: CategoryInfo[] = [
   { key: "giao-hang", label: "Giao hàng, đổi trả, bảo hành", visibility: "PUBLIC", roles: ["SALE_ASSISTANT", "DRAFT_REPLY"], hint: "Giao hàng, đổi trả, bảo hành, xử lý lỗi, khiếu nại." },
   { key: "file-thiet-ke", label: "File thiết kế", visibility: "PUBLIC", roles: ["SALE_ASSISTANT", "DRAFT_REPLY"], hint: "Khách gửi file gì, định dạng nào, có vẽ lại logo hay làm bản thêu, bản in không." },
   { key: "faq", label: "Câu hỏi thường gặp", visibility: "PUBLIC", roles: ["SALE_ASSISTANT", "DRAFT_REPLY"], hint: "Mỗi bài một câu hỏi và câu trả lời mẫu." },
+  {
+    key: ADVICE_CATEGORY,
+    label: "Lưu ý kỹ thuật khi tư vấn mẫu",
+    visibility: "PUBLIC",
+    roles: ["SALE_ASSISTANT", "DRAFT_REPLY"],
+    hint: "Mỗi bài một lưu ý sản xuất: gặp ở chất liệu nào, kiểu logo hay kiểu khắc cắt nào, hậu quả là gì, nên làm sao và phương án thay thế kèm cái giá phải trả. Trợ lý Zalo đọc các bài này mỗi lần giao ảnh catalog, ảnh thiết kế, ảnh cách điệu và tự nhắc khi logo hoặc chất liệu trong ảnh dính lưu ý.",
+  },
   { key: "kich-ban", label: "Kịch bản tư vấn và xử lý từ chối", visibility: "INTERNAL", roles: ["SALE_ASSISTANT"], hint: "Cách nói với khách khi chê giá, so sánh, cần gấp." },
   { key: "bao-quan", label: "Bảo quản, cách dùng sản phẩm", visibility: "PUBLIC", roles: ["SALE_ASSISTANT", "DRAFT_REPLY", "CARE_PLANNER"], hint: "Cách giặt, ủi, bảo quản hình in, hình thêu, đính đá; điều làm hỏng sản phẩm." },
   { key: "cham-soc", label: "Nội dung bài đăng chăm sóc nhóm", visibility: "PUBLIC", roles: ["CARE_PLANNER"], hint: "Điều muốn nhấn mạnh, khuyến mãi được nói công khai, giọng điệu." },

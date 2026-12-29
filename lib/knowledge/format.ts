@@ -46,6 +46,8 @@ export type KnowledgeMaterial = {
   printTech: string;
   descHuman: string | null;
   thicknessMm?: number | null;
+  /** màu lớp chân (mặt sau), chữ tự do như "đen mờ"; để AI biết chất liệu nào là "chân đen" khi đối chiếu lưu ý kỹ thuật (D229) */
+  backColorName?: string | null;
 };
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
@@ -61,7 +63,7 @@ function materialScore(question: string, m: KnowledgeMaterial): number {
 
 /**
  * Danh sách chất liệu cho một vai AI, tối đa `materialsLimit` loại (chất liệu liên quan câu hỏi được ưu tiên khi phải cắt).
- * Vai trò chuyên chăm sóc nhóm chỉ cần tên; các vai khác có mã, nhóm, công nghệ, độ dày và mô tả ngắn.
+ * Vai trò chuyên chăm sóc nhóm chỉ cần tên; các vai khác có mã, nhóm, công nghệ, độ dày, màu lớp chân và mô tả ngắn.
  */
 export function formatMaterials(role: AiRole, materials: KnowledgeMaterial[], question = ""): string {
   if (materials.length === 0) return "";
@@ -76,8 +78,9 @@ export function formatMaterials(role: AiRole, materials: KnowledgeMaterial[], qu
   const lines = shown.map(({ m, s }) => {
     const cls = thicknessClass(m.thicknessMm);
     const thick = cls ? ` | dày ${formatThickness(m.thicknessMm)} (${cls.label.toLowerCase()})` : "";
+    const back = m.backColorName?.trim() ? ` | chân ${clip(m.backColorName.trim(), 40)}` : "";
     const desc = m.descHuman && (withDesc || s > 0) ? ` | ${clip(m.descHuman.replace(/\s+/g, " "), 120)}` : "";
-    return `- ${m.code} | ${m.name} | nhóm ${m.groupName} | ${m.printTech}${thick}${desc}`;
+    return `- ${m.code} | ${m.name} | nhóm ${m.groupName} | ${m.printTech}${thick}${back}${desc}`;
   });
   const out = [`${head}\n${lines.join("\n")}`];
   if (shown.some((x) => thicknessClass(x.m.thicknessMm))) {

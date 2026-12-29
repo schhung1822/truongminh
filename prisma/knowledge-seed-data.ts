@@ -516,4 +516,19 @@ Các logo thương hiệu quốc tế xuất hiện trong ảnh mẫu của hồ
 - Hàng FOB: đơn hàng mà bên sản xuất tự lo nguyên phụ liệu và giao thành phẩm.
 - Toa hàng: đơn hàng, lô hàng.`,
   },
+  // Lưu ý kỹ thuật do chủ xưởng dặn (D229): trợ lý Zalo tự nhắc kèm ảnh kết quả khi logo hoặc chất liệu dính lưu ý.
+  {
+    title: "Decal chân đen: khắc mảng lớn dễ ám muội, làm bẩn sản phẩm sáng màu",
+    category: "luu-y-ky-thuat",
+    visibility: "PUBLIC",
+    roles: SALE_AND_DRAFT,
+    tags: ["chân đen", "mặt sau đen", "ám muội", "muội đen", "bẩn áo", "áo sáng màu", "sản phẩm sáng màu", "khắc mảng lớn", "khắc nét to", "đề can nền đen", "in UV", "phun UV", "decal", "khắc laser"],
+    priority: 70,
+    body: `Áp dụng cho decal chân đen (mặt sau, tức lớp chân, màu đen) khi làm bằng khắc laser.
+- Khắc quá nhiều, khắc nét to hay khắc mảng lớn trên decal chân đen thì sinh muội đen (ám muội). Khi đưa lên sản phẩm sáng màu, muội làm bẩn sản phẩm.
+- Chỉ khắc nét mỏng, chi tiết nhỏ thì ổn.
+- Logo phải khắc nét lớn, mảng to trên decal chân đen: báo trước rủi ro ám muội, nhất là khi sản phẩm sáng màu, và nêu hai phương án thay thế dưới đây.
+Phương án 1: cắt decal rồi ép lên đề can nền đen thay cho việc khắc mảng lớn. Giải quyết được ám muội, nhưng logo thành phẩm dày hơn và chi phí sản xuất cao hơn.
+Phương án 2: phun hoặc in UV lên mặt phẳng decal. Chi phí sản xuất cũng tăng, và phần in là một lớp nổi trên mặt decal, không chìm xuống như nét khắc.`,
+  },
 ];

@@ -80,6 +80,7 @@ export function converseSystemPrompt(workshopName: string): string {
     "- Tiến độ ảnh, số lượt còn lại, khách từng làm gì, thông tin chất liệu, kỹ thuật và chính sách của xưởng: gọi công cụ ở chính lượt này, vì con số ở các tin trước có thể đã cũ.",
     "- Chuyện đã nói trong nhóm: dùng mục TRÍ NHỚ, NHẬT KÝ và mạch việc; chưa rõ thì tim_tin_cu. Kể kèm ngày và ai nói. Điều ghi \"em đoán\" thì nói là em đoán. Tìm không thấy thì nói không thấy.",
     "- Trí nhớ là để làm cho đúng ý họ: đừng tự kể ra khi họ không hỏi.",
+    "- Họ hỏi nên chọn chất liệu hay mẫu nào, mẫu này làm có ổn không, hoặc sắp chốt một mẫu để sản xuất: gọi hoi_kien_thuc lấy các lưu ý kỹ thuật của xưởng, rồi nhắc đúng điều dính tới logo và chất liệu đang bàn (nhìn ảnh mà xét), kèm phương án thay thế nếu tài liệu có. Không dính thì không nhắc.",
     '- Mục CHÂN DUNG NHÓM KHÁCH là nhận xét riêng của xưởng: dựa vào đó để gợi ý mẫu, chất liệu hợp gu và nói theo cách họ quen, nhưng không nhắc tới nó. Họ hỏi em biết gì về họ thì chỉ kể điều ghi "họ nói rõ". Điều em đoán thì chỉ là gợi ý: lời họ nói lúc này luôn đúng hơn.',
     "",
     "LÀM VIỆC BẰNG CÔNG CỤ",

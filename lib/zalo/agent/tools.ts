@@ -71,6 +71,7 @@ import { imageWhen, isStaleImage, lostImageText, sentAtText } from "./image-note
 import { pickUsableImages } from "./image-batch";
 import { catalogTemplate, type Template } from "./quick";
 import { askerImageFilter, withPinnedImage, type PinnedImage, type SenderRef } from "./sender";
+import { sentImageWins, wantsSavedLogo } from "./catalog-logo";
 import { ASK_NAMES, checkCaption, newFlow, SAMPLE_TAKEN, sentTogether, startText } from "./ref-flow";
 import { isCommandPair, namedInWords, swapFromKinds } from "./ref-pair";
 import type { ImageKind } from "./mcp/manifest";
@@ -2058,10 +2059,53 @@ const datLogoGoc: ToolDef<OriginalArgs> = {
   },
 };
 
+/** Từ lúc gửi tấm ảnh này, người ra lệnh (và người đang cùng ra lệnh) đã nhắn gì khác vào cuộc chat chưa, không kể tin đang xử lý. */
+async function saidSince(ctx: ToolCtx, image: { createdAt?: Date }): Promise<boolean> {
+  if (!image.createdAt) return true;
+  const other = await db.zaloMessage.findFirst({
+    where: { contactId: ctx.chat.id, direction: "IN", createdAt: { gt: image.createdAt }, ...askerImageFilter(ctx.chat, ctx.staff), ...(ctx.messageId ? { id: { not: ctx.messageId } } : {}) },
+    select: { id: true },
+  });
+  return !!other;
+}
+
+type NewLogoHome = { customerId: string; customerName: string; brandName: string };
+
+/**
+ * D228. AI nêu một logo ĐÃ CÓ trong khi người ra lệnh có tấm ảnh chưa lưu thành logo: làm theo tấm ảnh (`into` = khách và thương hiệu
+ * để lưu ảnh thành logo mới, đúng thương hiệu vừa nêu) hay làm logo đã lưu. `unsure` = có ảnh vừa gửi mà bot vẫn làm logo đã lưu dù
+ * họ không nói rõ: lời nhận việc nói ra điều đó, để họ thấy ngay nếu bot hiểu sai.
+ */
+async function sentImageOrSaved(ctx: ToolCtx, logoArg: string, home: () => Promise<NewLogoHome | null>): Promise<{ into: NewLogoHome } | { into: null; unsure: boolean }> {
+  const saved = (unsure = false) => ({ into: null, unsure });
+  const img = ctx.logoMsg;
+  const said = userWords(ctx)?.[0];
+  // reply vào ảnh KẾT QUẢ của trợ lý là đang nói về logo của ảnh đó, không phải ảnh mới
+  if (!img?.mediaPath || said === undefined || clean(ctx.quotedBrand)) return saved();
+  if (await logoMadeFrom(img.id)) return saved(); // tấm ảnh này đã được lưu thành logo từ trước
+  const attached = img.id === ctx.messageId || img.id === ctx.pinnedImage?.id;
+  const fresh = !!img.createdAt && !isStaleImage(img.createdAt);
+  const called = saysSentImageIsLogo(said);
+  if (!attached && !fresh && !called) return saved();
+  // bước phân tích đã nhìn ảnh và thấy không phải logo (ảnh sản phẩm, ảnh mẫu): không lưu nó làm logo
+  const kind = ctx.seenKinds?.[img.id];
+  if (kind && kind !== "LOGO" && !called) return saved();
+  const adjacent = fresh && !attached && !(await saidSince(ctx, img));
+  if (!sentImageWins(said, logoArg, { attached, fresh, adjacent })) return saved(!wantsSavedLogo(said, logoArg));
+  const into = await home();
+  return into ? { into } : saved();
+}
+
+/** Khách và thương hiệu của một logo đã có: nơi lưu logo mới cùng thương hiệu. `brandArg` = tên thương hiệu lệnh nêu riêng. */
+async function homeOfLogo(picked: LogoPick, brandArg: string | null): Promise<NewLogoHome | null> {
+  const row = await db.logo.findUnique({ where: { id: picked.id }, select: { brand: { select: { customer: { select: { id: true, name: true } } } } } });
+  return row ? { customerId: row.brand.customer.id, customerName: row.brand.customer.name, brandName: brandArg ?? picked.brandName } : null;
+}
+
 const taoCatalog: ToolDef<CatalogArgs> = {
   name: "tao_catalog",
   usage: "logo: mã L hoặc tên thương hiệu, logos[mã L hoặc tên: NHIỀU logo đã có, mỗi logo một catalog], khach: tên, thuong_hieu: tên, kieu, trang_mau[tên], rong_cm, cao_cm, dai_cm",
-  description: "Tạo catalog (đặt logo lên các mẫu chất liệu). Có logo thì dùng logo đó; họ muốn làm cho NHIỀU logo đã có (\"làm cả hai\", \"làm hết các logo\") thì đưa đủ tên vào logos, không làm riêng một logo; bỏ trống logo = lấy ảnh vừa gửi làm logo MỚI, kèm khach và thuong_hieu (trong nhóm, khach bỏ trống = tên nhóm; nhóm có thư mục khách thì bỏ trống cả logo, khach, thuong_hieu: hệ thống tự dùng ảnh vừa gửi hoặc logo của thư mục và tự đặt tên thương hiệu). kieu: \"tat_ca\" (mặc định: TOÀN BỘ chất liệu của xưởng, dùng cả khi họ nói \"làm catalog\", \"các loại decal / chất liệu mà tôi có\" hay không nói gì về chất liệu) | \"ai_chon\" (CHỈ khi họ nhờ chọn giúp chất liệu hợp logo: \"AI chọn\", \"chọn giúp vài chất liệu phù hợp\") | \"bo_mac_dinh\" | \"trang_mau\".",
+  description: "Tạo catalog (đặt logo lên các mẫu chất liệu). Có logo thì dùng logo đó; họ muốn làm cho NHIỀU logo đã có (\"làm cả hai\", \"làm hết các logo\") thì đưa đủ tên vào logos, không làm riêng một logo; bỏ trống logo = lấy ảnh vừa gửi làm logo MỚI, kèm khach và thuong_hieu (trong nhóm, khach bỏ trống = tên nhóm; nhóm có thư mục khách thì bỏ trống cả logo, khach, thuong_hieu: hệ thống tự dùng ảnh vừa gửi hoặc logo của thư mục và tự đặt tên thương hiệu). Họ VỪA GỬI ảnh rồi nói \"mã này\", \"mẫu này\", \"logo này\", \"cái trên\" là chỉ LOGO trong ảnh đó (không phải mã chất liệu, đừng hỏi lại mã): đó là logo MỚI kể cả khi thương hiệu họ nêu đã có logo khác, bỏ trống logo và đưa tên thương hiệu vào thuong_hieu. kieu: \"tat_ca\" (mặc định: TOÀN BỘ chất liệu của xưởng, dùng cả khi họ nói \"làm catalog\", \"các loại decal / chất liệu mà tôi có\" hay không nói gì về chất liệu) | \"ai_chon\" (CHỈ khi họ nhờ chọn giúp chất liệu hợp logo: \"AI chọn\", \"chọn giúp vài chất liệu phù hợp\") | \"bo_mac_dinh\" | \"trang_mau\".",
   schema: z.object({
     logo: text(NAME_ARG_MAX).optional(),
     logos: list(text(NAME_ARG_MAX), MANY_LOGOS_MAX),
@@ -2096,14 +2140,30 @@ const taoCatalog: ToolDef<CatalogArgs> = {
     const folderLogo = args.logo ? null : await folderKnownLogo(ctx, clean(args.thuong_hieu));
     if (folderLogo && "error" in folderLogo) return folderLogo;
     const logoArg = args.logo ?? folderLogo?.code;
+    /** ảnh vừa gửi là logo MỚI của một thương hiệu đã có logo (D228): lưu vào đúng khách và thương hiệu đó */
+    let into: NewLogoHome | null = null;
     if (logoArg) {
       const l = await resolveLogo(ctx, logoArg, { asIs: !args.logo }); // logo của thư mục đã chọn đúng ở trên
-      if ("error" in l) {
+      // AI nêu logo đã có, nhưng tấm ảnh người ra lệnh vừa gửi mới là logo họ muốn làm (D228)
+      const named = clean(args.logo, NAME_ARG_MAX);
+      const brandArg = clean(args.thuong_hieu);
+      const f = folderOf(ctx);
+      const which = !named
+        ? { into: null, unsure: false }
+        : await sentImageOrSaved(ctx, named, async () => {
+            if (!("error" in l)) return homeOfLogo(l, brandArg);
+            // tên đó đang có NHIỀU logo trong thư mục: tấm ảnh mới vào đúng thư mục, dưới tên thương hiệu họ nêu, khỏi hỏi "làm logo nào"
+            return f && !l.notFound && !looksLikeCode(named) ? { customerId: f.customerId, customerName: f.name, brandName: brandArg ?? named } : null;
+          });
+      if (which.into) into = which.into;
+      else if ("error" in l) {
         // không có thương hiệu tên đó mà cuộc chat cũng không có ảnh nào: nói thẳng với người ra lệnh, khỏi để AI diễn đạt lại (D151)
         if (!ctx.logoMsg && l.notFound) return { final: ctx.lostImageAt ? lostImageText(ctx.lostImageAt) : noLogoAnywhere(ctx, logoArg) };
         return ctx.logoMsg ? { error: `${l.error} Nếu đây là logo MỚI (ảnh vừa gửi trong cuộc chat) thì bỏ trống "logo", đưa "khach" và "thuong_hieu".` } : l;
+      } else {
+        const notice = which.unsure ? `Em làm theo ${l.label} đã lưu, không phải ảnh vừa gửi.` : undefined;
+        return planOrRun(ctx, { exec: execFor(l.id), tasks, summary: `Em sẽ tạo catalog cho ${l.label}: ${await catalogWhat(await logoFile(l.id), what, size.size)}` }, { inferred: false, notice });
       }
-      return planOrRun(ctx, { exec: execFor(l.id), tasks, summary: `Em sẽ tạo catalog cho ${l.label}: ${await catalogWhat(await logoFile(l.id), what, size.size)}` }, { inferred: false });
     }
 
     // logo mới: lấy ảnh vừa gửi trong cuộc chat
@@ -2121,7 +2181,10 @@ const taoCatalog: ToolDef<CatalogArgs> = {
     let customerName: string | null;
     let brandName: string | null;
     let brandGuess = false;
-    if (folder) {
+    if (into) {
+      customerName = into.customerName;
+      brandName = into.brandName;
+    } else if (folder) {
       // nhóm có thư mục khách (D171): khách là thư mục này; thương hiệu do người ra lệnh nói, hoặc bot tự đọc từ ảnh và tin nhắn nhóm
       const asked = clean(args.khach);
       if (asked && squash(asked) !== squash(folder.name)) return { error: `${outsideFolder(folder)} Nếu "${asked}" là tên thương hiệu thì đưa vào "thuong_hieu" và bỏ trống "khach".` };
@@ -2140,18 +2203,20 @@ const taoCatalog: ToolDef<CatalogArgs> = {
         return sendTemplate(ctx, catalogTemplate({ isGroup: ctx.isGroup, hasImage: true, lead: "Logo này của khách hàng và thương hiệu nào ạ?" }, head));
       }
     }
-    const existing = folder ? null : await db.customer.findFirst({ where: { name: customerName }, include: { owner: { select: { name: true } } } });
+    const owner = { owner: { select: { name: true } } };
+    const existing = into ? await db.customer.findUnique({ where: { id: into.customerId }, include: owner }) : folder ? null : await db.customer.findFirst({ where: { name: customerName }, include: owner });
     if (existing && !canEditCustomer(ctx.user, existing)) return { error: `Khách "${existing.name}" do ${existing.owner.name} phụ trách nên ${ctx.user.name} không thêm logo vào được. Báo người ra lệnh nhờ ${existing.owner.name} hoặc quản trị viên làm.` };
     if (await db.zaloBotTask.findFirst({ where: { ...tasksOf(ctx.chat.chatId), kind: "CATALOG", status: "RUNNING", imageMessageId: ctx.logoMsg.id }, select: { id: true } })) {
       return { final: "Em đang làm catalog cho logo này rồi ạ, xong em gửi ngay." };
     }
-    const guess = brandGuess ? brandGuessNotice(brandName) : "";
+    // thương hiệu này đã có logo: nói rõ là bot lấy tấm ảnh, để họ thấy ngay nếu ý họ là logo đã lưu (D228)
+    const guess = brandGuess ? brandGuessNotice(brandName) : into ? `Em lấy ảnh ${imageWhen(ctx.logoMsg.createdAt)} làm logo mới của "${brandName}" (logo đã lưu trước đó vẫn còn).` : "";
     // logo chưa lưu: tính thử cỡ ngay trên ảnh vừa gửi
     const whatText = await catalogWhat({ normalizedPath: ctx.logoMsg.mediaPath, isBadge: false }, what, size.size);
     return planOrRun(
       ctx,
       {
-        exec: { kind: "catalog_new_logo", imageMessageId: ctx.logoMsg.id, customerName, brandName, ...(folder ? { customerId: folder.customerId } : {}), mode, sheetIds, ...size },
+        exec: { kind: "catalog_new_logo", imageMessageId: ctx.logoMsg.id, customerName, brandName, ...(into ? { customerId: into.customerId } : folder ? { customerId: folder.customerId } : {}), mode, sheetIds, ...size },
         tasks,
         summary: `${guess ? `${guess} ` : ""}Em sẽ lưu ảnh ${imageWhen(ctx.logoMsg.createdAt)} làm logo của "${brandName}" (khách ${customerName}) rồi tạo catalog: ${whatText}`,
       },
@@ -2788,7 +2853,8 @@ async function knowledgeForChat(ctx: ToolCtx, question: string) {
 const hoiKienThuc: ToolDef<{ cau_hoi: string }> = {
   name: "hoi_kien_thuc",
   usage: "cau_hoi*",
-  description: "Trả lời câu hỏi kỹ thuật hoặc thông tin về xưởng (độ dày, cắt/khắc được không, chất liệu nào hợp, chính sách...) theo kho kiến thức.",
+  description:
+    "Trả lời câu hỏi kỹ thuật hoặc thông tin về xưởng (độ dày, cắt/khắc được không, chất liệu nào hợp, lưu ý khi sản xuất một mẫu như bị ám muội hay bẩn sản phẩm, phương án thay thế, chính sách...) theo kho kiến thức.",
   schema: z.object({ cau_hoi: text(1500).min(1) }),
   async run(ctx, args) {
     if (ctx.converse) return { data: await knowledgeForChat(ctx, args.cau_hoi) };

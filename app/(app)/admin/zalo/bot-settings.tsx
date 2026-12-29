@@ -177,6 +177,20 @@ export function BotSettings({ initial, tokenSet, ai, abilities }: { initial: Zal
             </div>
             <p className="text-xs text-muted-foreground">Không bắt buộc. Nhiều tên thì cách nhau bằng dấu phẩy.</p>
           </div>
+          <SwitchRow
+            checked={v.resultAdvice}
+            onChange={(c) => toggle("resultAdvice", c)}
+            disabled={off}
+            title="Tự nhắc lưu ý kỹ thuật kèm ảnh kết quả"
+            desc="Giao xong catalog, ảnh thiết kế hay ảnh cách điệu, AI xem logo và ảnh rồi nhắn thêm một lời nhắc ngắn khi mẫu dính một lưu ý của xưởng."
+          />
+          <p className="-mt-2 text-xs text-muted-foreground">
+            Các lưu ý do xưởng tự viết ở{" "}
+            <Link href="/admin/business/articles?category=luu-y-ky-thuat" className="underline underline-offset-4">
+              Kiến thức xưởng &gt; Lưu ý kỹ thuật khi tư vấn mẫu
+            </Link>
+            . Chưa có bài nào thì bot không nhắc gì và không tốn thêm lượt AI.
+          </p>
           <More>
             <p>Trong nhóm phải @tag bot thì tin mới được coi là lệnh. Bot Zalo cần webhook và nhân viên đã ghép nối; tài khoản Zalo cá nhân cần đã chọn vai trò trợ lý và bật trợ lý ở từng nhóm.</p>
             <p>Bot báo việc sẽ làm rồi làm luôn, ảnh tạo xong gửi lại đúng cuộc chat đó. Bot chỉ hỏi xác nhận trước khi dùng ảnh đã cũ hoặc khi AI chưa chắc. Ảnh tạo tính vào hạn mức của nhân viên ra lệnh.</p>

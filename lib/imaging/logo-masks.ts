@@ -396,9 +396,51 @@ function isOnePiece(sheet: Uint8Array, w: number, h: number): boolean {
   return big.size > 0.85 * total && big.x1 - big.x0 > 0.85 * w && big.y1 - big.y0 > 0.85 * h;
 }
 
+/** Vạch kẻ ở mép ảnh dày không quá ngần này so với cạnh ngắn của ảnh; dày hơn là một dải màu, không phải vạch kẻ. */
+const EDGE_LINE = 0.02;
+
+/**
+ * Ảnh logo cắt từ màn hình hay dính một VẠCH KẺ mảnh ở mép (viền khung chat, vạch phân cách): vài hàng hoặc cột ngoài cùng đều một
+ * màu, khác màu nền bên trong. Chỉ chừng đó đã làm viền ảnh "không đều màu" như ảnh chụp. Trả ảnh đã gọt các vạch đó, hoặc chính `p`
+ * khi mép ảnh không có vạch nào.
+ */
+function withoutEdgeLines(p: Pixels): Pixels {
+  const limit = Math.max(2, Math.round(Math.min(p.w, p.h) * EDGE_LINE));
+  if (p.w < 10 * limit || p.h < 10 * limit) return p;
+  for (let i = 3; i < p.rgba.length; i += 4) if (p.rgba[i] < 250) return p; // nền trong suốt thì không có chuyện này
+  const ground = borderColour(crop(p, { size: 0, x0: limit, y0: limit, x1: p.w - 1 - limit, y1: p.h - 1 - limit }));
+  // một hàng (hoặc cột) là vạch kẻ: gần như cả hàng một màu, và màu đó khác nền bên trong
+  const isLine = (at: (k: number) => number, n: number): boolean => {
+    const mid = [0, 1, 2].map((c) => Array.from({ length: n }, (_, k) => p.rgba[at(k) * 4 + c]).sort((a, b) => a - b)[n >> 1]);
+    let same = 0;
+    for (let k = 0; k < n; k++) if (colourDist(p.rgba, at(k), mid) <= FLAT_GROUND) same++;
+    return same >= 0.9 * n && Math.hypot(mid[0] - ground[0], mid[1] - ground[1], mid[2] - ground[2]) > FLAT_GROUND / 2;
+  };
+  const peel = (line: (d: number) => boolean): number => {
+    let d = 0;
+    while (d < limit && line(d)) d++;
+    return d < limit ? d : 0; // kín cả dải: đó là một dải màu của ảnh, để nguyên
+  };
+  const top = peel((d) => isLine((k) => d * p.w + k, p.w));
+  const bottom = peel((d) => isLine((k) => (p.h - 1 - d) * p.w + k, p.w));
+  const left = peel((d) => isLine((k) => k * p.w + d, p.h));
+  const right = peel((d) => isLine((k) => k * p.w + p.w - 1 - d, p.h));
+  if (top + bottom + left + right === 0) return p;
+  return crop(p, { size: 0, x0: left, y0: top, x1: p.w - 1 - right, y1: p.h - 1 - bottom });
+}
+
 /** Trả null khi không tách được hình logo khỏi nền (ảnh chụp, nền loang): việc đó để AI làm như bình thường. */
 export function logoMasks(rgba: Uint8Array, width: number, height: number, badge: boolean): LogoMasks | null {
-  const src: Pixels = { rgba, w: width, h: height };
+  const whole: Pixels = { rgba, w: width, h: height };
+  const masks = masksOf(whole, badge);
+  if (masks) return masks;
+  // không tách được: thử lại sau khi gọt vạch kẻ ở mép ảnh. Logo đang tách được thì không qua bước này, kết quả giữ nguyên.
+  const trimmed = withoutEdgeLines(whole);
+  return trimmed === whole ? null : masksOf(trimmed, badge);
+}
+
+function masksOf(src: Pixels, badge: boolean): LogoMasks | null {
+  const { rgba, w: width, h: height } = src;
   const found = maskFromRgba(rgba, width, height);
   // huy hiệu lấp kín cả ảnh: nền đặc không phải màu trắng chính là mặt tấm, cả khung ảnh là hình tấm
   if (!found) return null;

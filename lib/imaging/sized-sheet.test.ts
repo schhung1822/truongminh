@@ -202,6 +202,18 @@ describe("tách hình logo", () => {
     const photo = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="#e8b070"/><stop offset="1" stop-color="#204060"/></linearGradient></defs><rect width="600" height="600" fill="url(#g)"/><circle cx="300" cy="300" r="120" fill="#c03030"/></svg>`;
     expect(await loadLogoMasks(await png(photo), false)).toBeNull();
   });
+
+  it("ảnh cắt từ màn hình dính vạch kẻ mảnh ở mép trên, mép dưới: vẫn tách được hình, không tính vạch kẻ", async () => {
+    // logo đen nền gần trắng, hai hàng điểm ảnh xám ở mép trên và mép dưới (như logo lưu từ ảnh chụp màn hình)
+    const lined = (line: number) =>
+      `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="360"><rect width="360" height="360" fill="#fafafa"/><rect width="360" height="${line}" fill="#c6c6c6"/><rect y="${360 - line}" width="360" height="${line}" fill="#c6c6c6"/><rect x="80" y="130" width="200" height="100" fill="#111"/></svg>`;
+    const m = (await loadLogoMasks(await png(lined(2)), false))!;
+    expect(m).not.toBeNull();
+    expect(m.width / m.height).toBeCloseTo(2, 1);
+    expect(m.face.reduce((n, x) => n + x, 0) / m.face.length).toBeGreaterThan(0.95);
+    // dải xám dày (một phần mười ảnh) không phải vạch kẻ: ảnh có hai vùng nền thì vẫn để AI làm
+    expect(await loadLogoMasks(await png(lined(36)), false)).toBeNull();
+  });
 });
 
 describe("ghép ảnh catalog đúng cỡ", () => {

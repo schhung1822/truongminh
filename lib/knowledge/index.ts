@@ -84,7 +84,7 @@ export async function getMaterialsText(role: AiRole, question = ""): Promise<str
   const materials = await db.material.findMany({
     where: { isActive: true },
     orderBy: { sortOrder: "asc" },
-    select: { code: true, name: true, groupName: true, printTech: true, descHuman: true, thicknessMm: true },
+    select: { code: true, name: true, groupName: true, printTech: true, descHuman: true, thicknessMm: true, backColorName: true },
   });
   return formatMaterials(role, materials, question);
 }

@@ -133,7 +133,7 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
     description:
       "Đặt logo lên nhiều mẫu chất liệu của xưởng. Kết quả là các ảnh catalog, mỗi ảnh nhiều ô, mỗi ô một chất liệu có in số, để khách chọn chất liệu ưng. Đây là bước ĐẦU TIÊN với một logo mới: ảnh logo được lưu thành logo của khách. Trong nhóm có thư mục khách, hệ thống tự biết khách và tự đọc tên thương hiệu từ ảnh và tin nhắn, đọc không ra thì tự hỏi. Một lệnh làm được cho NHIỀU logo đã có (tham số logos): mỗi logo một catalog riêng, gửi về nhóm thành một album riêng kèm tên logo đó.",
     inputSchema: obj({
-      logo: str("MỘT logo ĐÃ CÓ trong hệ thống: mã L hoặc tên thương hiệu. Bỏ trống = lấy ẢNH VỪA GỬI làm logo mới (hoặc logo của thư mục khách khi không có ảnh nào)."),
+      logo: str('MỘT logo ĐÃ CÓ trong hệ thống: mã L hoặc tên thương hiệu. Bỏ trống = lấy ẢNH VỪA GỬI làm logo mới (hoặc logo của thư mục khách khi không có ảnh nào). Họ vừa gửi ảnh logo và nói "mã này", "mẫu này", "logo này" kèm tên một thương hiệu ĐÃ CÓ logo khác: ảnh đó là logo MỚI của thương hiệu ấy, bỏ trống logo và đưa tên vào thuong_hieu.'),
       logos: strList('NHIỀU logo ĐÃ CÓ cùng một lúc: tên thương hiệu (hoặc mã L) của TỪNG logo, tối đa 8. Dùng khi họ muốn cùng việc này cho từ hai logo trở lên ("làm cả 2 đi", "làm hết các logo trên", "cả hai logo đều lên toàn bộ chất liệu"): điền ĐỦ mọi logo họ nói tới, không làm riêng một logo rồi bỏ các logo còn lại. Tên lấy đúng như hệ thống đã gọi (trong mạch việc, trong dòng catalog của bối cảnh, trong hồ sơ thư mục khách). Khi dùng logos thì bỏ trống logo.'),
       khach: str("Tên khách của logo mới. Trong nhóm: bỏ trống (hệ thống lấy theo nhóm / thư mục khách)."),
       thuong_hieu: str("Tên thương hiệu của logo mới, CHỈ điền khi người ra lệnh hoặc tin trong nhóm nói rõ tên, hoặc bạn đọc được tên viết rõ ràng trên chính ảnh logo. Không chắc thì bỏ trống."),
@@ -161,6 +161,7 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
         { noi: "(gửi ảnh logo) tạo mẫu này trên các loại decal bên mình có", goi: { kieu: "tat_ca" } },
         { noi: "(gửi ảnh logo) chọn giúp anh mấy chất liệu hợp với logo này", goi: { kieu: "ai_chon" } },
         { noi: "(gửi ảnh logo) làm các chất liệu decal cho logo này rộng 3cm", goi: { kieu: "tat_ca", rong_cm: 3 } },
+        { noi: "(vừa gửi ảnh logo mới; thương hiệu Gió đã có một logo khác) lên các mẫu decal của mã này, thương hiệu Gió, rộng 3cm", goi: { thuong_hieu: "Gió", kieu: "tat_ca", rong_cm: 3 } },
         { noi: "làm lại catalog logo Gió, logo ngang 4,5cm", goi: { logo: "Gió", rong_cm: 4.5 } },
         { noi: "làm lại catalog logo Gió bằng trang mẫu Da và Mica", goi: { logo: "Gió", kieu: "trang_mau", trang_mau: ["Da", "Mica"] } },
         { noi: "(hệ thống đã có hai logo Sey Active khiên và Sey.Active chữ ký) làm cả 2 đi", goi: { logos: ["Sey Active khiên", "Sey.Active chữ ký"], kieu: "tat_ca" } },

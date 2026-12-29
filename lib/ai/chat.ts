@@ -18,6 +18,7 @@ import { STYLIZE_MARKER } from "@/lib/design/stylize";
 import { LEARN_STYLE_MARKER } from "@/lib/design/stylize-learn";
 import { SENT_BACK_MARKER } from "@/lib/zalo/agent/continue-from";
 import { SAMPLE_WAY_MARKER } from "@/lib/zalo/agent/sample-way";
+import { ADVICE_MARKER, NO_ADVICE } from "@/lib/advice/result-advice";
 
 /**
  * Chat AI qua kie.ai (kiểu OpenAI: POST {KIE_API_BASE}/{model}/v1/chat/completions, "Authorization: Bearer <key>").
@@ -269,6 +270,8 @@ export class MockChat implements ChatProvider {
     if (sys.includes(SAMPLE_WAY_MARKER)) return { text: "<escape>TRONG</escape>", promptTokens: 20, completionTokens: 2 };
     // Ảnh khách gửi lại rồi bảo "tiếp tục đi" (D220): bản giả luôn trả lời là ảnh của nơi khác
     if (sys.includes(SENT_BACK_MARKER)) return { text: "<escape>NGOAI</escape>", promptTokens: 20, completionTokens: 2 };
+    // Lời nhắc kỹ thuật kèm ảnh kết quả (D229): bản giả luôn trả lời là không có gì cần nhắc
+    if (sys.includes(ADVICE_MARKER)) return { text: `<escape>${NO_ADVICE}</escape>`, promptTokens: 20, completionTokens: 2 };
     // Rút bài học của nhóm (D152): trả vài gạch đầu dòng giả, bọc thẻ như model thật hay làm để thử cả bộ đọc
     if (sys.includes(LEARN_MARKER)) {
       const usr = input.messages.find((m) => m.role === "user")?.content.map((p) => (p.type === "text" ? p.text : "")).join(" ") ?? "";

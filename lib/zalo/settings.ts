@@ -59,6 +59,12 @@ export const zaloSettingsSchema = z.object({
    * ảnh), đối chiếu với bản khai năng lực (lib/zalo/agent/mcp/manifest.ts) rồi mới chọn lệnh. Chỉ chạy khi hệ thống có khóa Anthropic (nhập ở Kết nối > Claude (Anthropic), D201).
    */
   requestAnalysis: z.boolean(),
+  /**
+   * Tự nhắc lưu ý kỹ thuật kèm ảnh kết quả (D229): giao xong catalog, ảnh thiết kế hay ảnh cách điệu thì AI xem logo và ảnh, đối chiếu
+   * với các bài "Lưu ý kỹ thuật khi tư vấn mẫu" của kho kiến thức và nhắn thêm một lời nhắc ngắn khi dính. Mỗi lần giao tốn một lượt
+   * chat có ảnh; kho chưa có bài lưu ý nào thì không gọi AI.
+   */
+  resultAdvice: z.boolean(),
   /** Model làm bước phân tích đó: phải là model của Claude (gọi thẳng Anthropic, nhận công cụ kiểu chuẩn và nhìn được ảnh). */
   analysisModel: z
     .string()
@@ -186,6 +192,7 @@ export const ZALO_SETTING_DEFAULTS: ZaloSettings = {
   chatFallbackModel: "",
   requestAnalysis: true, // chưa có khóa Anthropic thì bật cũng không làm gì: trợ lý chạy như trước
   analysisModel: "claude-opus-5-6",
+  resultAdvice: true, // kho kiến thức chưa có bài "Lưu ý kỹ thuật" nào thì bật cũng không làm gì
   chatDailyMax: 100,
   enabledCommands: ["help", "status", "today", "reset"],
   contextMessages: 12,

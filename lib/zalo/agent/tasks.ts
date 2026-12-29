@@ -1,5 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
+import { adviseOnResult, type ResultAdvice } from "@/lib/advice/run";
+import type { AdviceWhat } from "@/lib/advice/result-advice";
 import { aiNotice } from "@/lib/ai/notice";
 import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
@@ -266,6 +268,54 @@ async function watch(taskId: string): Promise<void> {
   await inChatTurn(task.chatId, () => deliver(taskId, open));
 }
 
+/**
+ * Nhóm nội bộ của xưởng (D151), không có khách đọc. Nhóm của tài khoản Zalo cá nhân ghi điều này ở chế độ trợ lý của hội thoại; nhóm
+ * của bot ghi ở bảng nhóm. Cùng cách xét với lúc nhận lệnh (index.ts). Lỗi thì coi là nhóm có khách, cho an toàn.
+ */
+async function isInternalGroup(chatId: string): Promise<boolean> {
+  try {
+    const contact = await db.zaloContact.findUnique({ where: { chatId }, select: { accountId: true, agentMode: true } });
+    if (contact?.accountId) return contact.agentMode === "INTERNAL";
+    return !!(await db.zaloGroup.findUnique({ where: { chatId }, select: { isInternal: true } }))?.isInternal;
+  } catch {
+    return false;
+  }
+}
+
+/** Dòng ghi vào việc khi trợ lý đã gửi một lời nhắc kỹ thuật (D229), để lần giao sau trong cùng cuộc chat không nhắc lại y nguyên. */
+const ADVICE_NOTE = "Đã nhắc: ";
+const ADVICE_MEMORY_MS = 24 * 3_600_000;
+/** Album đã gửi xong mà AI còn chưa trả lời thì chờ thêm tối đa ngần này rồi thôi, để việc kế của cuộc chat không bị chặn. */
+const ADVICE_WAIT_MS = 60_000;
+
+/**
+ * Lời nhắc kỹ thuật kèm ảnh kết quả (D229, lib/advice/): AI xem logo và ảnh vừa giao, đối chiếu chất liệu trong ảnh với các bài "Lưu ý
+ * kỹ thuật khi tư vấn mẫu" của kho kiến thức. `guarded` = nơi nhận lời nhắc có thể có khách đọc. Catalog của một logo vừa được nhắc
+ * trong cuộc chat này thì không hỏi lại (cùng logo, cùng các chất liệu). Không bao giờ ném lỗi.
+ */
+async function resultAdvice(
+  task: { id: string; kind: string; chatId: string; notifyChatId: string | null; logoId: string | null; session: { logoId: string; logo: { id: string; normalizedPath: string; kieUrl: string | null; kieExpiresAt: Date | null } } },
+  rows: readonly { finalPath: string | null; layoutSnapshot: unknown }[],
+  what: AdviceWhat,
+  opts: { guarded: boolean; model: string; sizeText: string | null },
+): Promise<ResultAdvice | null> {
+  try {
+    const logoId = task.logoId ?? task.session.logoId;
+    const earlier = await db.zaloBotTask.findMany({
+      where: { chatId: task.chatId, notifyChatId: task.notifyChatId, id: { not: task.id }, finishedAt: { gte: new Date(Date.now() - ADVICE_MEMORY_MS) }, summary: { contains: ADVICE_NOTE } },
+      orderBy: { finishedAt: "desc" },
+      take: 3,
+      select: { kind: true, summary: true, logoId: true, session: { select: { logoId: true } } },
+    });
+    const said = earlier.map((t) => ({ kind: t.kind, sameLogo: (t.logoId ?? t.session.logoId) === logoId, text: (t.summary ?? "").split(ADVICE_NOTE)[1]?.trim() ?? "" })).filter((s) => s.text);
+    if (what === "catalog" && said.some((s) => s.sameLogo && s.kind === "CATALOG")) return null;
+    return await adviseOnResult({ what, logo: task.session.logo, images: rows, guarded: opts.guarded, model: opts.model, sizeText: opts.sizeText, said });
+  } catch (e) {
+    console.error(`Zalo agent: lời nhắc kỹ thuật của việc ${task.id} lỗi:`, errText(e));
+    return null;
+  }
+}
+
 type ImgRow = {
   id: string;
   finalPath: string | null;
@@ -349,9 +399,12 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
   let catalogNote = "";
   // cỡ logo họ nói lúc ra lệnh (D225, D227): làm đúng cỡ thì nhắc lại cỡ, không ghép được thì nói lý do; không nói cỡ thì không có gì
   let sizeNote = "";
+  /** cỡ thật của logo, đưa cho bước lời nhắc kỹ thuật (D229) */
+  let realSize: string | null = null;
   if (task.kind === "CATALOG") {
     const snaps = rows.map((r) => r.layoutSnapshot as LayoutSnapshot | null);
     const size = sizedOf(snaps[0]);
+    if (size) realSize = sizeText(size);
     const skipped = snaps[0]?.sizeSkipped;
     if (size) sizeNote = ` Logo khoảng ${sizeText(size)}, họa tiết trên ảnh giữ đúng cỡ thật.`;
     else if (skipped) sizeNote = ` ${sizeSkippedText(skipped)}`;
@@ -398,6 +451,16 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
   const viaGroup = !!group && (await groupSendEnabled());
   const client = await getChatClient(task.chatId);
 
+  // lời nhắc kỹ thuật (D229): AI xem logo và ảnh kết quả trong lúc album đang gửi, lời nhắc (nếu có) nói sau khi ảnh đã tới. Lời nhắc
+  // đi tới nơi nói chuyện với người ra lệnh (backChat); nơi đó là nhóm có khách thì chỉ dùng các bài lưu ý công khai.
+  const adviceWhat: AdviceWhat = task.kind === "CATALOG" ? "catalog" : mode === "stylize" ? "stylize" : mode === "refLogo" ? "refLogo" : mode === "onProduct" ? "onProduct" : "design";
+  const advising: Promise<ResultAdvice | null> = settings.resultAdvice
+    ? (async () => {
+        const inGroup = !task.notifyChatId && task.chatType === "GROUP";
+        return resultAdvice(task, rows, adviceWhat, { guarded: inGroup && !(await isInternalGroup(task.chatId)), model: settings.chatModel, sizeText: realSize });
+      })()
+    : Promise.resolve(null);
+
   let sent = 0;
   let lastError: string | null = null;
   if (viaGroup && group) {
@@ -431,7 +494,10 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
 
   if (sent < rows.length) await sayToChat(backChat, `Em gửi được ${sent}/${rows.length} ảnh${toGroup ? ` vào nhóm "${toGroup}"` : ""}${lastError ? ` (${lastError.slice(0, 200)})` : ""}.${url ? ` Xem đủ ảnh tại ${url}` : ""}`, undefined, tagOf(task));
   else if (toGroup) await sayToChat(backChat, `Em đã gửi ${what} của ${brand.name} vào nhóm "${toGroup}" rồi ạ: ${sent} ảnh.${url ? ` Xem trên web: ${url}` : ""}`, undefined, tagOf(task));
-  await finish(sent > 0 ? "DONE" : "FAILED", `Gửi ${sent}/${rows.length} ảnh`, sent < rows.length ? lastError : null);
+  // lời nhắc kỹ thuật chỉ có nghĩa khi họ đã nhận được ảnh; không gắn tag vì tin "Xong rồi ạ" ngay trên đã gọi đúng người
+  const tip = sent > 0 ? await Promise.race([advising, sleep(ADVICE_WAIT_MS).then(() => null)]) : null;
+  const tipSent = !!tip && (await sayToChat(backChat, tip.text, { promptTokens: tip.promptTokens, completionTokens: tip.completionTokens }));
+  await finish(sent > 0 ? "DONE" : "FAILED", `Gửi ${sent}/${rows.length} ảnh${tip && tipSent ? `\n${ADVICE_NOTE}${tip.text}` : ""}`, sent < rows.length ? lastError : null);
   if (sent < rows.length) await failed(`Chỉ gửi được ${sent}/${rows.length} ảnh của ${brand.name} vào cuộc chat: ${lastError ?? "không rõ lý do"}`);
 }
 

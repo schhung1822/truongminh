@@ -72,7 +72,7 @@ describe("bước phân tích yêu cầu tạo ảnh bằng Claude (D200)", () =
 
   it("mặc định bật với model claude-opus-5-6 (chưa có khóa Anthropic thì không chạy, không cần tắt)", async () => {
     settingRows.rows = [];
-    expect(await getZaloSettings()).toMatchObject({ requestAnalysis: true, analysisModel: "claude-opus-5-6" });
+    expect(await getZaloSettings()).toMatchObject({ requestAnalysis: true, analysisModel: "claude-opus-5-6", resultAdvice: true });
   });
 
   it("tắt và đổi model lưu được", async () => {
