@@ -47,7 +47,7 @@ const stylizeOf = (id: string) => (m.images.get(id)!.layoutSnapshot as LayoutSna
 
 /** AI giả: trả đúng số ý được xin, tên không bao giờ trùng nhau. */
 let told = 0;
-const LOI = ["THEM_NGOAI", "DOI_TRONG", "DIEM_NHAN", "VIEN_THEO"];
+const LOI = ["DOI_TRONG", "VIEN_THEO", "DIEM_NHAN", "THEM_NGOAI"];
 const answer = (n: number) => ({ text: JSON.stringify({ summary: "Logo núi.", styles: Array.from({ length: n }, () => ({ loi: LOI[told % LOI.length], huong: `dáng riêng số ${++told}`, name: `Ý tưởng ${told}`, desc: "Lấy từ sừng núi.", prompt: `Outer shape number ${told}.` })) }) });
 const asked = (input: Ask) => Number(/(?:nghĩ ra|viết lại) đúng (\d+) (?:ý tưởng|cách xẻ|lời tả)/.exec(input.messages[1].content[0].text!)![1]);
 

@@ -345,7 +345,7 @@ describe("buildStylizeMessages: giữ logo, mỗi mẫu thêm một ý theo mộ
     expect(system).toContain("LOGO GỐC GIỮ NGUYÊN ÍT NHẤT 90%");
     expect(system).toContain("NEVER describe the logo itself and never name its subject");
     expect(system).toContain('"loi"');
-    expect(system).toContain("Nét khắc rộng ít nhất 0,3 mm");
+    expect(system).toContain("Nét khắc rộng ít nhất 0,8 mm");
     for (const d of DIRECTIONS) expect(system, d.id).not.toContain(d.name);
     expect(user).toContain("Hãy nghĩ ra đúng 10 ý tưởng cách điệu.");
   });
@@ -354,7 +354,7 @@ describe("buildStylizeMessages: giữ logo, mỗi mẫu thêm một ý theo mộ
     expect(system).not.toContain("TAM_THEO");
     const next = buildStylizeMessages({ ...base, kind: "ENGRAVE", count: 2, seed: "lo-1", offset: 9 }).system;
     expect(next).toContain("1. TAM_THEO: ");
-    expect(next).toContain("2. THEM_NGOAI: ");
+    expect(next).toContain("2. DOI_TRONG: ");
   });
   it("cho AI biết logo vẽ gì khi đã xem riêng", () => {
     expect(buildStylizeMessages({ ...base, kind: "CUT", subject: "con cừu đang bước (sừng cuộn)" }).user).toContain("con cừu đang bước (sừng cuộn)");
@@ -384,7 +384,7 @@ describe("buildStylizeMessages: đặt logo trên tấm khi khách xin (D218, D2
       expect(system, d.id).not.toContain(d.name);
     }
     expect(system).toContain("GIỮ NGUYÊN HÌNH GỐC CỦA LOGO");
-    expect(system).toContain("Nét khắc rộng ít nhất 0,3 mm");
+    expect(system).toContain("Nét khắc rộng ít nhất 0,8 mm");
     expect(system).toContain("HỢP CHẤT LIỆU: Bề mặt trơn mờ");
     expect(system).toContain('"huong"');
     expect(user).not.toContain("ĐÃ LÀM CHO LOGO NÀY RỒI");
@@ -463,7 +463,7 @@ describe("buildStylizeMessages: chỉ đổi bên trong logo, theo ảnh mẫu k
     expect(system).toContain("GIỮ NGUYÊN HÌNH LOGO, CHỈ ĐỔI PHẦN BÊN TRONG");
     expect(system).toContain("Đường bao ngoài của biểu tượng");
     expect(system).toContain("KHÔNG đạt: thêm tấm nền, khung");
-    expect(system).toContain("Nét khắc rộng ít nhất 0,3 mm");
+    expect(system).toContain("Nét khắc rộng ít nhất 0,8 mm");
     expect(system).not.toContain("THEO ẢNH MẪU KHÁCH GỬI");
     expect(system).not.toContain("Mép tấm cắt theo hình gì cũng được");
     expect(user).toContain("Hãy nghĩ ra đúng 6 cách xẻ bên trong");
@@ -638,5 +638,37 @@ describe("sửa mẫu đã gửi, và tránh mẫu khách bảo bỏ (D221)", ()
     expect(user).toContain("Khiên núi");
     expect(user).toContain("nghĩ ra đúng 4 ý tưởng");
     expect(buildStylizeMessages({ ...base, kind: "CUT", count: 4 }).user).not.toContain("ĐÃ BẢO BỎ");
+  });
+});
+
+describe("hợp để gắn lên áo và chạy máy laser (D224)", () => {
+  const base = { workshopName: "Xưởng", badge: false, material: { code: "A", name: "B", groupName: "C", printTech: "Khắc laser" }, count: 4, advice: surfaceAdvice(PLAIN) };
+
+  it("kiểu mặc định và kiểu đổi bên trong đều có luật ít nét, nét to; kiểu sửa mẫu thì không", () => {
+    for (const inside of [false, true]) {
+      const { system } = buildStylizeMessages({ ...base, kind: "ENGRAVE", inside });
+      expect(system).toContain("HỢP ĐỂ GẮN LÊN ÁO VÀ CHẠY MÁY LASER");
+      expect(system).toContain("KHÔNG dùng: mảnh vỡ");
+      expect(buildStylizeMessages({ ...base, kind: "ENGRAVE", inside, refs: 1 }).system).not.toContain("KHÔNG dùng: mảnh vỡ");
+    }
+    const fix = buildStylizeMessages({ ...base, kind: "ENGRAVE", count: 1, fix: true, samples: [{ number: 3, name: "Sóng" }], note: "phức tạp quá, đơn giản lại" }).system;
+    expect(fix).not.toContain("HỢP ĐỂ GẮN LÊN ÁO");
+    expect(fix).toContain("là xin BỎ BỚT");
+  });
+
+  it("làm tiếp từ một mẫu rối thì rút về bản ít nét", () => {
+    expect(buildStylizeMessages({ ...base, kind: "ENGRAVE", samples: [{ number: 6, name: "Râu mây" }] }).system).toContain("rút về bản ít nét, nét to");
+  });
+
+  it("hàng cắt không bao giờ được dặn gọi tên mặt sau", () => {
+    for (const way of [{}, { inside: true }, { plate: true }]) expect(buildStylizeMessages({ ...base, kind: "CUT", ...way }).system).toContain("openings showing the backdrop");
+  });
+
+  it("AI gọi mảng của file logo là đen, trắng thì đổi về solid, open; màu của chất liệu giữ nguyên", () => {
+    const prompt = (p: string) => readStylize(JSON.stringify({ summary: "", styles: [{ name: "Vệt xoắn", desc: "x", prompt: p }] }), 1)!.ideas[0].prompt;
+    expect(prompt("One stripe inside the large black area, beside the black central shape.")).toBe("One stripe inside the large solid area, beside the solid central shape.");
+    expect(prompt("A dot in the largest white opening.")).toBe("A dot in the largest opening.");
+    expect(prompt("The matte black BACK material shows through.")).toBe("The matte black BACK material shows through.");
+    expect(prompt("A black band of BACK material below.")).toBe("A black band of BACK material below.");
   });
 });

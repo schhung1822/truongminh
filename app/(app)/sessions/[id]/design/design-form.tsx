@@ -24,7 +24,7 @@ import { PinterestStylePicker } from "./pinterest-picker";
 import type { PickerPin } from "./pinterest-actions";
 
 const WAY_HINT: Record<StylizeWay, string> = {
-  free: "Logo gốc giữ nguyên, phần lớn không có khuôn. Mỗi mẫu thêm một ý: cảnh hay chi tiết bên ngoài, nét khắc bên trong, hoặc một điểm nhấn nhỏ.",
+  free: "Logo gốc giữ nguyên, phần lớn không có khuôn. Mỗi mẫu thêm một ý đơn giản, cắt khắc và ép lên áo được: vài nét to bên trong, viền theo dáng, một điểm nhấn hoặc một hình nhỏ bên ngoài.",
   inside: "Đường viền ngoài và chữ của logo giữ nguyên, không thêm tấm nền.",
   plate: "Hình logo giữ nguyên, mỗi mẫu một dáng tấm.",
 };

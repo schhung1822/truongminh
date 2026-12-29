@@ -117,8 +117,8 @@ describe("dự phòng cho kiểu chỉ đổi bên trong logo (D219)", () => {
     expect(new Set(all.map((d) => d.id)).size).toBe(20);
     for (const d of all) {
       expect(d.id).toMatch(/^trong-/);
-      expect(d.prompt).not.toContain("MARKS");
-      expect(d.prompt).toContain(kind === "CUT" ? "cut-through slots" : "engraved lines");
+      expect(d.prompt).not.toContain("MARK");
+      expect(d.prompt).toMatch(kind === "CUT" ? /cut-through slots?\b/ : /engraved lines?\b/);
       expect(d.prompt).not.toMatch(/\b(plate|frame|shield|border)\b/i);
     }
   });

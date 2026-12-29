@@ -459,7 +459,7 @@ export function BotInGroup({ n }: { n: number }) {
           [
             "Cách điệu logo theo chất liệu khách chọn",
             <>
-              <Cmd>@Bot số 3 và 14</Cmd> <span className="text-neutral-500">(số in trên ảnh catalog, đánh liên tục qua mọi ảnh; mỗi mẫu ra một ảnh gồm 4 kiểu khắc / cắt khác nhau của chính logo đó, bot nhắc lại mã và tên mẫu; nói thêm &quot;làm 12 mẫu&quot; để có nhiều hơn, tối đa {MAX_STYLES}; mặc định thiết kế cho ngành thời trang may mặc, ngành khác thì nói thêm). AI tự xem logo rồi nghĩ ý tưởng, logo gốc giữ nguyên, mỗi mẫu thêm một ý: cảnh hay chi tiết bên ngoài, nét khắc bên trong, một điểm nhấn nhỏ; phần lớn không có khuôn. Muốn logo nằm trên tấm, nhãn, khung thì nói thêm &quot;đặt trên tấm nền&quot;.</span>
+              <Cmd>@Bot số 3 và 14</Cmd> <span className="text-neutral-500">(số in trên ảnh catalog, đánh liên tục qua mọi ảnh; mỗi mẫu ra một ảnh gồm 4 kiểu khắc / cắt khác nhau của chính logo đó, bot nhắc lại mã và tên mẫu; nói thêm &quot;làm 12 mẫu&quot; để có nhiều hơn, tối đa {MAX_STYLES}; mặc định thiết kế cho ngành thời trang may mặc, ngành khác thì nói thêm). AI tự xem logo rồi nghĩ ý tưởng, logo gốc giữ nguyên, mỗi mẫu thêm một ý đơn giản, cắt khắc và ép lên áo được: vài nét to bên trong, viền theo dáng, một điểm nhấn, một hình nhỏ bên ngoài; phần lớn không có khuôn. Muốn logo nằm trên tấm, nhãn, khung thì nói thêm &quot;đặt trên tấm nền&quot;.</span>
             </>,
           ],
           [

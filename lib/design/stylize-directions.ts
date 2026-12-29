@@ -356,7 +356,7 @@ export function surfaceAdvice(t: SurfaceTraits): string {
   const lines: string[] = [];
   if (t.busy) lines.push("Chất liệu có họa tiết mạnh, chính họa tiết là cái đẹp: chừa mảng mặt trước rộng để khoe họa tiết, nét trang trí đậm, thưa, dứt khoát, đừng phủ vân dày làm rối mắt.");
   if (t.rough) lines.push("Bề mặt sần, dệt hoặc nhũ: nét mảnh sẽ chìm mất, dùng mảng khối và nét thật dày, hình rõ ràng.");
-  if (t.shiny) lines.push("Bề mặt bóng, gương hoặc ánh kim: tận dụng ánh phản chiếu, các nét song song đổi hướng, tia tỏa và đường cong sẽ bắt sáng rất đẹp.");
+  if (t.shiny) lines.push("Bề mặt bóng, gương hoặc ánh kim: mảng đặc lớn tự nó đã bắt sáng rất đẹp, chỉ cần vài nét to song song hoặc một đường cong để làm nổi ánh phản chiếu.");
   if (lines.length === 0) lines.push("Bề mặt trơn mờ: đất diễn cho đường nét sắc sảo, nhịp dày mỏng rõ ràng và tương phản mạnh.");
   return lines.join(" ");
 }
@@ -417,18 +417,18 @@ function dealDirections(ordered: Direction[], sizes: number[], index: number): D
 
 /* ---------- Dự phòng cho kiểu "đổi bên trong logo" (D219) ---------- */
 
-/** Các cách xẻ bên trong dùng được cho hình nào cũng hợp; MARKS được thay bằng nét khắc hay khe cắt tùy chất liệu. */
+/** Các cách xẻ bên trong dùng được cho hình nào cũng hợp, đều ít nét, nét to (D224); MARK, MARKS được thay bằng nét khắc hay khe cắt tùy chất liệu. */
 const INSIDE_TREATMENTS: { id: string; name: string; desc: string; prompt: string }[] = [
-  { id: "soc-cheo", name: "Sọc chéo dứt khoát", desc: "Các vệt chéo song song chạy suốt thân hình.", prompt: "Evenly spaced diagonal MARKS, all at the same angle, run right across the large parts of the symbol; the small pointed parts stay solid." },
-  { id: "ve-theo-khoi", name: "Vệt cong theo khối", desc: "Vệt cong nhọn hai đầu ôm theo từng khối hình.", prompt: "Long curved MARKS that taper to a point at both ends follow the volume of each part of the symbol, fanning gently apart; about a third of the surface stays solid." },
-  { id: "manh-nut", name: "Mảnh ghép góc cạnh", desc: "Thân hình chia thành các mảnh góc cạnh cách nhau khe đều.", prompt: "The symbol is divided into angular facets of varied size by narrow even MARKS that meet at sharp corners, like cracked stone; every facet stays solid." },
-  { id: "vay-xep", name: "Vảy xếp lớp", desc: "Các vảy tròn xếp so le, to ở giữa thân, nhỏ dần về đầu mút.", prompt: "Overlapping rounded scales drawn by arc-shaped MARKS in staggered rows, largest in the middle of the symbol and smaller toward its ends." },
-  { id: "vach-ngang", name: "Vạch ngang tốc độ", desc: "Vạch ngang dày ở dưới, thưa dần lên trên.", prompt: "Horizontal parallel MARKS cross the whole symbol, thick and close at the bottom and gradually thinner and further apart toward the top, which stays solid." },
-  { id: "cham-chuyen", name: "Chấm chuyển cỡ", desc: "Các chấm tròn to dần về một phía.", prompt: "Clean round dots made as MARKS in a regular staggered grid, growing steadily from small on one side of the symbol to large on the other." },
-  { id: "mot-nhat", name: "Vài nhát lớn", desc: "Gần như đặc, chỉ vài nhát lớn tách các khối chính.", prompt: "Almost entirely solid: only four to six bold sweeping MARKS separate the main volumes of the symbol, each starting wide and ending in a fine point." },
-  { id: "chu-v", name: "Nhịp chữ V", desc: "Các nét chữ V lồng nhau đi dọc thân hình.", prompt: "Nested chevron MARKS march along the main axis of the symbol, evenly spaced and pointing the way it faces; the outer parts stay solid." },
-  { id: "song-luon", name: "Sóng lượn", desc: "Các làn sóng mềm chạy xuyên suốt hình.", prompt: "Smooth flowing wave MARKS run through the whole symbol from one end to the other, their width swelling and thinning along the way." },
-  { id: "dao-mang", name: "Đảo mảng đặc rỗng", desc: "Các mảng lớn xen kẽ đặc và sọc dày.", prompt: "The main parts of the symbol alternate between fully solid and densely striped with fine parallel MARKS, so that neighbouring parts always contrast." },
+  { id: "soc-cheo", name: "Sọc chéo dứt khoát", desc: "Vài sọc chéo bản lớn ở mảng lớn nhất.", prompt: "Five wide diagonal MARKS, all at the same angle and the same width, cross the largest part of the symbol; every other part stays solid." },
+  { id: "ve-theo-khoi", name: "Vệt cong theo khối", desc: "Ba vệt cong song song ôm theo mảng lớn nhất.", prompt: "Three wide parallel curved MARKS of even width with blunt ends follow the edge of the largest part of the symbol; every other part stays solid." },
+  { id: "vien-chim", name: "Viền chìm", desc: "Một đường chìm rộng đều chạy bên trong mép.", prompt: "One MARK of even, medium width runs just inside the edge of each large part of the symbol, like an inline; the small parts stay solid." },
+  { id: "luoi-liem", name: "Nhịp lưỡi liềm", desc: "Bảy nhát lưỡi liềm xếp dọc nét cong dài nhất.", prompt: "Seven bold crescent-shaped MARKS with blunt ends sit in an even row along the longest curve of the symbol, slightly smaller toward one end; everything else stays solid." },
+  { id: "vach-ngang", name: "Vạch ngang tốc độ", desc: "Năm vạch ngang ở nửa dưới, dày nhất ở đáy.", prompt: "Five horizontal parallel MARKS cross the lower half of the symbol, thickest at the bottom and gradually thinner upward; the upper half stays solid." },
+  { id: "nhat-chem", name: "Một nhát chém", desc: "Một nhát chéo rộng đều đi qua cả hình.", prompt: "One single straight diagonal MARK of even width slices across the whole symbol; both halves stay exactly in place and solid." },
+  { id: "mot-nhat", name: "Vài nhát lớn", desc: "Gần như đặc, chỉ vài nhát lớn tách các khối chính.", prompt: "Almost entirely solid: only four bold sweeping MARKS with blunt ends separate the main volumes of the symbol." },
+  { id: "chu-v", name: "Nhịp chữ V", desc: "Ba chữ V lồng nhau ở mảng lớn nhất.", prompt: "Three wide nested chevron MARKS sit in the largest part of the symbol, evenly spaced and pointing the way it faces; every other part stays solid." },
+  { id: "song-luon", name: "Sóng lượn", desc: "Ba làn sóng to đi qua mảng lớn nhất.", prompt: "Three smooth wide wave MARKS of even width run side by side through the largest part of the symbol; every other part stays solid." },
+  { id: "dao-huong", name: "Hai hướng sọc", desc: "Hai mảng lớn mang sọc to ngược hướng nhau.", prompt: "The two largest parts of the symbol carry four wide parallel MARKS each, running in opposite directions; every other part stays solid." },
 ];
 
 const INSIDE_VARIATIONS = [
@@ -437,8 +437,8 @@ const INSIDE_VARIATIONS = [
 ];
 
 function insideDirections(kind: StylizeKind): Direction[] {
-  const marks = kind === "CUT" ? "cut-through slots" : "engraved lines";
-  return INSIDE_TREATMENTS.map((t) => ({ id: `trong-${t.id}`, kind, name: t.name, desc: t.desc, how: t.desc, prompt: t.prompt.replace(/MARKS/g, marks) }));
+  const mark = kind === "CUT" ? "cut-through slot" : "engraved line";
+  return INSIDE_TREATMENTS.map((t) => ({ id: `trong-${t.id}`, kind, name: t.name, desc: t.desc, how: t.desc, prompt: t.prompt.replace(/MARK/g, mark).replace(new RegExp(`${mark}S`, "g"), `${mark}s`) }));
 }
 
 /* ---------- Gu học từ ảnh mẫu thật (D162) ---------- */

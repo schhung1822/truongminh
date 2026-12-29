@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APPROACH_NOTE, approachGuide, approachOf, APPROACHES, approachSlots, dealSparks, keepsLogo, looseLimits } from "./stylize-approaches";
+import { APPROACH_NOTE, approachGuide, approachOf, APPROACHES, approachSlots, dealSparks, garmentRules, keepsLogo, looseLimits } from "./stylize-approaches";
 
 describe("chia lối cho các ý của một lượt (D222)", () => {
   it("bốn mẫu đầu là bốn lối khác nhau, không có khuôn; 20 mẫu chỉ có hai khuôn", () => {
@@ -32,6 +32,20 @@ it("approachOf: đọc mã lối kể cả khi AI viết thường hay dùng d�
 it("approachGuide: chỉ tả các lối được giao", () => {
   expect(approachGuide()).toHaveLength(APPROACHES.length);
   expect(approachGuide(["TAM_THEO", "TAM_THEO"])).toHaveLength(1);
+});
+
+it("mọi ngón nghề đều đơn giản, đếm được, cắt khắc và ép lên áo được (D224)", () => {
+  const sparks = [...new Set(["a", "b", "c", "d", "e", "f", "g", "h"].flatMap((seed) => dealSparks(40, 0, seed).map((s) => s.spark)))];
+  expect(sparks.length).toBeGreaterThan(20);
+  // những thứ chủ dự án chê là quá phức tạp để làm logo decal
+  for (const s of sparks) expect(s, s).not.toMatch(/mảnh vỡ|vỡ ra|bay về|đồng mức|khắc gỗ|vảy|lông|thổ cẩm|nhiều lớp|rừng|phong cảnh|ngọn lửa|đa giác|hoa lá/i);
+  const rules = garmentRules(false).join("\n");
+  expect(rules).toContain("ép lên ngực áo");
+  expect(rules).toContain("ĐẾM ĐƯỢC");
+  expect(rules).toContain("KHÔNG dùng: mảnh vỡ");
+  // khách gửi ảnh mẫu có vảy, lông thì vẫn được theo, chỉ vẽ to và thưa lại
+  expect(garmentRules(true).join("\n")).not.toContain("KHÔNG dùng: mảnh vỡ");
+  expect(garmentRules(true).join("\n")).toContain("giữ đúng phong cách của nó");
 });
 
 it("mọi lối đều có lời nhắc cho AI vẽ; hàng cắt không nhắc tới hai màu", () => {

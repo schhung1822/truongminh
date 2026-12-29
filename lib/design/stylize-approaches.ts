@@ -1,11 +1,13 @@
 import type { StylizeKind } from "./stylize";
 
 /**
- * Các LỐI cách điệu của kiểu mặc định (docs/DECISIONS.md D222, D223). Phần thuần, có test.
+ * Các LỐI cách điệu của kiểu mặc định (docs/DECISIONS.md D222, D223, D224). Phần thuần, có test.
  *
  * Trước D222 kiểu mặc định bắt mọi ý phải có "đường bao tấm, cách đóng khung, chi tiết phụ", nên 20 mẫu là 20 cái khuôn. D222 cho chính logo
- * biến hóa thì lại quá tay: AI vẽ lại hẳn một con vật khác. Nay (D223) logo được đồ lại y nguyên, ít nhất 90%, và mỗi ý thêm đúng MỘT thứ:
- * ở bên ngoài, ở bên trong, hay ở một điểm nhỏ của logo.
+ * biến hóa thì lại quá tay: AI vẽ lại hẳn một con vật khác. D223 đồ lại logo y nguyên, ít nhất 90%, và mỗi ý thêm đúng MỘT thứ.
+ *
+ * D224: thứ được thêm phải LÀM THẬT được: đây là decal mỏng ép lên áo, máy laser cắt khắc, thợ bóc phần thừa bằng tay. Vân đồng mức, mảnh vỡ,
+ * sóng nhiều lớp, cây cối nhìn ảnh thì đẹp nhưng không ai cắt và mặc được. Mọi ngón nghề dưới đây vì vậy đều đếm được trên đầu ngón tay.
  *
  * Mỗi ý còn được giao một NGÓN NGHỀ (SPARKS). Thử với AI thật: chỉ giao lối thì ý nào cũng là "vài dải song song". Ngón nghề tả một cách làm
  * chung (không phải họa tiết cho một logo cụ thể), rút khác nhau mỗi lượt, để AI có chỗ bật ra rồi tự tìm cách áp vào đúng hình của khách.
@@ -16,52 +18,52 @@ export type LooseApproach = "MOC_RA" | "BEN_TRONG" | "DUNG_LAI" | "DOT_PHA" | "V
 export type Approach = KeepApproach | LooseApproach;
 
 const HOW: Record<KeepApproach, string> = {
-  THEM_NGOAI: "THÊM Ở NGOÀI. Logo y nguyên, không tấm. Dựng thêm một CẢNH hay một vật có tên gọi (rặng núi, vầng trăng, nhành lá, ngọn sóng...) ở phía sau, bên dưới hay một bên, tựa vào logo, kể tiếp câu chuyện của nó. Phần thêm rộng gần bằng logo và chiếm từ một phần tư tới một phần ba miếng, nhưng logo vẫn là chính. Vài vạch hay vài tia trơ trọi là chưa đạt.",
-  DOI_TRONG: "ĐỔI Ở TRONG. Logo y nguyên đường bao, khe hở và các mảnh rời, không tấm. Mặt trong của các mảng được làm lại bằng một hệ nét giàu nhịp, phủ từ nửa tới ba phần tư diện tích hình, ôm theo khối; ít nhất một mảng để đặc cho mắt nghỉ. Một đường viền mảnh hay vài vạch ở một góc là chưa đạt.",
-  DIEM_NHAN: "MỘT ĐIỂM BẤT NGỜ. Logo y nguyên, không tấm, chỉ ĐÚNG MỘT chỗ nhỏ (khoảng một phần mười hình) biến thành thứ khiến người xem phải nhìn lại: một vật khác, một hình ẩn, một chuyển động. Nhỏ nhưng phải tương phản mạnh và có ý, không phải vài vạch kẻ. Mọi mảng khác không đổi.",
-  VIEN_THEO: "VIỀN THEO DÁNG. Logo y nguyên bên trong; mép ngoài chạy theo dáng logo, không phải khuôn hình học. Cái hay nằm ở đường viền và khoảng giữa viền với logo.",
-  TAM_THEO: "TRÊN TẤM, nhưng dáng tấm lấy từ chính đường cong của logo và một phần logo vươn ra khỏi tấm. Logo y nguyên. Không dùng hình tròn, chữ nhật, lục giác, khiên, thẻ có sẵn.",
+  DOI_TRONG: "NÉT BÊN TRONG. Logo y nguyên đường bao, khe hở và các mảng rời, không tấm. Chỉ MỘT loại nét, to và đều tay, từ 3 tới 10 nét cho cả miếng, đủ to để chiếm từ một phần ba tới một nửa của mảng nó nằm trên; đặt ở một hai mảng lớn hoặc đi một nhịp qua cả hình, phần còn lại để đặc.",
+  VIEN_THEO: "VIỀN THEO DÁNG. Logo y nguyên; mép ngoài chạy theo dáng logo, trơn và bo mềm, không phải khuôn hình học. Viền gộp các mảng rời của logo thành một miếng liền, dễ bóc và dễ ép lên áo. Viền phải dày, thấy ngay khi thu nhỏ; ngoài viền ra không thêm gì.",
+  DIEM_NHAN: "MỘT ĐIỂM NHẤN. Logo y nguyên, không tấm, chỉ ĐÚNG MỘT chỗ nhỏ (khoảng một phần mười hình) khác đi bằng một hình hay một nhát cắt đơn giản, tương phản mạnh tới mức mắt nhìn vào đó trước tiên. Mọi mảng khác để đặc.",
+  THEM_NGOAI: "MỘT HÌNH Ở NGOÀI. Logo y nguyên, không tấm. Thêm MỘT hình phẳng, đặc, gọi được tên, gồm 1 tới 3 mảng to, chạm hoặc ôm sát logo; chiếm không quá một phần tư miếng và không làm miếng rộng hay cao thêm quá một phần năm. Hình đó để đặc cùng mặt với logo, không dựng cảnh.",
+  TAM_THEO: "TRÊN TẤM, nhưng dáng tấm lấy từ chính đường cong của logo, chỉ vài đường cong lớn, góc bo. Logo y nguyên, to gần kín tấm; mặt tấm để trơn. Không dùng hình tròn, chữ nhật, lục giác, khiên, thẻ có sẵn.",
 };
 
-/** Ngón nghề của từng lối: cách làm chung, áp được cho con vật, đồ vật, chữ. */
+/** Ngón nghề của từng lối: cách làm chung, áp được cho con vật, đồ vật, chữ. Ngón nào cũng ít nét, nét to, cắt khắc và bóc được (D224). */
 const SPARKS: Record<KeepApproach, readonly string[]> = {
-  THEM_NGOAI: [
-    "nơi nó đang đứng: rặng núi, vách đá hay mỏm đất dựng từ ba bốn mảng phẳng góc cạnh, cao thấp khác nhau, đặt ngay dưới chân hình",
-    "đường cong đắt giá nhất của logo được nối dài thành một dải lụa lượn vòng ra phía sau, chỗ bản lớn chỗ thắt lại, rồi cuộn ở đầu mút",
-    "một vầng trăng khuyết hay mặt trời lớn mọc sau lưng hình, cắt bởi vài dải mây ngang",
-    "một bụi cỏ, nhành lá hay bông lúa vươn lên ôm lấy một phía của hình, lá to lá nhỏ, trước sau gối nhau",
-    "sóng hoặc mây cuộn nhiều lớp dưới chân hình, đầu sóng cuộn tròn lặp lại đường cong của logo",
-    "các mảng gãy góc vỡ ra và bay về phía sau, to ở gần hình, nhỏ dần khi ra xa, như hình đang phá tường lao tới",
-    "đường chân trời của một nơi chốn hợp với logo (rừng thông, phố, đồng ruộng) làm một dải bóng phẳng phía sau",
-    "ngọn lửa hay luồng gió bản lớn cuộn từ dưới lên ở phía sau, ba bốn lưỡi cong dài ngắn khác nhau",
-  ],
   DOI_TRONG: [
-    "đường đồng mức như bản đồ địa hình, ôm theo khối từng mảng",
-    "nét khắc gỗ to dần rồi nhọn đi, dày ở phía tối, thưa ở phía sáng",
-    "mỗi mảng một họa tiết hình học riêng, như thổ cẩm ghép",
-    "một phong cảnh nhỏ (núi, mặt trời, cây, sông) nằm gọn trong mảng lớn nhất, các mảng khác đặc",
-    "sọc một hướng xuyên qua mọi mảng, sọc nở ra và thắt lại làm nổi khối",
-    "lớp lông, vảy hay cánh hoa xếp gối nhau phủ mảng lớn nhất, to ở giữa, nhỏ về đầu mút",
-    "các mặt cắt đa giác như đá quý, mặt đặc mặt khắc xen kẽ theo hướng sáng",
-    "hoa lá cách điệu bản lớn mọc bên trong, cuống chạy theo đường cong của mảng",
-  ],
-  DIEM_NHAN: [
-    "đầu mút của một bộ phận vỡ thành sáu bảy mảnh nhỏ dần rồi bay đi",
-    "một mảng nhỏ được thay bằng một vật khác có đúng dáng và đúng chỗ đó, thuộc câu chuyện của logo (chiếc lá, ngọn núi, vầng trăng...)",
-    "trong khoảng trống sẵn có của logo hiện ra một hình nhỏ thứ hai, đặc và rõ",
-    "một nhát chém chéo dứt khoát đi qua cả hình, hai phần vẫn đúng chỗ, khe chém hẹp dần từ đầu này sang đầu kia",
-    "nét cong đẹp nhất của logo được khắc hoa văn dày dọc suốt chiều dài của nó, chỉ riêng nét đó",
-    "đúng một mảng đổi hẳn sang mặt màu kia, trên đó khắc nổi một họa tiết bản lớn",
+    "4 tới 6 sọc ngang bản lớn đi qua nửa dưới của hình, sọc dưới cùng dày nhất, mỏng dần lên trên",
+    "3 đường cong song song, cùng bề rộng, chạy theo mép của mảng lớn nhất",
+    "một đường viền chìm bản vừa, rộng đều, chạy bên trong mép của các mảng lớn",
+    "6 tới 9 nhát khắc to hình lưỡi liềm, đầu tù, xếp đều dọc theo nét cong dài nhất, nhỏ dần về một đầu",
+    "4 hoặc 5 sọc chéo bản lớn ở đúng một mảng, mọi mảng khác đặc",
+    "2 hoặc 3 chữ V to lồng nhau ở mảng lớn nhất, chỉ về hướng hình đang đi",
+    "mỗi mảng lớn đúng một nhát cong to đi theo khối, các nhát cùng một hướng chảy",
+    "nửa dưới của mảng lớn nhất có 3 làn sóng to, đều nhau, nửa trên đặc",
+    "một hình bóng đơn giản chỉ 1 tới 3 mảng (hai đỉnh núi và mặt trời tròn, một chiếc lá lớn, một con sóng) nằm gọn và to gần kín mảng lớn nhất",
   ],
   VIEN_THEO: [
-    "viền chỉ có ở một phía, dày như bóng đổ, phía kia để trống hoàn toàn",
-    "một dải viền rộng gộp cả hình thành một bóng liền mạch, logo nổi bên trong bằng hai màu tương phản",
-    "hai lớp viền song song cách nhau một khe đều, lớp ngoài hở ở vài chỗ",
+    "một dải viền rộng đều màu tương phản ôm sát cả hình, gộp mọi mảng thành một miếng",
+    "viền đôi: vòng trong dày, vòng ngoài mỏng bằng nửa, cách nhau một khe đều",
+    "viền chỉ có ở phía dưới và một bên, dày như bóng đổ chéo bản lớn, cùng một độ lệch cho cả hình; phía kia không có viền",
+    "viền ngoài bo thật mềm, lấp luôn các hốc nhỏ quanh hình, như một miếng sticker cắt liền",
+    "viền chỉ ôm nửa dưới của hình như một cái nôi, hai đầu vát gọn",
+  ],
+  DIEM_NHAN: [
+    "đúng một mảng cỡ vừa (không lấy mảng bé nhất) khác hẳn phần còn lại: chỉ còn viền dày, ruột rỗng",
+    "một nhát chém chéo thẳng, rộng đều, đi qua cả hình; hai phần vẫn đúng chỗ",
+    "một mảng vừa mang một hình khoét đơn giản to gần kín mảng đó, thuộc câu chuyện của logo (chiếc lá, đỉnh núi, giọt nước, vầng trăng...)",
+    "trong khoảng trống sẵn có lớn nhất của logo đặt một hình đặc đơn giản (chấm tròn, trăng khuyết, hạt), to bằng khoảng một nửa khoảng trống đó",
+    "ba vạch dày ngắn song song ở đúng một chỗ, như vạch trên áo thể thao",
+  ],
+  THEM_NGOAI: [
+    "một dải nền dày ngay dưới hình, thẳng hoặc hơi cong, nối các điểm thấp nhất thành một miếng",
+    "một cung tròn dày ôm một phía của hình, cùng tâm với đường cong lớn nhất",
+    "ba vạch dày sau lưng hình, dài ngắn khác nhau, đầu vát cùng một góc, nằm sát hình",
+    "một dãy núi chỉ hai đỉnh, một mảng liền, thấp, ngay dưới hình",
+    "một nhành chỉ 3 tới 5 lá to, cuống dày, ôm một phía của hình",
+    "một nửa mặt trời đặc hay vầng trăng khuyết dày ló ra sau lưng hình",
   ],
   TAM_THEO: [
-    "mép tấm chính là đường cong lớn nhất của logo kéo dài ra, một bộ phận của logo vươn hẳn ra ngoài tấm",
+    "tấm lớn đặc, logo nổi trên tấm bằng hai màu hoặc khoét thủng xuyên qua",
+    "mép tấm chính là đường cong lớn nhất của logo kéo dài ra, một bộ phận của logo chạm đúng mép tấm",
     "tấm chỉ đỡ nửa dưới của logo, nửa trên đứng tự do bên ngoài",
-    "tấm lớn đặc, logo khoét thủng xuyên qua và phá vỡ một cạnh của tấm",
   ],
 };
 
@@ -71,7 +73,7 @@ export const APPROACHES = Object.keys(HOW) as KeepApproach[];
 export const keepsLogo = (a: Approach | undefined): a is KeepApproach => (APPROACHES as (Approach | undefined)[]).includes(a);
 
 /** Thứ tự giao lối cho các ý của một lượt. Bốn ý đầu là bốn lối không khuôn, nên xin ít mẫu cũng không dính khuôn; 10 ý chỉ có một tấm. */
-const ORDER: readonly KeepApproach[] = ["THEM_NGOAI", "DOI_TRONG", "DIEM_NHAN", "VIEN_THEO", "THEM_NGOAI", "DOI_TRONG", "DIEM_NHAN", "THEM_NGOAI", "DOI_TRONG", "TAM_THEO"];
+const ORDER: readonly KeepApproach[] = ["DOI_TRONG", "VIEN_THEO", "DIEM_NHAN", "THEM_NGOAI", "DOI_TRONG", "VIEN_THEO", "DOI_TRONG", "DIEM_NHAN", "THEM_NGOAI", "TAM_THEO"];
 
 /** Lối của `count` ý, bắt đầu từ ý thứ `offset` của cả lượt (20 ý được hỏi làm hai lần). */
 export function approachSlots(count: number, offset = 0): KeepApproach[] {
@@ -112,16 +114,34 @@ export function approachGuide(only: readonly KeepApproach[] = APPROACHES): strin
 
 /** Không có tấm đỡ thì phải lo miếng cắt không rời, không gãy. */
 export function looseLimits(kind: StylizeKind): string {
-  return `Không có tấm đỡ thì nét hay mảng đứng một mình phải rộng ít nhất 2 mm và nối vào thân hình ở ít nhất một chỗ rộng từ 1,5 mm; ý nào cố tình tách rời thì mỗi miếng phải đủ lớn để dán riêng (từ 1 cm).${kind === "ENGRAVE" ? " Hai màu là lợi thế: ý nào cần tương phản thì để nền liền rồi khắc nét, sọc, chấm; ý nào cần khoảng trống lớn thì cắt bỏ hẳn chứ không khắc cả mảng." : ""}`;
+  return `Không có tấm đỡ thì phần thêm phải rộng ít nhất 2 mm ở mọi chỗ và nên dính vào thân hình; cố tình để rời thì tối đa 3 mảnh, mỗi mảnh từ 8 mm.${kind === "ENGRAVE" ? " Hai màu là lợi thế: cần tương phản thì để nền liền rồi khắc vài nét to; cần khoảng trống lớn thì cắt bỏ hẳn; không khắc kín cả một mảng của logo hay cả hình thêm vào." : " Viền của hàng cắt là một dải giữ lại, cách logo một khe đều."}`;
+}
+
+/**
+ * Luật "làm thật, mặc thật" của mọi kiểu cách điệu (D224): chủ dự án xem album 20 mẫu thấy đẹp nhưng "phần lớn không phù hợp để làm logo decal gắn
+ * lên áo", quá phức tạp cho máy laser. `refs` = khách gửi ảnh mẫu: phong cách của họ được dùng, chỉ vẽ to và thưa lại.
+ */
+export function garmentRules(refs: boolean): string[] {
+  return [
+    "HỢP ĐỂ GẮN LÊN ÁO VÀ CHẠY MÁY LASER (quan trọng ngang việc giữ logo; khách đã chê những mẫu nhìn ảnh thì đẹp mà rối, không làm thật được):",
+    "- Đây là miếng decal mỏng rộng khoảng 5 đến 8 cm, ép lên ngực áo, mũ, túi. Đứng cách hai mét vẫn đọc ra: ít nét, nét to, mảng đặc là chính.",
+    "- ĐẾM ĐƯỢC: cả miếng thêm không quá khoảng 10 nét hoặc 3 mảng. Phải nói được con số; không đếm nổi thì bỏ ý đó.",
+    "- ĐỦ TO: số mm ở mục sản xuất là mức tối thiểu của máy, không phải cỡ nên dùng. Mỗi nét thêm rộng khoảng 2 đến 3 mm, tức một phần ba mươi tới một phần hai mươi bề rộng cả miếng, kể cả khi nét sẵn có của logo mảnh hơn thế. Đặt cạnh logo gốc mà phải tìm mới thấy khác là chưa đạt.",
+    "- GỌN: không gì chĩa dài ra ngoài, dáng ngoài gần với dáng logo; nét rộng đều, đầu tù hoặc bo, không nhọn như kim.",
+    refs
+      ? "- Ảnh mẫu khách gửi rối hơn mức này thì vẫn giữ đúng phong cách của nó, chỉ vẽ to hơn và thưa lại."
+      : "- KHÔNG dùng: mảnh vỡ, hạt bay; đường đồng mức, vân gỗ, lông, vảy, hoa văn phủ kín; sóng, mây, lửa nhiều lọn; cảnh vật, cây nhiều lá; logo lặp lại, lồng nhau hay chẻ nhiều mảnh.",
+    "- Nhân viên ghi rõ là muốn cầu kỳ hơn thì được thêm nét, nhưng vẫn không mảnh hơn giới hạn sản xuất bên dưới.",
+  ];
 }
 
 /** Nhắc AI vẽ ở từng ô: ô nào không có tấm thì nói thẳng, vì các ô trong một ảnh mỗi ô một lối và AI vẽ hay tự thêm tấm cho "an toàn". */
 export const APPROACH_NOTE: Record<Approach, string> = {
-  THEM_NGOAI: "NO plate; the logo traced unchanged from reference image 1, with the elements below added outside it",
-  DOI_TRONG: "NO plate; the logo's outline, gaps and separate shapes traced unchanged from reference image 1; only the surface inside those shapes is treated as below",
-  DIEM_NHAN: "NO plate; the logo traced unchanged from reference image 1 except for the one small spot described below",
-  VIEN_THEO: "NO geometric plate; the logo traced unchanged from reference image 1, with a border that follows its own silhouette",
-  TAM_THEO: "the logo traced unchanged from reference image 1, on a plate of exactly the shape described",
+  THEM_NGOAI: "NO plate; the logo traced unchanged from reference image 1, every shape of it plain and unmarked; the only addition is outside it",
+  DOI_TRONG: "NO plate; the logo's outline, gaps and separate shapes traced unchanged from reference image 1; only the surface inside those shapes carries the marks below, and every shape not named stays plain",
+  DIEM_NHAN: "NO plate; the logo traced unchanged from reference image 1, every shape of it plain and unmarked except the one spot described below",
+  VIEN_THEO: "NO geometric plate; the logo traced unchanged from reference image 1, every shape of it plain and unmarked; the only addition is the border described below, following the logo's own silhouette, on exactly the side and at exactly the width described",
+  TAM_THEO: "the logo traced unchanged from reference image 1, every shape of it plain and unmarked, on a plate of exactly the shape described",
   // các lối của D222
   MOC_RA: "NO plate behind it: the logo and the new elements growing out of it are one connected cut-out with a new silhouette",
   BEN_TRONG: "NO plate behind it: cut along the logo's own outline; the whole inside of the symbol is replaced by the new treatment",

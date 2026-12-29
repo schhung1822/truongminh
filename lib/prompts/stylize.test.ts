@@ -41,7 +41,7 @@ describe("renderStylizePrompt", () => {
     const p = renderStylizePrompt({ material: cut, badge: false, cols: 2, rows: 1, ideas: [{ prompt: "Engrave a fine border." }, { prompt: "Plain die-cut." }], note: "khách thích tối giản" });
     expect(p).toContain("SINGLE-LAYER CUT-ONLY material (technique: Cắt laser)");
     expect(p).toContain("There is no engraving, no second colour");
-    expect(p).toContain("render those marks as fine cut-through lines or openings instead");
+    expect(p).toContain("render those marks as wide cut-through slots or openings instead");
     expect(p).not.toContain("TWO-LAYER");
     expect(p).toContain('material (FRONT panel only): red "đỏ đô"');
     expect(p).toContain("a strict grid of 2 columns and 1 row,");
@@ -92,7 +92,14 @@ describe("renderStylizePrompt", () => {
     expect(p).toContain("at least nine tenths of it is untouched");
     expect(p).toContain("never add a face, eye, mouth");
     expect(p).toContain("that complete lettering is present in EVERY panel");
-    expect(p).toContain("the logo itself is identical in all of them");
+    expect(p).toContain("the logo's outline, shapes and gaps are identical in all of them");
+    // nét của ô này hay bị AI vẽ chép sang ô khác (D224)
+    expect(p).toContain("appears in NO other panel");
+    expect(panel(1)).toContain("every shape of it plain and unmarked");
+    // decal ép lên áo, cắt khắc bằng laser: ít nét, nét to; sửa mẫu thì không thêm luật này vì phải giữ mọi chi tiết cũ
+    expect(p).toContain("Made to be produced and worn");
+    expect(draw({ inside: true })).toContain("Made to be produced and worn");
+    expect(draw({ fix: true })).not.toContain("Made to be produced and worn");
     expect(p).not.toMatch(/starting point/i);
     expect(panel(1)).toContain("NO plate; the logo traced unchanged");
     expect(panel(2)).toContain("only the surface inside those shapes");
