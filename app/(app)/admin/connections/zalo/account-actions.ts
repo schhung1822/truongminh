@@ -110,8 +110,8 @@ export async function setGroupAgentModeAction(contactId: string, mode: string | 
 
 /**
  * Bật/tắt nhận "mẫu mới" cho MỘT nhóm (D172): pin mới ở board bật "Vẽ lại logo khách theo mẫu mới" (Kết nối > Pinterest) được AI vẽ lại logo
- * trong thư mục khách của nhóm rồi gửi vào nhóm. Chỉ có tác dụng khi nhóm đang bật trợ lý "Có khách" và đã có thư mục khách. Tắt thì các
- * lượt đang chờ của nhóm bị bỏ.
+ * trong thư mục khách của nhóm rồi gửi vào nhóm; thư mục chưa có logo thì nhóm nhận nguyên ảnh pin (D230). Chỉ có tác dụng khi nhóm đang bật
+ * trợ lý "Có khách" và đã có thư mục khách. Tắt thì các lượt đang chờ của nhóm bị bỏ.
  */
 export async function setGroupSampleFeedAction(contactId: string, on: boolean): Promise<Result> {
   const admin = await requireAdmin();

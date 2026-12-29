@@ -21,7 +21,10 @@ export function normalizeFeedText(stored: string): string {
   return stored.trim() === LEGACY_GROUP_FEED_TEXT ? DEFAULT_GROUP_FEED_TEXT : stored;
 }
 
-/** Số ảnh tối đa tự vẽ lại trong 24 giờ cho mọi nhóm cộng lại (mỗi nhóm, mỗi pin một ảnh, D192): chặn lưu hàng loạt pin làm tốn tiền AI. */
+/**
+ * Số ảnh tối đa tự vẽ lại trong 24 giờ cho mọi nhóm cộng lại (mỗi nhóm, mỗi pin một ảnh, D192): chặn lưu hàng loạt pin làm tốn tiền AI.
+ * Ảnh pin gửi nguyên cho nhóm chưa có logo (D230) không vẽ gì nên không tính vào mức này.
+ */
 export const GROUP_FEED_DAILY_MIN = 1;
 export const GROUP_FEED_DAILY_MAX = 500;
 export const DEFAULT_GROUP_FEED_DAILY = 30;
@@ -58,7 +61,7 @@ export type FeedLogo = { brandId: string; brandName: string; logoId: string };
 
 /**
  * Các logo trong thư mục khách sẽ được vẽ lại theo pin mới (D176): tối đa `max` logo MỚI NHẤT của cả thư mục, tính chung mọi thương hiệu
- * (một thương hiệu có thể chiếm cả 3 chỗ). Có ít thì lấy ít, thư mục chưa có logo nào thì trả rỗng và nhóm đó không phải làm gì.
+ * (một thương hiệu có thể chiếm cả 3 chỗ). Có ít thì lấy ít, thư mục chưa có logo nào thì trả rỗng và nhóm đó nhận nguyên ảnh pin (D230).
  * LOGO GỐC của thương hiệu (D211) được ưu tiên: đứng trước, và thương hiệu đã đánh dấu logo gốc thì chỉ logo đó đại diện, không lấy
  * các biến thể của nó.
  */

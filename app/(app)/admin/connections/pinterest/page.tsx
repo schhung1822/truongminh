@@ -56,7 +56,7 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
     db.pinterestGroupDelivery.findMany({
       orderBy: [{ queuedAt: "desc" }, { id: "desc" }],
       take: 8,
-      select: { id: true, status: true, error: true, logos: true, queuedAt: true, contact: { select: { displayName: true } }, pin: { select: { title: true, altText: true, board: { select: { name: true } } } } },
+      select: { id: true, status: true, error: true, logos: true, rawPin: true, queuedAt: true, contact: { select: { displayName: true } }, pin: { select: { title: true, altText: true, board: { select: { name: true } } } } },
     }),
   ]);
 
@@ -265,7 +265,8 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
                   ? `Ảnh vẽ xong nằm chờ; tới giờ gửi (${zalo.groupFeedSlots.join(", ")}) tài khoản Zalo gửi vào mỗi nhóm một album gồm mọi mẫu lưu trước giờ đó, kèm câu "${zalo.groupFeedText}".`
                   : `Ảnh vẽ xong là tài khoản Zalo gửi ngay vào nhóm kèm câu "${zalo.groupFeedText}" (chưa đặt giờ gửi).`}{" "}
                 Mỗi lượt vẽ tốn lượt tạo ảnh
-                (tính cho tài khoản quản trị đã kết nối Pinterest), và ảnh được gửi thẳng vào nhóm khách, không qua bước duyệt. Pin có sẵn trong board lúc bật không bị làm.
+                (tính cho tài khoản quản trị đã kết nối Pinterest), và ảnh được gửi thẳng vào nhóm khách, không qua bước duyệt. Nhóm mà thư mục khách chưa có logo nào thì nhận
+                nguyên ảnh mẫu, cũng kèm câu mở đầu và theo giờ gửi đó, không tốn lượt vẽ. Pin có sẵn trong board lúc bật không bị làm.
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3 text-sm">
@@ -324,7 +325,7 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
                       </Badge>
                       <span className="min-w-0 flex-1 truncate">
                         {r.contact.displayName} · {r.pin.title || r.pin.altText || r.pin.board.name}
-                        {r.logos > 0 ? " · " + r.logos + " logo" : ""}
+                        {r.rawPin ? " · gửi nguyên ảnh mẫu" : r.logos > 0 ? " · " + r.logos + " logo" : ""}
                       </span>
                       <span className="text-xs text-muted-foreground">{fmtAgo(r.queuedAt)}</span>
                       {r.error && <span className="w-full text-xs text-muted-foreground">{r.error}</span>}
@@ -334,7 +335,7 @@ export default async function AdminPinterestPage({ searchParams }: { searchParam
               )}
               <p className="text-xs text-muted-foreground">
                 Nhóm nhận: nhóm đang bật trợ lý &quot;Có khách&quot;, đã có thư mục khách và chưa tắt &quot;Nhận mẫu mới&quot; (bật tắt từng nhóm ở Kết nối &gt; Zalo &gt; Tài khoản). Mỗi nhóm, mỗi
-                pin một mẫu: logo của khách được làm theo thiết kế của mẫu, mỗi logo một ảnh (tối đa 3 logo mới nhất trong thư mục khách, chưa có logo thì bỏ qua), gửi chung một album; chọn giữ nguyên logo trong cài đặt thì các logo vẽ chung một ảnh. Pin chụp đúng 2 mẫu ra một ảnh, mỗi logo đủ 2 mẫu; từ 3 mẫu thì mỗi logo một ảnh gồm 3 mẫu, gửi thành một album. Câu mở đầu, giờ gửi vào nhóm, hạn mức ảnh mỗi ngày, nguồn màu và cách đặt logo lên mẫu chỉnh ở Kết nối &gt; Zalo &gt; Cài đặt chung &gt; Gửi ảnh vào nhóm.
+                pin một mẫu: logo của khách được làm theo thiết kế của mẫu, mỗi logo một ảnh (tối đa 3 logo mới nhất trong thư mục khách), gửi chung một album; thư mục chưa có logo thì nhóm nhận nguyên ảnh mẫu, không tính vào hạn mức ảnh; chọn giữ nguyên logo trong cài đặt thì các logo vẽ chung một ảnh. Pin chụp đúng 2 mẫu ra một ảnh, mỗi logo đủ 2 mẫu; từ 3 mẫu thì mỗi logo một ảnh gồm 3 mẫu, gửi thành một album. Câu mở đầu, giờ gửi vào nhóm, hạn mức ảnh mỗi ngày, nguồn màu và cách đặt logo lên mẫu chỉnh ở Kết nối &gt; Zalo &gt; Cài đặt chung &gt; Gửi ảnh vào nhóm.
               </p>
             </CardContent>
           </Card>

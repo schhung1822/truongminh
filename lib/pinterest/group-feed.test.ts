@@ -95,6 +95,13 @@ function pending(rows: (typeof row)[]) {
   m.pinterestGroupDelivery.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce(rows);
 }
 
+type Update = { where: { id?: string; status?: unknown; contact?: Record<string, unknown> }; data: Record<string, unknown> };
+const updates = () => m.pinterestGroupDelivery.updateMany.mock.calls.map((c) => c[0] as Update);
+/** Lượt chuyển hàng loạt "nhóm chưa có logo → gửi nguyên ảnh pin" (D230), chạy mỗi nhịp. */
+const rawHolds = () => updates().filter((u) => u.where.contact);
+/** Các lần đổi trạng thái của TỪNG dòng (không tính lượt chuyển hàng loạt ở trên). */
+const rowUpdates = () => updates().filter((u) => !u.where.contact);
+
 describe("queuePinsForGroups", () => {
   it("không có pin, hoặc Zalo tắt thì không xếp gì", async () => {
     expect(await queuePinsForGroups([])).toBe(0);
@@ -179,7 +186,7 @@ describe("runGroupFeed", () => {
     pending([row]);
     expect((await runGroupFeed(settingsOf({ groupFeedDailyMax: 30 }) as never)).started).toBe(0);
     expect(createRefLogoMixSession).not.toHaveBeenCalled();
-    expect(m.pinterestGroupDelivery.updateMany).not.toHaveBeenCalled();
+    expect(rowUpdates()).toEqual([]); // dòng không bị đụng tới
   });
 
   it("AI không đọc được mẫu: không vẽ, không gửi, dòng lỗi và ghi nhật ký; nhóm sau cùng nhịp không hỏi lại", async () => {
@@ -259,7 +266,7 @@ describe("runGroupFeed", () => {
       pending([row]);
       expect((await runGroupFeed(on({ groupFeedDailyMax: 30 }))).started).toBe(0);
       expect(createRefLogoRestyleSetSession).not.toHaveBeenCalled();
-      expect(m.pinterestGroupDelivery.updateMany).not.toHaveBeenCalled();
+      expect(rowUpdates()).toEqual([]); // dòng không bị đụng tới
     });
 
     it("pin là bảng nhiều mẫu: vẫn dùng ảnh ghép nhiều kiểu của D193, số ảnh như cũ", async () => {
@@ -344,13 +351,62 @@ describe("runGroupFeed", () => {
     expect(claimed).toBe(false);
   });
 
-  it("thư mục chưa có logo nào thì bỏ qua", async () => {
-    pending([row]);
-    m.brand.findMany.mockResolvedValue([{ id: "b5", name: "Rỗng", logos: [] }]);
-    await runGroupFeed(settingsOf() as never);
-    expect(createRefLogoSessions).not.toHaveBeenCalled();
-    expect(createRefLogoGroupSession).not.toHaveBeenCalled();
-    expect(m.pinterestGroupDelivery.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "SKIPPED", error: expect.stringContaining("chưa có logo") }) }));
+  describe("thư mục khách chưa có logo: gửi nguyên ảnh pin (D230)", () => {
+    it("mỗi nhịp chuyển mọi dòng chờ của nhóm chưa có logo sang chờ gửi, TRƯỚC bước gửi album", async () => {
+      await runGroupFeed(settingsOf() as never);
+      expect(rawHolds()).toHaveLength(1);
+      const hold = rawHolds()[0];
+      expect(hold.where.status).toBe("PENDING");
+      // nhóm còn đủ điều kiện nhận mẫu và thư mục khách không có thương hiệu nào có logo
+      expect(hold.where.contact).toEqual({ chatType: "GROUP", accountId: { not: null }, agentMode: "CUSTOMER", sampleFeed: true, customer: { brands: { none: { logos: { some: {} } } } } });
+      expect(hold.data).toMatchObject({ status: "READY", rawPin: true, error: null });
+      expect(hold.data.startedAt).toBeInstanceOf(Date);
+      // không đặt giờ gửi thì ảnh đi ngay trong nhịp này: phải chuyển trước khi gọi bước gửi
+      const holdAt = m.pinterestGroupDelivery.updateMany.mock.invocationCallOrder[0];
+      expect(holdAt).toBeLessThan(vi.mocked(runFeedAlbums).mock.invocationCallOrder[0]);
+    });
+
+    it("không tốn lượt vẽ: hết hạn mức 24 giờ vẫn chuyển, không chờ hạn mức", async () => {
+      vi.mocked(feedImagesLast24h).mockResolvedValue(30);
+      const r = await runGroupFeed(settingsOf({ groupFeedDailyMax: 30 }) as never);
+      expect(r.started).toBe(0);
+      expect(rawHolds()).toHaveLength(1);
+      expect(runFeedAlbums).toHaveBeenCalledTimes(1);
+    });
+
+    it("bước chuyển lỗi không chặn việc vẽ cho các nhóm đã có logo", async () => {
+      m.pinterestGroupDelivery.updateMany.mockImplementation(async (a: Update) => {
+        if (a.where.contact) throw new Error("db chập chờn");
+        return { count: 1 };
+      });
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      pending([row]);
+      const r = await runGroupFeed(settingsOf() as never);
+      spy.mockRestore();
+      expect(r.started).toBe(1);
+    });
+
+    it("dòng tới lượt vẽ mới thấy thư mục trống (logo vừa bị xóa): cũng chuyển sang gửi nguyên ảnh pin, không vẽ, không tính lượt", async () => {
+      pending([row]);
+      m.brand.findMany.mockResolvedValue([{ id: "b5", name: "Rỗng", logos: [] }]);
+      const r = await runGroupFeed(settingsOf() as never);
+      expect(r.started).toBe(0);
+      expect(createRefLogoSessions).not.toHaveBeenCalled();
+      expect(createRefLogoGroupSession).not.toHaveBeenCalled();
+      expect(m.zaloBotTask.create).not.toHaveBeenCalled();
+      expect(rowUpdates()).toEqual([{ where: { id: "r1", status: "PENDING" }, data: expect.objectContaining({ status: "READY", rawPin: true, error: null }) }]);
+      // không tải ảnh pin lúc này (tải lúc gửi), không ghi sự cố, không cần tới tài khoản quản trị
+      expect(fetchPinJpeg).not.toHaveBeenCalled();
+      expect(logIssue).not.toHaveBeenCalled();
+      expect(m.user.findUnique).not.toHaveBeenCalled();
+    });
+
+    it("nhóm chưa có thư mục khách thì vẫn bỏ qua như trước", async () => {
+      pending([row]);
+      m.zaloContact.findUnique.mockResolvedValue({ ...contact, customerId: null });
+      await runGroupFeed(settingsOf() as never);
+      expect(rowUpdates()).toEqual([expect.objectContaining({ data: expect.objectContaining({ status: "SKIPPED", error: expect.stringContaining("chưa có thư mục khách") }) })]);
+    });
   });
 
   it("quản trị viên chủ tài khoản Pinterest không còn hoạt động: dòng lỗi, không vẽ", async () => {

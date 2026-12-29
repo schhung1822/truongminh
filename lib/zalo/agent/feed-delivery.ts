@@ -35,6 +35,8 @@ export type FeedDeliveryDeps = {
   settings: () => Promise<Pick<ZaloSettings, "enabled" | "groupFeedText" | "groupFeedSlots" | "sendGapMs">>;
   /** đọc ảnh đã tạo và đổi sang JPEG */
   loadJpeg: (path: string) => Promise<Buffer>;
+  /** tải ảnh gốc của một pin (JPEG) để gửi nguyên vào nhóm mà thư mục khách chưa có logo (D230, feed-album.ts) */
+  loadPin: (sourceImageUrl: string) => Promise<Buffer>;
   gate: DeliveryDeps["gate"];
   sleep: DeliveryDeps["sleep"];
   retryDelaysMs: number[];

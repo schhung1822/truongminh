@@ -43,6 +43,7 @@ function makeDeps(over: Partial<FeedDeliveryDeps> = {}) {
     getClient: vi.fn().mockResolvedValue(client),
     settings: vi.fn().mockResolvedValue({ enabled: true, groupFeedText: "Bên em có mẫu mới bên mình tham khảo xem ạ", groupFeedSlots: [], sendGapMs: 0 }),
     loadJpeg: vi.fn().mockResolvedValue(Buffer.from("jpeg")),
+    loadPin: vi.fn().mockResolvedValue(Buffer.from("pin")),
     gate: (fn) => fn(),
     sleep: async () => {},
     retryDelaysMs: [],

@@ -210,7 +210,7 @@ export function GroupsSettings({ initial, tokenSet }: { initial: ZaloSettings; t
               className="h-10 sm:max-w-xs"
             />
             <p className="text-xs text-muted-foreground">
-              Pin một mẫu: mỗi logo một ảnh (tối đa 3 logo mới nhất trong thư mục khách, chưa có logo thì bỏ qua), gửi chung một album; nếu chọn giữ nguyên logo ở ô Cách đặt logo lên mẫu bên dưới thì các logo vẽ chung một ảnh. Pin chụp đúng 2 mẫu: một ảnh, mỗi logo đủ 2 mẫu. Pin từ 3 mẫu: mỗi logo một ảnh gồm 3 mẫu, gửi thành một album. Lưu hàng loạt pin cùng lúc thì lượt vượt mức chờ tới khi còn chỗ (quá 24 giờ thì bỏ). Mỗi ảnh tốn một lượt tạo ảnh của AI,
+              Pin một mẫu: mỗi logo một ảnh (tối đa 3 logo mới nhất trong thư mục khách), gửi chung một album; thư mục chưa có logo thì nhóm nhận nguyên ảnh mẫu, không tính vào hạn mức này; nếu chọn giữ nguyên logo ở ô Cách đặt logo lên mẫu bên dưới thì các logo vẽ chung một ảnh. Pin chụp đúng 2 mẫu: một ảnh, mỗi logo đủ 2 mẫu. Pin từ 3 mẫu: mỗi logo một ảnh gồm 3 mẫu, gửi thành một album. Lưu hàng loạt pin cùng lúc thì lượt vượt mức chờ tới khi còn chỗ (quá 24 giờ thì bỏ). Mỗi ảnh tốn một lượt tạo ảnh của AI,
               tính cho tài khoản quản trị đã kết nối Pinterest.
             </p>
           </div>

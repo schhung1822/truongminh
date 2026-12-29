@@ -42,6 +42,10 @@ import { fetchPinJpeg } from "./pin-image";
  * GỬI THEO KHUNG GIỜ (D197): ảnh vẫn được VẼ ngay khi pin mới về như trên, nhưng khi có đặt giờ gửi (mặc định 9h, 15h, 20h) thì ảnh vẽ
  * xong nằm chờ (dòng READY). Tới giờ, mọi ảnh đang chờ của một nhóm vào nhóm chung một album kèm một câu mở đầu
  * (lib/zalo/agent/feed-album.ts), để nhóm khách không bị nhắn lắt nhắt. Không đặt giờ nào thì vẽ xong gửi ngay như trước.
+ *
+ * THƯ MỤC KHÁCH CHƯA CÓ LOGO (D230): không có gì để vẽ lại nên nhóm nhận NGUYÊN ẢNH PIN, vẫn kèm câu mở đầu và vẫn theo giờ gửi như
+ * các nhóm khác. Dòng đi thẳng PENDING -> READY với `rawPin` (không có phiên ảnh, không có việc của bot); feed-album.ts tải ảnh pin lúc
+ * gửi. Không tốn lượt vẽ nên không tính vào hạn mức 24 giờ và không phải chờ hạn mức.
  */
 
 const BATCH = 5; // số dòng nhận mỗi nhịp (15 giây)
@@ -125,9 +129,30 @@ function actorOf(ctx: RunContext, userId: string): Promise<SessionUser | null> {
   return p;
 }
 
+/** Dòng gửi nguyên ảnh pin (D230): không vẽ gì nên sang thẳng READY, chờ giờ gửi (không đặt giờ thì nhịp này gửi luôn). */
+const RAW_PIN_HOLD = () => ({ status: "READY", rawPin: true, startedAt: new Date(), error: null });
+
+/**
+ * Chuyển MỌI dòng đang chờ của các nhóm mà thư mục khách chưa có logo nào sang "gửi nguyên ảnh pin" (D230), trong một câu lệnh. Chạy
+ * trước và tách khỏi lượt vẽ: các dòng này không tốn lượt vẽ nên không được kẹt sau hạn mức 24 giờ, cũng không kẹt sau các dòng cần vẽ
+ * đang chờ hạn mức. Nhóm phải còn đủ điều kiện nhận mẫu (như `feedSkipReason`); nhóm chưa có thư mục khách không khớp điều kiện này.
+ * Trả về số dòng vừa chuyển.
+ */
+async function holdRawPins(): Promise<number> {
+  const r = await db.pinterestGroupDelivery.updateMany({
+    where: {
+      status: "PENDING",
+      contact: { chatType: "GROUP", accountId: { not: null }, agentMode: "CUSTOMER", sampleFeed: true, customer: { brands: { none: { logos: { some: {} } } } } },
+    },
+    data: RAW_PIN_HOLD(),
+  });
+  return r.count;
+}
+
 /**
  * Làm một dòng. Trả về số ảnh đã giao việc (trừ vào hạn mức). Chưa làm được vì lý do tạm thời (tài khoản Zalo chưa kết nối, không
- * đủ lượt cho cả bộ ảnh) thì để dòng ở PENDING, không tính; lý do vĩnh viễn thì đóng dòng.
+ * đủ lượt cho cả bộ ảnh) thì để dòng ở PENDING, không tính; lý do vĩnh viễn thì đóng dòng. Thư mục khách chưa có logo thì dòng chuyển
+ * sang gửi nguyên ảnh pin (D230), không tính lượt nào.
  */
 async function startRow(row: Row, ctx: RunContext): Promise<number> {
   const [contact, pin] = await Promise.all([
@@ -153,7 +178,8 @@ async function startRow(row: Row, ctx: RunContext): Promise<number> {
   });
   const picked = pickFeedLogos(brands);
   if (picked.length === 0) {
-    await closeRow(row, "SKIPPED", "Thư mục khách chưa có logo nào.");
+    // thư mục chưa có logo: không có gì để vẽ lại, nhóm nhận nguyên ảnh pin (D230)
+    await db.pinterestGroupDelivery.updateMany({ where: { id: row.id, status: "PENDING" }, data: RAW_PIN_HOLD() });
     return 0;
   }
 
@@ -271,6 +297,8 @@ async function sweep(): Promise<void> {
 
 async function run(settings: ZaloSettings): Promise<{ started: number }> {
   await sweep();
+  // nhóm mà thư mục khách chưa có logo: nhận nguyên ảnh pin (D230). Làm trước bước gửi để khi không đặt giờ thì ảnh đi ngay nhịp này.
+  await holdRawPins().catch((e) => console.error("[group-feed] gửi nguyên ảnh pin:", errText(e)));
   // ảnh đã vẽ xong đang chờ giờ gửi (D197): tới giờ thì gom thành album cho từng nhóm. Lỗi ở đây không chặn việc vẽ các dòng mới.
   await runFeedAlbums().catch((e) => console.error("[group-feed] album theo giờ:", errText(e)));
   const used = await feedImagesLast24h();

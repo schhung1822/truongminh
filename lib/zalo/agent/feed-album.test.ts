@@ -39,6 +39,9 @@ const image = (id: string, sessionId: string, n = 0) => ({ id, sessionId, finalP
 function rowsAre(readyRows: Row[], around: Row[] = []) {
   m.pinterestGroupDelivery.findMany.mockResolvedValueOnce(readyRows).mockResolvedValueOnce(around);
 }
+/** Dòng gửi nguyên ảnh pin (D230) của album sắp gửi: lượt findMany thứ ba, gọi sau `rowsAre`. Không gọi = album không có dòng nào như vậy. */
+const rawPinsAre = (...ids: string[]) => m.pinterestGroupDelivery.findMany.mockResolvedValueOnce(ids.map((id) => rawPin(id)));
+const rawPin = (id: string) => ({ id, pin: { pinterestPinId: `pin${id}`, sourceImageUrl: `https://i.pinimg.com/originals/${id}.jpg` } });
 
 function makeDeps(over: Partial<FeedDeliveryDeps> = {}, slots: string[] = SLOTS) {
   const sent: string[] = [];
@@ -58,6 +61,7 @@ function makeDeps(over: Partial<FeedDeliveryDeps> = {}, slots: string[] = SLOTS)
     getClient: vi.fn().mockResolvedValue(client),
     settings: vi.fn().mockResolvedValue({ enabled: true, groupFeedText: INTRO, groupFeedSlots: slots, sendGapMs: 0 }),
     loadJpeg: vi.fn().mockResolvedValue(Buffer.from("jpeg")),
+    loadPin: vi.fn().mockResolvedValue(Buffer.from("pin")),
     gate: (fn) => fn(),
     sleep: async () => {},
     retryDelaysMs: [],
@@ -230,6 +234,105 @@ describe("sendDueAlbums", () => {
     expect(say).toHaveBeenCalledTimes(1); // chỉ câu mở đầu, không có lời xin lỗi
     expect(closes()[0].data).toMatchObject({ status: "FAILED", error: expect.stringContaining("0/2") });
     expect(logIssue).toHaveBeenCalledWith(expect.objectContaining({ kind: "TASK_FAILED", chatId: "p:acc:c1", detail: expect.stringContaining("0/2") }));
+  });
+
+  describe("thư mục khách chưa có logo: gửi nguyên ảnh pin (D230)", () => {
+    it("tới giờ: nguyên ảnh các pin vào nhóm thành một album, kèm đúng một câu mở đầu như các nhóm khác", async () => {
+      rowsAre([ready("r1", "c1", 10), ready("r2", "c1", 11)]);
+      rawPinsAre("r1", "r2");
+      const { deps, say, client, sent } = makeDeps();
+      const r = await sendDueAlbums(deps, { timeZone: TZ, now: vn(15, 0) });
+      expect(r).toEqual({ albums: 1, images: 2 });
+      expect(say).toHaveBeenCalledTimes(1);
+      expect(say).toHaveBeenCalledWith("p:acc:c1", INTRO);
+      expect(client.sendPhotos).toHaveBeenCalledTimes(1);
+      expect(sent).toEqual(["album:pin-pinr1.jpg,pin-pinr2.jpg"]);
+      // ảnh lấy thẳng từ Pinterest, không có phiên ảnh nào để đọc
+      expect(deps.loadPin).toHaveBeenCalledWith("https://i.pinimg.com/originals/r1.jpg");
+      expect(deps.loadPin).toHaveBeenCalledWith("https://i.pinimg.com/originals/r2.jpg");
+      expect(deps.loadJpeg).not.toHaveBeenCalled();
+      expect(m.generatedImage.findMany).not.toHaveBeenCalled();
+      const done = closes().find((a) => a.data.status === "SENT");
+      expect(done?.where.id).toEqual({ in: ["r1", "r2"] });
+      expect(done?.data.error).toBeNull();
+      expect(logIssue).not.toHaveBeenCalled();
+    });
+
+    it("chỉ hỏi các dòng gửi nguyên ảnh pin trong số dòng của album", async () => {
+      rowsAre([ready("r1", "c1", 10)]);
+      rawPinsAre("r1");
+      const { deps } = makeDeps();
+      await sendDueAlbums(deps, { timeZone: TZ, now: vn(15, 0) });
+      const asked = m.pinterestGroupDelivery.findMany.mock.calls[2][0];
+      expect(asked.where).toEqual({ id: { in: ["r1"] }, rawPin: true });
+    });
+
+    it("chưa tới giờ gửi thì ảnh pin cũng nằm chờ, không tải ảnh, không nói gì", async () => {
+      rowsAre([ready("r1", "c1", 10)]);
+      const { deps, say } = makeDeps();
+      const r = await sendDueAlbums(deps, { timeZone: TZ, now: vn(14, 30) });
+      expect(r).toEqual({ albums: 0, images: 0 });
+      expect(say).not.toHaveBeenCalled();
+      expect(deps.loadPin).not.toHaveBeenCalled();
+    });
+
+    it("không đặt giờ nào: ảnh pin đi ngay", async () => {
+      rowsAre([ready("r1", "c1", 10)]);
+      rawPinsAre("r1");
+      const { deps, say, sent } = makeDeps({}, []);
+      const r = await sendDueAlbums(deps, { timeZone: TZ, now: vn(10, 1) });
+      expect(r).toEqual({ albums: 1, images: 1 });
+      expect(say).toHaveBeenCalledTimes(1);
+      expect(sent).toEqual(["one:pin-pinr1.jpg"]);
+    });
+
+    it("album lẫn ảnh vẽ lại và ảnh pin nguyên (thư mục vừa có logo đầu tiên): theo thứ tự pin được lưu", async () => {
+      rowsAre([ready("r1", "c1", 10), ready("r2", "c1", 11), ready("r3", "c1", 12)]);
+      rawPinsAre("r2");
+      m.zaloBotTask.findMany.mockResolvedValue([
+        { feedId: "r3", sessionId: "s3" },
+        { feedId: "r1", sessionId: "s1" },
+      ]);
+      m.generatedImage.findMany.mockResolvedValue([image("i3", "s3"), image("i1b", "s1", 1), image("i1a", "s1", 0)]);
+      const { deps, say, sent } = makeDeps();
+      const r = await sendDueAlbums(deps, { timeZone: TZ, now: vn(15, 0) });
+      expect(r).toEqual({ albums: 1, images: 4 });
+      expect(say).toHaveBeenCalledTimes(1);
+      expect(sent).toEqual(["album:i1a.jpg,i1b.jpg,pin-pinr2.jpg,i3.jpg"]);
+    });
+
+    it("một ảnh pin không tải được: đóng riêng dòng đó là lỗi và ghi nhật ký, ảnh còn lại vẫn vào nhóm", async () => {
+      rowsAre([ready("r1", "c1", 10), ready("r2", "c1", 11)]);
+      rawPinsAre("r1", "r2");
+      const { deps, say, sent } = makeDeps({ loadPin: vi.fn().mockRejectedValueOnce(new Error("Pinterest trả lỗi khi tải ảnh (403).")).mockResolvedValue(Buffer.from("pin")) });
+      const r = await sendDueAlbums(deps, { timeZone: TZ, now: vn(15, 0) });
+      expect(r).toEqual({ albums: 1, images: 1 });
+      expect(say).toHaveBeenCalledTimes(1);
+      expect(sent).toEqual(["one:pin-pinr2.jpg"]);
+      const lost = closes().find((a) => a.data.status === "FAILED");
+      expect(lost?.where.id).toEqual({ in: ["r1"] });
+      expect(lost?.data.error).toContain("Không lấy được ảnh pin");
+      expect(lost?.data.error).toContain("403");
+      const done = closes().find((a) => a.data.status === "SENT");
+      expect(done?.where.id).toEqual({ in: ["r2"] });
+      expect(logIssue).toHaveBeenCalledWith(expect.objectContaining({ kind: "TASK_FAILED", chatId: "p:acc:c1", detail: expect.stringContaining("403") }));
+    });
+
+    it("mọi ảnh pin đều không tải được: KHÔNG nói câu mở đầu vào nhóm, các dòng đóng là lỗi", async () => {
+      rowsAre([ready("r1", "c1", 10), ready("r2", "c1", 11)]);
+      rawPinsAre("r1", "r2");
+      const { deps, say, client } = makeDeps({ loadPin: vi.fn().mockRejectedValue(new Error("Không tải được ảnh từ Pinterest.")) });
+      const r = await sendDueAlbums(deps, { timeZone: TZ, now: vn(15, 0) });
+      expect(r).toEqual({ albums: 0, images: 0 });
+      expect(say).not.toHaveBeenCalled();
+      expect(client.sendPhoto).not.toHaveBeenCalled();
+      expect(client.sendPhotos).not.toHaveBeenCalled();
+      const lost = closes().filter((a) => a.data.status === "FAILED");
+      expect(lost).toHaveLength(1);
+      expect(lost[0].where.id).toEqual({ in: ["r1", "r2"] });
+      expect(statusesSet()).not.toContain("SENT");
+      expect(logIssue).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("Zalo đang tắt thì không gửi gì", async () => {

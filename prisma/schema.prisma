@@ -1988,6 +1988,7 @@ model PinterestGroupDelivery {
   status      String    @default("PENDING") @db.VarChar(20)
   error       String?   @db.Text
   logos       Int       @default(0) // số logo đã giao việc vẽ lại
+  rawPin      Boolean   @default(false) // gửi NGUYÊN ảnh pin vì thư mục khách chưa có logo nào để vẽ lại (D230): không có việc vẽ, đi thẳng PENDING -> READY
   introSentAt DateTime? // lúc câu "Bên em có mẫu mới..." đã vào nhóm (mỗi dòng chỉ một lần; gửi theo giờ thì các dòng của một album chung một câu)
   queuedAt    DateTime  @default(now())
   startedAt   DateTime?

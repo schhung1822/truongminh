@@ -16,6 +16,7 @@ import { sizedOf, type LayoutSnapshot } from "@/lib/jobs/snapshot";
 import { stylizeDoneText } from "@/lib/design/stylize";
 import { syncSession } from "@/lib/jobs/process";
 import { shared } from "@/lib/jobs/throttle";
+import { fetchPinJpeg } from "@/lib/pinterest/pin-image";
 import { getStorage } from "@/lib/storage";
 import { publicSessionUrl } from "../caption";
 import { ZaloError } from "../client";
@@ -81,6 +82,7 @@ const FEED_DEPS: FeedDeliveryDeps = {
   getClient: (chatId) => getChatClient(chatId),
   settings: getZaloSettings,
   loadJpeg: async (path) => toJpeg(await getStorage().get(path)), // ảnh lưu là WebP; gửi Zalo bằng JPEG
+  loadPin: fetchPinJpeg, // nhóm chưa có logo nhận nguyên ảnh pin (D230); ảnh quá nặng thì bộ gửi Zalo tự thu nhỏ
   gate: (fn) => shared().zaloSend(fn),
   sleep,
   retryDelaysMs: RETRY_DELAYS_MS,
