@@ -1,8 +1,11 @@
 import sharp from "sharp";
-import { describe, expect, it } from "vitest";
-import { findSheet, flattenSheet, isSure, readSheet, SHEET_LENGTH_CM, SHEET_PX_PER_CM, type Rgb } from "./sample-sheet";
+import { describe, expect, it, vi } from "vitest";
+import { findSheet, flattenSheet, isSure, readSheet, SHEET_LENGTH_CM, SHEET_PX_PER_CM, trustedSheet, type Rgb } from "./sample-sheet";
 import { cropCut, pickCuts, sheetFit, sheetSizeCm } from "./sheet-cut";
 import { composeSizedSheet, loadLogoMasks } from "./sized-sheet";
+
+// xử lý từng điểm ảnh: vài giây mỗi bài khi máy chạy nhiều file kiểm thử cùng lúc
+vi.setConfig({ testTimeout: 30_000 });
 
 type Colour = [number, number, number];
 const image = (width: number, height: number, at: (x: number, y: number) => Colour): Rgb => {
@@ -74,6 +77,28 @@ describe("tìm tấm decal mẫu trong ảnh chụp", () => {
   });
 });
 
+describe("decal hoa văn đen trắng dày đặc", () => {
+  /** tấm 5,5 x 11 cm lấm tấm đen trắng, nằm sát cây thước xám trên mặt bàn xám: thu nhỏ lại thì cả ba cùng một màu xám */
+  const cm = 40;
+  const box = { x: 5.6 * cm, y: 2.6 * cm, w: 5.5 * cm, h: 11 * cm };
+  const photo = image(14 * cm, 16 * cm, (x, y) => {
+    const u = x - box.x;
+    const v = y - box.y;
+    if (u >= 0 && v >= 0 && u < box.w && v < box.h) return Math.sin(Math.floor(u / 5) * 127.1 + Math.floor(v / 5) * 311.7) * 43758.5 % 1 > 0 ? [20, 20, 20] : [236, 236, 236];
+    if (x > 2.6 * cm && x < 5.4 * cm && y < box.y + box.h) return x < 2.8 * cm || (y % 20 < 3 && x > 4.6 * cm) ? [70, 70, 74] : [150, 152, 156];
+    return [128 + ((x * 7 + y * 3) % 9), 126, 122];
+  });
+
+  it("khung tìm được không lấn sang cây thước hay mặt bàn", () => {
+    const f = trustedSheet(photo, false);
+    expect(f).not.toBeNull();
+    for (const [i, [x, y]] of ([[box.x, box.y], [box.x + box.w, box.y], [box.x + box.w, box.y + box.h], [box.x, box.y + box.h]] as const).entries()) {
+      expect(Math.abs(f!.quad[i].x - x) / cm).toBeLessThan(0.3);
+      expect(Math.abs(f!.quad[i].y - y) / cm).toBeLessThan(0.3);
+    }
+  });
+});
+
 describe("chọn chỗ cắt trên tấm mẫu", () => {
   const inside = (c: { x: number; y: number; w: number; h: number; turned: boolean }) => {
     const [W, H] = c.turned ? [10.7, 5.2] : [5.2, 10.7];
@@ -125,6 +150,42 @@ describe("tách hình logo", () => {
     const at = (x: number, y: number) => m.face[Math.round(y * (m.height - 1)) * m.width + Math.round(x * (m.width - 1))];
     expect(at(0.5, 0.5)).toBe(0);
     expect(at(0.5, 0.08)).toBe(1);
+  });
+
+  /** hình vẽ viền đen, tô màu bên trong, có một nét vẽ ở giữa thân và một dòng chữ không viền ở dưới */
+  const drawing = (fill: string, paper = `<rect width="800" height="900" fill="#fff"/>`) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="900">${paper}<rect x="100" y="100" width="600" height="500" rx="120" fill="${fill}" stroke="#2b2b2b" stroke-width="24"/><path d="M250 350 H550" stroke="#2b2b2b" stroke-width="20"/><rect x="200" y="700" width="400" height="100" fill="#2b2b2b"/></svg>`;
+  const areaOf = (m: Uint8Array) => m.reduce((s, x) => s + x, 0) / m.length;
+
+  it.each([
+    ["thân xám nhạt gần như trắng", drawing("#e5e5e5")],
+    ["thân xám nhạt, logo nền trong", drawing("#e5e5e5", "")],
+    ["thân màu", drawing("#f6c21c")],
+    ["tranh nét thân trắng", drawing("#fff")],
+    ["tranh nét thân trong suốt", drawing("none", "")],
+  ])("hình viền đậm có tô màu (%s): thân là decal chứ không rỗng ruột, nét viền là nét khắc", async (_, svg) => {
+    const m = (await loadLogoMasks(await png(svg), false))!;
+    const at = (mask: Uint8Array, x: number, y: number) => mask[Math.round(((y - 88) / 712) * (m.height - 1)) * m.width + Math.round(((x - 88) / 624) * (m.width - 1))];
+    // giữa thân, nét viền bên trái, nét vẽ giữa thân, dòng chữ
+    const spots = [[400, 200], [100, 350], [400, 350], [400, 750]] as const;
+    expect(spots.map(([x, y]) => at(m.face, x, y))).toEqual([1, 0, 0, 1]);
+    expect(spots.map(([x, y]) => at(m.body, x, y))).toEqual([1, 1, 1, 1]);
+    // hàng cắt một lớp: viền ngoài nhập vào thân, nét giữa thân là khe
+    expect(spots.map(([x, y]) => at(m.cut, x, y))).toEqual([1, 1, 0, 1]);
+    expect(areaOf(m.cut)).toBeGreaterThan(0.6);
+  });
+
+  it("chữ nhạt màu không viền vẫn thuộc logo; bóng đổ mờ dần và lòng chữ thì không", async () => {
+    const pale = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="#fff"/><rect x="100" y="100" width="600" height="200" fill="#222"/><rect x="100" y="400" width="600" height="100" fill="#dcdcdc"/></svg>`;
+    const a = (await loadLogoMasks(await png(pale), false))!;
+    expect(a.width / a.height).toBeCloseTo(1.5, 1);
+    const shadow = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><defs><filter id="f" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="22"/></filter></defs><rect width="800" height="600" fill="#fff"/><rect x="230" y="190" width="380" height="260" fill="#999" filter="url(#f)"/><rect x="200" y="150" width="400" height="280" fill="#111"/></svg>`;
+    const b = (await loadLogoMasks(await png(shadow), false))!;
+    expect(b.outline.some((x) => x)).toBe(false);
+    // chữ nét mảnh trong một dòng: lòng chữ vẫn là lỗ
+    const os = [0, 1, 2, 3].map((k) => `<circle cx="${130 + k * 180}" cy="150" r="70" fill="none" stroke="#111" stroke-width="9"/>`).join("");
+    const thin = (await loadLogoMasks(await png(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="300"><rect width="800" height="300" fill="#fff"/>${os}<rect x="60" y="250" width="680" height="24" fill="#111"/></svg>`), false))!;
+    expect(thin.outline.some((x) => x)).toBe(false);
   });
 
   it("logo dạng nhãn: giữ nguyên tấm, chữ trên tấm được khắc", async () => {

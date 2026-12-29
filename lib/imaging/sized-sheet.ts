@@ -49,9 +49,13 @@ async function layersOf(masks: LogoMasks, kind: FinishKind, w: number, h: number
     for (let y = 0; y < masks.height; y++) out.set(m.subarray(y * masks.width, (y + 1) * masks.width), (y + margin) * W + margin);
     return out;
   };
-  // hàng cắt của huy hiệu: tấm kết thúc ở mép, đường viền của logo không cắt cũng không vẽ
-  const face = padded(engrave ? masks.face : Uint8Array.from(masks.face, (f, i) => (f || masks.frame[i] ? 1 : 0)));
-  const back = engrave ? (rim > 0 ? dilate(padded(masks.body), W, H, rim) : padded(masks.body)) : null;
+  const face = padded(engrave ? masks.face : masks.cut);
+  const back = engrave ? padded(masks.body) : null;
+  if (back && rim > 0) {
+    // hình có nét viền thì chính nét viền là đường bao lộ lớp sau: chỉ nới quanh phần không có viền
+    const wide = dilate(padded(Uint8Array.from(masks.body, (b, i) => (b && !masks.outline[i] ? 1 : 0))), W, H, rim);
+    for (let i = 0; i < back.length; i++) if (wide[i]) back[i] = 1;
+  }
 
   const pad = Math.round((margin / masks.width) * w);
   const outW = w + 2 * pad;

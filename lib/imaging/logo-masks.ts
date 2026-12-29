@@ -5,6 +5,8 @@ import { maskFromRgba } from "@/lib/nesting/contour";
  * với lời dặn AI ở lib/prompts/finish.ts:
  * - logo thường: miếng ôm theo hình logo. Phần "giấy" nằm kín trong logo (mắt, ruột chữ, đường trắng) là chỗ cắt thủng; hai màu mực
  *   sát nhau được tách bằng một đường mảnh để không dính thành một khối;
+ * - hình vẽ bằng NÉT VIỀN (con gà viền đen, thân xám hoặc trắng): phần thân là mặt decal, nét viền là nét khắc. Hàng cắt chỉ có một
+ *   lớp nên viền ngoài nhập vào thân, chỉ các nét nằm trong hình (kẽ lông, khe giữa hai mảng) là khe cắt;
  * - logo dạng huy hiệu: giữ nguyên hình tấm, chỉ các nét (chữ, biểu tượng) bị khắc hoặc cắt thủng.
  */
 
@@ -12,12 +14,14 @@ import { maskFromRgba } from "@/lib/nesting/contour";
 export type LogoMasks = {
   width: number;
   height: number;
-  /** phần mặt trước của decal còn giữ lại */
+  /** hàng khắc: phần mặt trước của decal còn giữ lại */
   face: Uint8Array;
+  /** hàng cắt: phần của tấm một lớp còn lại sau khi cắt */
+  cut: Uint8Array;
   /** hàng khắc: phần của tấm hai lớp nằm dưới mặt trước (chỗ nét khắc lộ lớp sau). Logo thường: hình logo; huy hiệu: cả tấm */
   body: Uint8Array;
-  /** đường viền ngoài của huy hiệu: hàng khắc thì khắc, hàng cắt thì bỏ qua (tấm kết thúc ở mép) */
-  frame: Uint8Array;
+  /** nét viền của hình vẽ: đã là đường bao lộ lớp sau nên không nới thêm viền quanh nó */
+  outline: Uint8Array;
   badge: boolean;
 };
 
@@ -80,6 +84,24 @@ function erode(mask: Uint8Array, w: number, h: number, r: number): Uint8Array {
   const d = distanceSq(inverse, W, h + 2);
   const out = new Uint8Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out[y * w + x] = d[(y + 1) * W + x + 1] > r * r ? 1 : 0;
+  return out;
+}
+
+/** Nới (hoặc co, `shrink`) theo ô vuông `r`: nhanh gấp nhiều lần dilate/erode, dùng cho bước dò không cần góc tròn. Ngoài ảnh tính là trống. */
+function boxed(mask: Uint8Array, w: number, h: number, r: number, shrink: boolean): Uint8Array<ArrayBuffer> {
+  const line = (from: Uint8Array, to: Uint8Array, len: number, at: (q: number) => number) => {
+    let n = 0;
+    for (let q = 0; q < Math.min(r, len); q++) n += from[at(q)];
+    for (let q = 0; q < len; q++) {
+      if (q + r < len) n += from[at(q + r)];
+      if (q - r - 1 >= 0) n -= from[at(q - r - 1)];
+      to[at(q)] = (shrink ? n === 2 * r + 1 : n > 0) ? 1 : 0;
+    }
+  };
+  const a = new Uint8Array(w * h);
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) line(mask, a, w, (q) => y * w + q);
+  for (let x = 0; x < w; x++) line(a, out, h, (q) => q * w + x);
   return out;
 }
 
@@ -196,6 +218,153 @@ function boundsOfMask(m: Uint8Array, w: number, h: number): Blob | null {
   return b.size > 0 ? b : null;
 }
 
+/** Màu nhạt phải cách màu giấy ít nhất ngần này (khoảng cách RGB) mới là màu tô, dưới đó là giấy ngả màu hay nhiễu nén ảnh. */
+const PALE = 20;
+/** Mảng nhạt nằm trơ trên giấy, không có viền bao: phải rõ hơn, kẻo nhặt cả vệt tô sáng quanh dòng ghi chú. */
+const PALE_OPEN = 36;
+/** Trong một mảng tô phẳng, ít nhất ngần này điểm phải sát màu chung của mảng. Bóng đổ mờ dần thì không đạt. */
+const FLAT_SHARE = 0.75;
+
+/**
+ * Các mảng TÔ MÀU NHẠT gần giống giấy (thân xám nhạt trong viền đen). Ngưỡng tách mực bỏ qua chúng, làm hình bị rỗng ruột chỉ còn nét viền.
+ * Chỉ nhận mảng phẳng một màu: bóng đổ và viền mờ quanh nét là chuyển sắc nên bị loại.
+ */
+function paleFills({ rgba, w, h }: Pixels, content: Uint8Array, ink: Uint8Array, paper: readonly number[], least = PALE): Uint8Array<ArrayBuffer> {
+  const pale = Uint8Array.from(content, (c, i) => (c && !ink[i] && rgba[i * 4 + 3] >= 128 && colourDist(rgba, i, paper) > least ? 1 : 0));
+  const min = Math.max(12, SPECK * w * h);
+  if (pale.reduce((s, x) => s + x, 0) < min) return new Uint8Array(w * h);
+  // co vào một chút để bỏ lớp điểm pha màu sát nét mực
+  const r = Math.max(2, Math.round(Math.max(w, h) * 0.003));
+  const { label, list } = blobs(boxed(pale, w, h, r, true), w, h);
+  const sum = list.map(() => [0, 0, 0]);
+  for (let i = 0; i < label.length; i++) if (label[i]) for (let c = 0; c < 3; c++) sum[label[i] - 1][c] += rgba[i * 4 + c];
+  const mean = list.map((b, k) => sum[k].map((v) => v / b.size));
+  const close = new Uint32Array(list.length);
+  for (let i = 0; i < label.length; i++) if (label[i] && colourDist(rgba, i, mean[label[i] - 1]) < 10) close[label[i] - 1]++;
+  const keep = list.map((b, k) => b.size >= min && close[k] >= FLAT_SHARE * b.size);
+  const core = Uint8Array.from(label, (l) => (l > 0 && keep[l - 1] ? 1 : 0));
+  if (!core.some((x) => x)) return core;
+  const near = boxed(core, w, h, 2 * r, false);
+  return Uint8Array.from(near, (n, i) => (n && content[i] && !ink[i] ? 1 : 0));
+}
+
+/** Nét viền phải mảnh: nửa bề rộng không quá ngần này so với cạnh dài của hình. */
+const STROKE = 0.026;
+
+/**
+ * NÉT VIỀN của những hình vẽ có đường bao bằng một màu và tô màu khác bên trong. Mỗi mảnh liền nhau của logo xét riêng (con gà có viền,
+ * dòng chữ bên dưới thì không). Trả mặt nạ rỗng khi logo không vẽ kiểu này.
+ */
+function outlines(px: Pixels, solid: Uint8Array): Uint8Array<ArrayBuffer> {
+  const { w, h } = px;
+  const out = new Uint8Array(w * h);
+  const { label, list } = blobs(solid, w, h);
+  for (const [k, b] of list.entries()) {
+    const bw = b.x1 - b.x0 + 1;
+    const bh = b.y1 - b.y0 + 1;
+    const long = Math.max(bw, bh);
+    if (long < 24 || b.size < 0.002 * w * h) continue;
+    const sub = crop(px, b);
+    const mine = new Uint8Array(bw * bh);
+    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) mine[y * bw + x] = label[(y + b.y0) * w + x + b.x0] === k + 1 ? 1 : 0;
+    // màu ở ngay trong mép ngoài của mảnh: nếu là hình có viền thì đó là màu viền
+    const edgeAt = Math.max(2, Math.round(long * 0.006));
+    const deeper = boxed(mine, bw, bh, edgeAt + 2, true);
+    const rim = mainColours(sub, boxed(mine, bw, bh, edgeAt, true).map((m, i) => (m && !deeper[i] ? 1 : 0)))[0];
+    if (!rim?.colour || rim.share < 0.7) continue;
+    const edge = rim.colour;
+    const fill = mainColours(sub, mine).find((c) => c.colour && Math.hypot(...c.colour.map((v, j) => v - edge[j])) > SEAM_CONTRAST)?.colour;
+    if (!fill) continue;
+    const half = 0.5 * Math.hypot(...fill.map((v, j) => v - edge[j]));
+    // phần tô là mảng thật sự có bề dày: lớp điểm pha màu ở mép ngoài của nét vẫn thuộc về nét
+    const r = Math.max(2, Math.round(long * 0.004));
+    const thick = boxed(boxed(Uint8Array.from(mine, (m, i) => (m && colourDist(sub.rgba, i, edge) >= half ? 1 : 0)), bw, bh, r, true), bw, bh, r + 1, false);
+    const inside = Uint8Array.from(mine, (m, i) => (m && thick[i] && colourDist(sub.rgba, i, edge) >= half ? 1 : 0));
+    const line = Uint8Array.from(mine, (m, i) => (m && !inside[i] ? 1 : 0));
+    const count = (m: Uint8Array) => m.reduce((s, x) => s + x, 0);
+    const lineSize = count(line);
+    // phần tô là phần lớn, nét thì mảnh
+    if (count(inside) < 1.2 * lineSize) continue;
+    if (count(boxed(line, bw, bh, Math.round(long * STROKE), true)) > 0.02 * lineSize) continue;
+    // phần tô được nét bao kín: hầu như không chạm ra ngoài
+    let open = 0;
+    let border = 0;
+    for (let i = 0; i < inside.length; i++) {
+      if (!inside[i]) continue;
+      const x = i % bw;
+      const sides = [x > 0 ? i - 1 : -1, x < bw - 1 ? i + 1 : -1, i >= bw ? i - bw : -1, i < bw * (bh - 1) ? i + bw : -1];
+      if (sides.some((j) => j < 0 || !mine[j])) open++;
+      else if (sides.some((j) => line[j])) border++;
+    }
+    if (open > 0.1 * (open + border)) continue;
+    for (let i = 0; i < line.length; i++) if (line[i]) out[(Math.floor(i / bw) + b.y0) * w + (i % bw) + b.x0] = 1;
+  }
+  return out;
+}
+
+/** Tranh nét chỉ xét cho mảnh lớn của logo (so với cạnh dài): chữ O nét mảnh thì lòng chữ vẫn là lỗ. */
+const DRAWING = 0.45;
+
+/**
+ * TRANH NÉT: con vật, biểu tượng chỉ vẽ bằng nét viền, thân để trắng như giấy hoặc trong suốt. Cắt đúng theo nét thì ra sợi viền rỗng ruột,
+ * vừa kỳ vừa không ép được, nên thân hình được tính là phần tô. Trả phần thân của các mảnh như vậy (rỗng nếu không có).
+ */
+function whiteBodies(px: Pixels, ink: Uint8Array, drawn: Uint8Array, paper: readonly number[]): { body: Uint8Array<ArrayBuffer>; outline: Uint8Array<ArrayBuffer> } | null {
+  const { w, h } = px;
+  const whole = filled(ink, w, h);
+  const { label, list } = blobs(whole, w, h);
+  const holes = new Uint32Array(list.length);
+  const taken = new Uint8Array(list.length);
+  for (let i = 0; i < label.length; i++) {
+    if (!label[i]) continue;
+    if (!ink[i]) holes[label[i] - 1]++;
+    if (drawn[i]) taken[label[i] - 1] = 1;
+  }
+  const maybe = list.map((b, k) => !taken[k] && Math.max(b.x1 - b.x0, b.y1 - b.y0) >= DRAWING * Math.max(w, h) && holes[k] > 1.2 * (b.size - holes[k]));
+  if (!maybe.some((x) => x)) return null;
+  const candidate = Uint8Array.from(label, (l) => (l > 0 && maybe[l - 1] ? 1 : 0));
+  const rgba = Uint8Array.from(px.rgba);
+  for (let i = 0; i < candidate.length; i++) if (candidate[i] && !ink[i]) rgba.set([paper[0], paper[1], paper[2], 255], i * 4);
+  const outline = outlines({ rgba, w, h }, candidate);
+  const yes = new Uint8Array(list.length);
+  for (let i = 0; i < outline.length; i++) if (outline[i]) yes[label[i] - 1] = 1;
+  const body = Uint8Array.from(candidate, (c, i) => (c && yes[label[i] - 1] && !outline[i] ? 1 : 0));
+  return yes.some((x) => x) ? { body, outline } : null;
+}
+
+/** Thêm một vòng điểm trống quanh mặt nạ, để mép ảnh cũng tính là mép hình. */
+function padMask(m: Uint8Array, w: number, h: number): Uint8Array {
+  const out = new Uint8Array((w + 2) * (h + 2));
+  for (let y = 0; y < h; y++) out.set(m.subarray(y * w, (y + 1) * w), (y + 1) * (w + 2) + 1);
+  return out;
+}
+
+/** Hàng cắt của hình có nét viền: viền ngoài nhập vào thân nên miếng giữ đúng cỡ và dáng logo, nét nằm trong hình thành khe cắt. */
+function cutOfOutlined(solid: Uint8Array, outline: Uint8Array, w: number, h: number): Uint8Array<ArrayBuffer> {
+  const depth = distanceSq(Uint8Array.from(padMask(solid, w, h), (m) => (m ? 0 : 1)), w + 2, h + 2);
+  const deep = (i: number) => Math.sqrt(depth[(Math.floor(i / w) + 1) * (w + 2) + (i % w) + 1]);
+  // bề rộng nét: từ mép ngoài vào tới chỗ bắt đầu phần tô
+  const widths: number[] = [];
+  for (let i = 0; i < outline.length; i++) {
+    if (!outline[i]) continue;
+    const x = i % w;
+    const touches = (x > 0 && solid[i - 1] && !outline[i - 1]) || (x < w - 1 && solid[i + 1] && !outline[i + 1]) || (i >= w && solid[i - w] && !outline[i - w]) || (i < w * (h - 1) && solid[i + w] && !outline[i + w]);
+    if (touches) widths.push(deep(i));
+  }
+  if (widths.length === 0) return Uint8Array.from(solid);
+  widths.sort((a, b) => a - b);
+  const band = widths[widths.length >> 1] * 1.3 + 1;
+  // khe cắt: bỏ các đoạn quá mảnh và khe quá bé, rồi bỏ mẩu decal vụn kẹt giữa khe, vì máy không cắt được mà gỡ cũng rách
+  const r = Math.max(1, 0.18 * band);
+  const slots = dilate(erode(Uint8Array.from(outline, (o, i) => (o && deep(i) > band ? 1 : 0)), w, h, r), w, h, r);
+  const big = (mask: Uint8Array, least: number) => {
+    const { label, list } = blobs(mask, w, h);
+    return Uint8Array.from(label, (l) => (l > 0 && list[l - 1].size >= least ? 1 : 0));
+  };
+  const slot = big(slots, 0.6 * band * band);
+  return big(Uint8Array.from(solid, (s, i) => (s && !slot[i] ? 1 : 0)), band * band);
+}
+
 const isLight = (c: readonly number[]) => Math.min(...c) >= 225;
 
 /** Nền của một tệp logo phẳng đều màu; ảnh chụp thì sáng tối lệch nhau quá ngần này (khoảng cách RGB) ở viền ảnh. */
@@ -237,7 +406,10 @@ export function logoMasks(rgba: Uint8Array, width: number, height: number, badge
   if (ground && isPhoto(src, ground)) return null;
   const wholeImage = badge && !!ground && !isLight(ground);
 
-  const content = wholeImage ? new Uint8Array(width * height).fill(1) : withoutSpecks(found.mask.data, width, height);
+  // mảng tô nhạt không có viền bao kín thì lúc loang nền đã bị cuốn đi theo giấy: nhặt lại
+  const all = () => new Uint8Array(width * height).fill(1);
+  const washed = ground && !badge ? paleFills(src, all(), found.mask.data, ground, PALE_OPEN) : null;
+  const content = wholeImage ? all() : withoutSpecks(washed ? Uint8Array.from(washed, (v, i) => (v || found.mask.data[i] ? 1 : 0)) : found.mask.data, width, height);
   const box = boundsOfMask(content, width, height);
   if (!box || box.x1 - box.x0 < 8 || box.y1 - box.y0 < 8) return null;
   const px = crop(src, box);
@@ -277,22 +449,37 @@ function silhouetteMasks(px: Pixels, content: Uint8Array<ArrayBuffer>, ground: n
     const main = mainColours(px, ink)[0]?.colour ?? null;
     if (main) ink = isInk(Math.min(110, Math.max(48, 0.45 * Math.hypot(...main.map((v, k) => v - paper[k])))));
     if (!ground) ink = withOpenWhite(ink, content, w, h);
-    ink = withoutSpecks(ink, w, h);
+    const pale = paleFills(px, content, ink, paper);
+    ink = withoutSpecks(Uint8Array.from(ink, (v, i) => (v || pale[i] ? 1 : 0)), w, h);
+    // chấm hở li ti sót lại giữa phần tô nhạt và nét viền
+    if (pale.some((x) => x)) {
+      const { label, list } = blobs(Uint8Array.from(ink, (v) => (v ? 0 : 1)), w, h);
+      ink = Uint8Array.from(ink, (v, i) => (v || list[label[i] - 1].size < 2 * SPECK * w * h ? 1 : 0));
+    }
   }
+  let outline = outlines(px, ink);
+  const white = whiteBodies(px, ink, outline, paper);
+  if (white) {
+    ink = Uint8Array.from(ink, (v, i) => (v || white.body[i] || white.outline[i] ? 1 : 0));
+    outline = outline.map((v, i) => (v || white.outline[i] ? 1 : 0));
+  }
+  const drawn = outline.some((x) => x);
 
   const d = Math.max(2, Math.round(long * SEAM));
-  const core = erode(ink, w, h, Math.max(2, Math.round(long * 0.003)));
-  const face = Uint8Array.from(ink);
+  const plain = drawn ? Uint8Array.from(ink, (v, i) => (v && !outline[i] ? 1 : 0)) : ink;
+  const core = erode(plain, w, h, Math.max(2, Math.round(long * 0.003)));
+  const face = Uint8Array.from(plain);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const i = y * w + x;
-      if (!ink[i]) continue;
+      if (!plain[i]) continue;
       const apart = (a: number, b: number) => core[a] && core[b] && Math.hypot(rgba[a * 4] - rgba[b * 4], rgba[a * 4 + 1] - rgba[b * 4 + 1], rgba[a * 4 + 2] - rgba[b * 4 + 2]) > SEAM_CONTRAST;
       if ((x >= d && x < w - d && apart(i - d, i + d)) || (y >= d && y < h - d && apart(i - d * w, i + d * w))) face[i] = 0;
     }
   }
   if (!face.some((x) => x)) return null;
-  return { width: w, height: h, face, body: ink, frame: new Uint8Array(w * h), badge: false };
+  const cut = drawn ? cutOfOutlined(ink, outline, w, h).map((c, i) => (c && (outline[i] || face[i]) ? 1 : 0)) : face;
+  return { width: w, height: h, face, cut, body: ink, outline, badge: false };
 }
 
 function badgeMasks(px: Pixels, sheet: Uint8Array): LogoMasks | null {
@@ -316,7 +503,8 @@ function badgeMasks(px: Pixels, sheet: Uint8Array): LogoMasks | null {
   }
   const { label, list } = blobs(art, w, h);
   const isFrame = list.map((b) => b.x1 - b.x0 > 0.85 * w && b.y1 - b.y0 > 0.85 * h);
-  const frame = Uint8Array.from(label, (l) => (l > 0 && isFrame[l - 1] ? 1 : 0));
   const face = Uint8Array.from(sheet, (s, i) => (s && !art[i] ? 1 : 0));
-  return { width: w, height: h, face, body: sheet, frame, badge: true };
+  // hàng cắt: tấm kết thúc ở mép, đường viền ngoài của huy hiệu không cắt cũng không vẽ
+  const cut = Uint8Array.from(face, (f, i) => (f || (label[i] > 0 && isFrame[label[i] - 1]) ? 1 : 0));
+  return { width: w, height: h, face, cut, body: sheet, outline: new Uint8Array(w * h), badge: true };
 }

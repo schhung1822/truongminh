@@ -11,7 +11,9 @@
 /** Chiều dài thật của mọi tấm mẫu chất liệu (cm). */
 export const SHEET_LENGTH_CM = 11;
 /** Đổi số này khi thay cách nắn tấm mẫu, để các bản đã lưu trong kho được làm lại. */
-export const FLAT_SHEET_VERSION = "v1";
+export const FLAT_SHEET_VERSION = "v2";
+/** Mọi bản từng lưu (bản cũ còn nằm trong kho): xóa ảnh gốc thì xóa theo cả. */
+export const ALL_FLAT_VERSIONS = ["v1", FLAT_SHEET_VERSION];
 /** Độ mịn của tấm mẫu sau khi nắn phẳng. */
 export const SHEET_PX_PER_CM = 100;
 
@@ -30,16 +32,25 @@ type Plane = {
   b: Float32Array;
   w: number;
   h: number;
+  /** độ rối của vân quanh điểm này (độ lệch sáng tối, 0-127) */
+  rough: Float32Array;
   /** 0 = giống nền quanh mép ảnh (mặt bàn, thước), 1 = khác hẳn nền */
   far: Float32Array;
 };
 
-/** Thu nhỏ bằng trung bình vùng về chiều cao `height`, đồng thời khử nhiễu vân gỗ, vân vải. */
-function shrink(img: Rgb, height: number): Plane {
+/** Độ rối của vân ở mọi chỗ trong ảnh, tính một lần rồi dùng cho mọi cỡ thu nhỏ. */
+type Rough = { v: Float32Array; w: number; h: number };
+/** Bề cao ảnh để đo vân, và nửa cạnh ô vuông đo vân (khoảng 0,2 cm): đủ rộng để trùm một ô hoa văn dày. */
+const ROUGH_HEIGHT = 700;
+const ROUGH_RADIUS = 9;
+
+/** Thu nhỏ `img` bằng trung bình vùng về chiều cao `height`. */
+function averaged(img: Rgb, height: number): Pick<Plane, "r" | "g" | "b" | "w" | "h"> {
   const k = Math.max(1, img.height / height);
   const w = Math.max(1, Math.floor(img.width / k));
   const h = Math.max(1, Math.floor(img.height / k));
-  const out: Plane = { r: new Float32Array(w * h), g: new Float32Array(w * h), b: new Float32Array(w * h), w, h, far: new Float32Array(w * h) };
+  const out = { r: new Float32Array(w * h), g: new Float32Array(w * h), b: new Float32Array(w * h), w, h };
+
   for (let y = 0; y < h; y++) {
     const y0 = Math.floor(y * k);
     const y1 = Math.max(y0 + 1, Math.min(img.height, Math.floor((y + 1) * k)));
@@ -63,6 +74,57 @@ function shrink(img: Rgb, height: number): Plane {
       out.b[y * w + x] = b / n;
     }
   }
+  return out;
+}
+
+/**
+ * Decal hoa văn đen trắng dày đặc thu nhỏ lại thì ra màu xám y như mặt bàn và cây thước (hat-04 từng bị khoanh nhầm nửa thước nửa decal):
+ * phải so cả độ rối của vân mới phân biệt được.
+ */
+function roughness(img: Rgb): Rough {
+  const { r, g, b, w, h } = averaged(img, ROUGH_HEIGHT);
+  // bảng tổng dồn của độ sáng và bình phương độ sáng
+  const W = w + 1;
+  const s = new Float64Array(W * (h + 1));
+  const s2 = new Float64Array(W * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let row = 0;
+    let row2 = 0;
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const l = 0.2126 * r[i] + 0.7152 * g[i] + 0.0722 * b[i];
+      row += l;
+      row2 += l * l;
+      s[(y + 1) * W + x + 1] = s[y * W + x + 1] + row;
+      s2[(y + 1) * W + x + 1] = s2[y * W + x + 1] + row2;
+    }
+  }
+  const v = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - ROUGH_RADIUS);
+    const y1 = Math.min(h, y + ROUGH_RADIUS + 1);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - ROUGH_RADIUS);
+      const x1 = Math.min(w, x + ROUGH_RADIUS + 1);
+      const n = (x1 - x0) * (y1 - y0);
+      const sum = (t: Float64Array) => t[y1 * W + x1] - t[y0 * W + x1] - t[y1 * W + x0] + t[y0 * W + x0];
+      const mean = sum(s) / n;
+      v[y * w + x] = Math.sqrt(Math.max(0, sum(s2) / n - mean * mean));
+    }
+  }
+  return { v, w, h };
+}
+
+/** Thu nhỏ về chiều cao `height`, đồng thời khử nhiễu vân gỗ, vân vải. Không đưa `rough` thì chỉ so màu, không so vân. */
+function shrink(img: Rgb, height: number, rough: Rough | null): Plane {
+  const p = averaged(img, height);
+  const out: Plane = { ...p, rough: new Float32Array(p.w * p.h), far: new Float32Array(p.w * p.h) };
+  if (rough) {
+    for (let y = 0; y < p.h; y++) {
+      const ry = Math.min(rough.h - 1, Math.floor(((y + 0.5) * rough.h) / p.h));
+      for (let x = 0; x < p.w; x++) out.rough[y * p.w + x] = rough.v[ry * rough.w + Math.min(rough.w - 1, Math.floor(((x + 0.5) * rough.w) / p.w))];
+    }
+  }
   markBackground(out);
   return out;
 }
@@ -82,14 +144,14 @@ function markBackground(p: Plane): void {
   ring.sort((a, b) => lum(a) - lum(b));
   let centres = Array.from({ length: BACKGROUND_COLOURS }, (_, k) => {
     const i = ring[Math.floor(((k + 0.5) / BACKGROUND_COLOURS) * ring.length)];
-    return [p.r[i], p.g[i], p.b[i]];
+    return [p.r[i], p.g[i], p.b[i], p.rough[i]];
   });
   const nearest = (i: number) => {
     let best = 0;
     let bd = Infinity;
     for (let k = 0; k < centres.length; k++) {
       const c = centres[k];
-      const d = (p.r[i] - c[0]) ** 2 + (p.g[i] - c[1]) ** 2 + (p.b[i] - c[2]) ** 2;
+      const d = (p.r[i] - c[0]) ** 2 + (p.g[i] - c[1]) ** 2 + (p.b[i] - c[2]) ** 2 + (p.rough[i] - c[3]) ** 2;
       if (d < bd) {
         bd = d;
         best = k;
@@ -98,26 +160,27 @@ function markBackground(p: Plane): void {
     return [best, bd];
   };
   for (let round = 0; round < 6; round++) {
-    const sum = centres.map(() => [0, 0, 0, 0]);
+    const sum = centres.map(() => [0, 0, 0, 0, 0]);
     for (const i of ring) {
       const t = sum[nearest(i)[0]];
       t[0] += p.r[i];
       t[1] += p.g[i];
       t[2] += p.b[i];
-      t[3]++;
+      t[3] += p.rough[i];
+      t[4]++;
     }
-    centres = centres.map((c, k) => (sum[k][3] > 0 ? [sum[k][0] / sum[k][3], sum[k][1] / sum[k][3], sum[k][2] / sum[k][3]] : c));
+    centres = centres.map((c, k) => (sum[k][4] > 0 ? sum[k].slice(0, 4).map((v) => v / sum[k][4]) : c));
   }
   for (let i = 0; i < p.far.length; i++) p.far[i] = Math.min(1, Math.sqrt(nearest(i)[1]) / 45);
 }
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
-/** Khác màu giữa hai điểm (0-255), kẹp trần để một vệt sáng chói không lấn át cả cạnh. */
+/** Khác nhau giữa hai điểm về màu, và về vân nếu có đo vân (0-255); kẹp trần để một vệt sáng chói không lấn át cả cạnh. */
 function diff(p: Plane, ax: number, ay: number, bx: number, by: number): number {
   const i = clamp(Math.round(ay), 0, p.h - 1) * p.w + clamp(Math.round(ax), 0, p.w - 1);
   const j = clamp(Math.round(by), 0, p.h - 1) * p.w + clamp(Math.round(bx), 0, p.w - 1);
-  const d = (Math.abs(p.r[i] - p.r[j]) + Math.abs(p.g[i] - p.g[j]) + Math.abs(p.b[i] - p.b[j])) / 3;
+  const d = Math.max((Math.abs(p.r[i] - p.r[j]) + Math.abs(p.g[i] - p.g[j]) + Math.abs(p.b[i] - p.b[j])) / 3, Math.abs(p.rough[i] - p.rough[j]));
   return d > 60 ? 60 : d;
 }
 
@@ -288,11 +351,11 @@ function refine(p: Plane, start: Quad, d: number, n: number, steps: number[], va
   return q;
 }
 
-/** Tìm tấm mẫu trong ảnh. Trả null khi không có khung nào ra hình tấm mẫu. */
-export function findSheet(img: Rgb): FoundSheet | null {
+/** Tìm tấm mẫu trong ảnh, có `rough` thì so cả vân. Trả null khi không có khung nào ra hình tấm mẫu. */
+export function findSheet(img: Rgb, rough: Rough | null = null): FoundSheet | null {
   if (img.width < 60 || img.height < 60) return null;
   // vòng 1: khung thẳng đứng, quét thô trên ảnh rất nhỏ
-  const small = shrink(img, 120);
+  const small = shrink(img, 120, rough);
   const cands: { q: Quad; s: number }[] = [];
   for (let H = Math.round(small.h * 0.4); H <= small.h * 0.92; H += 3) {
     for (const a of [0.49, 0.53, 0.57]) {
@@ -322,7 +385,7 @@ export function findSheet(img: Rgb): FoundSheet | null {
     if (starts.every((s) => Math.abs(s[0].x - c.q[0].x) + Math.abs(s[0].y - c.q[0].y) + Math.abs(s[2].x - c.q[2].x) + Math.abs(s[2].y - c.q[2].y) > 8)) starts.push(c.q);
   }
   // vòng 2 và 3: chỉnh từng góc trên ảnh to dần
-  const mid = shrink(img, 260);
+  const mid = shrink(img, 260, rough);
   const k1 = mid.h / small.h;
   let best: { q: Quad; s: number } | null = null;
   for (const s of starts) {
@@ -330,7 +393,8 @@ export function findSheet(img: Rgb): FoundSheet | null {
     const v = score(mid, q, 3, 14);
     if (!best || v > best.s) best = { q, s: v };
   }
-  const fine = shrink(img, 700);
+  // chỉnh sát mép thì chỉ so màu: vân đo theo ô rộng nên mép của nó nhòe
+  const fine = shrink(img, 700, null);
   const k2 = fine.h / mid.h;
   const q = refine(fine, best!.q.map((c) => ({ x: c.x * k2, y: c.y * k2 })) as Quad, 4, 40, [2, 1, 0.5], tight);
   if (!plausible(q, fine.w, fine.h)) return null;
@@ -341,6 +405,48 @@ export function findSheet(img: Rgb): FoundSheet | null {
     score: Math.round(score(fine, q, 5, 40) * 100) / 100,
     aspect: aspectOf(q),
   };
+}
+
+/** Ngay ngoài một cạnh mà phần lớn vẫn khác nền tới mức này thì cạnh đó đang nằm giữa tấm decal (đo trên 64 ảnh: khung đúng không quá 0,56, khung nhầm là 1). */
+const SPILL = 0.8;
+
+/**
+ * Khung có cắt ngang tấm decal không: đứng ngoài từng cạnh khoảng nửa cm tới 1 cm nhìn ra, phải thấy nền. So cả màu lẫn vân, vì decal hoa văn
+ * đen trắng dày đặc có màu trung bình y như mặt bàn và cây thước.
+ */
+function cutsThroughDecal(img: Rgb, quad: Quad, rough: Rough): boolean {
+  const p = shrink(img, 260, rough);
+  const k = p.h / img.height;
+  const cm = p.h / PHOTO_HEIGHT_CM;
+  return quad.some((from, i) => {
+    const a = { x: from.x * k, y: from.y * k };
+    const b = { x: quad[(i + 1) % 4].x * k, y: quad[(i + 1) % 4].y * k };
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const seen: number[] = [];
+    for (const d of [0.45, 0.7, 0.95]) {
+      for (let j = 0; j < 24; j++) {
+        const t = 0.08 + (0.84 * (j + 0.5)) / 24;
+        const x = Math.round(a.x + (b.x - a.x) * t + ((b.y - a.y) / len) * d * cm);
+        const y = Math.round(a.y + (b.y - a.y) * t - ((b.x - a.x) / len) * d * cm);
+        if (x >= 0 && y >= 0 && x < p.w && y < p.h) seen.push(p.far[y * p.w + x]);
+      }
+    }
+    seen.sort((u, v) => u - v);
+    return seen.length > 0 && seen[Math.floor(seen.length * 0.25)] > SPILL;
+  });
+}
+
+/**
+ * Khung đáng tin của tấm mẫu, hoặc null. Tìm theo màu trước (chính xác nhất với hầu hết decal); khung tìm được mà cắt ngang tấm, hoặc không
+ * chắc, thì tìm lại theo cả vân. Decal trơn không có vân để tìm lại: không chắc thì thôi.
+ */
+export function trustedSheet(img: Rgb, plain: boolean): FoundSheet | null {
+  const rough = roughness(img);
+  const ok = (f: FoundSheet | null) => f !== null && isSure(f) && !cutsThroughDecal(img, f.quad, rough);
+  const byColour = findSheet(img);
+  if (ok(byColour)) return byColour;
+  const byGrain = plain ? null : findSheet(img, rough);
+  return ok(byGrain) ? byGrain : null;
 }
 
 /** Dải sát mép bỏ đi sau khi nắn phẳng (cm): mép decal hay cong, bắt bóng và lẫn chút nền. */
@@ -542,7 +648,7 @@ export function calmSheet(img: Rgb): Rgb {
 
 /** Tấm mẫu nắn phẳng của một mặt decal. `exact` = dò được mép tấm nên họa tiết đúng cỡ thật. `plain` = decal trơn, không có họa tiết. */
 export function readSheet(img: Rgb, side: "front" | "back", plain = false): { sheet: Rgb; exact: boolean } {
-  const found = side === "front" ? findSheet(img) : null;
-  if (found && isSure(found)) return { sheet: flattenSheet(img, found), exact: true };
+  const found = side === "front" ? trustedSheet(img, plain) : null;
+  if (found) return { sheet: flattenSheet(img, found), exact: true };
   return { sheet: side === "front" && plain ? calmSheet(img) : middleSheet(img), exact: false };
 }

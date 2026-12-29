@@ -26,8 +26,22 @@ export const SIZED_RESOLUTION: Resolution = "2K";
 
 const LOST_LOGO = "Không tách được hình logo khỏi nền nên không ghép đúng cỡ được. Hãy tạo lượt mới không kèm cỡ logo.";
 
-async function masksOf(logo: { normalizedPath: string }, isBadge: boolean): Promise<LogoMasks | null> {
-  return loadLogoMasks(await getStorage().get(logo.normalizedPath), isBadge);
+/** Hình của vài logo vừa tách: một lượt catalog có cả chục ảnh cùng logo, tách mất khoảng 1 giây nên chỉ làm một lần. */
+const RECENT_LOGOS = 2;
+const recent = new Map<string, Promise<LogoMasks | null>>();
+
+/** Tệp logo không bao giờ bị ghi đè (đổi logo là đổi khóa) nên giữ theo khóa là đủ. */
+function masksOf(logo: { normalizedPath: string }, isBadge: boolean): Promise<LogoMasks | null> {
+  const key = `${logo.normalizedPath}|${isBadge}`;
+  const known = recent.get(key);
+  if (known) return known;
+  const p = getStorage()
+    .get(logo.normalizedPath)
+    .then((file) => loadLogoMasks(file, isBadge));
+  recent.set(key, p);
+  p.catch(() => recent.delete(key));
+  for (const old of recent.keys()) if (recent.size > RECENT_LOGOS) recent.delete(old);
+  return p;
 }
 
 /** Nói cỡ như vậy thì logo này làm được đúng cỡ không, và cỡ đủ hai cạnh là bao nhiêu. */
