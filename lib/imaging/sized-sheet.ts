@@ -7,13 +7,16 @@ import { cropCut, pickCuts, type Cut, type CutStyle } from "./sheet-cut";
 
 /**
  * Ghép ảnh catalog ĐÚNG CỠ THẬT (docs/DECISIONS.md D225): logo rộng 3 cm thì miếng decal trong ảnh là đúng 3 cm cắt ra từ ảnh chụp tấm
- * mẫu, nên ô caro, dải màu, đường chéo nằm trên logo y như lúc cắt thật. Máy chủ tự ghép, không gọi AI: đã thử nhờ AI vẽ lại bản ghép
- * cho nét hơn thì nó đổi màu và tự thêm vân vải.
+ * mẫu, nên ô caro, dải màu, đường chéo nằm trên logo y như lúc cắt thật.
+ *
+ * Từ D227 bản ghép này KHÔNG còn là ảnh gửi khách: ảnh chụp tấm mẫu chỉ khoảng 60-75 điểm ảnh mỗi cm nên bản ghép mờ và phẳng. Nó là
+ * ẢNH DẪN BỐ CỤC gửi kèm logo và ảnh chất liệu cho AI vẽ lại thành ảnh chụp thật (lib/imaging/sized-guide.ts, lib/prompts/sized.ts).
+ * Chỉ nhờ AI "làm nét" bản ghép mà không gửi ảnh chất liệu thì nó đổi màu và tự thêm vân vải (đã thử ở D225).
  */
 
 /** Cạnh dài của ảnh logo lúc tách hình: đủ mịn để mép cắt không răng cưa. */
 const MASK_EDGE = 1300;
-/** Miếng logo chiếm tối đa ngần này bề rộng, bề cao của ô (chừa chỗ cho số và thẻ nhãn). */
+/** Miếng logo chiếm tối đa ngần này bề rộng, bề cao của ô (chừa chỗ cho số và thẻ nhãn). Ảnh dẫn cho AI dùng mức lớn hơn (`fill`). */
 const FILL = 0.76;
 /** Viền lớp sau quanh hình logo của hàng khắc, so với bề rộng logo (cùng số với lời dặn ENGRAVED). */
 const RIM = 0.022;
@@ -134,10 +137,12 @@ export type SizedSheetInput = {
   cells: SizedCell[];
   /** lần vẽ lại thứ mấy (0 = lần đầu): mỗi lần cắt ở một chỗ khác trên tấm mẫu */
   round?: number;
+  /** miếng logo chiếm tối đa bao nhiêu phần bề rộng, bề cao của ô; bỏ trống = 0,76 */
+  fill?: number;
 };
 
 /** Các ô cùng chất liệu với biến thể liền nhau được chọn chỗ cắt chung một lần, để các chỗ cắt khác nhau rõ. */
-function cutsOf(cells: SizedCell[], size: { w: number; h: number }, round: number): Cut[] {
+export function sizedCuts(cells: Pick<SizedCell, "front" | "style" | "variant">[], size: { w: number; h: number }, round = 0): Cut[] {
   const out: Cut[] = [];
   for (let i = 0; i < cells.length; ) {
     let n = 1;
@@ -154,11 +159,13 @@ export async function composeSizedSheet(input: SizedSheetInput): Promise<Buffer>
   const gap = Math.max(2, Math.round(input.width * 0.003));
   const cw = Math.floor((input.width - gap * (cols - 1)) / cols);
   const ch = Math.floor((input.height - gap * (rows - 1)) / rows);
-  const k = Math.min((cw * FILL) / size.w, (ch * FILL) / size.h);
+  const fill = input.fill ?? FILL;
+  // lề quanh miếng (mỗi bên 5% bề rộng logo, xem layersOf) cũng phải nằm gọn trong ô: logo rất dẹt trong ô dẹt thì thu nhỏ thêm
+  const k = Math.min((cw * fill) / size.w, (ch * fill) / size.h, (cw * 0.98) / (size.w * 1.1), (ch * 0.98) / (size.h + size.w * 0.1));
   const w = Math.max(8, Math.round(size.w * k));
   const h = Math.max(8, Math.round(size.h * k));
   const byKind = new Map<FinishKind, Layers>();
-  const cuts = cutsOf(cells, size, input.round ?? 0);
+  const cuts = sizedCuts(cells, size, input.round ?? 0);
   const overlays: OverlayOptions[] = [];
   for (const [i, cell] of cells.entries()) {
     const l = byKind.get(cell.kind) ?? (await layersOf(masks, cell.kind, w, h));

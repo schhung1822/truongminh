@@ -77,8 +77,8 @@ export type PhotoLogoItem = {
  */
 export type SinglePlanExec =
   /**
-   * `size` (D225, mọi việc catalog): cỡ thật của logo người ra lệnh nói; bỏ trống = ảnh do AI vẽ như thường. `sizeCost` đi kèm: số lượt
-   * phải tính nếu lúc làm mới biết logo này không ghép đúng cỡ được.
+   * `size` (D225, mọi việc catalog): cỡ thật của logo người ra lệnh nói; bỏ trống = ảnh do AI vẽ như thường. `sizeCost` chỉ còn trong
+   * các việc lập trước D227 (khi ảnh đúng cỡ chưa tốn lượt), không còn được đọc.
    */
   | { kind: "catalog_ai"; logoId: string; size?: SizeWish; sizeCost?: number }
   | { kind: "catalog_sheets"; logoId: string; sheetIds: string[]; size?: SizeWish; sizeCost?: number }

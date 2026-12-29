@@ -641,8 +641,7 @@ function ImageCard({
   const canLikeWhole = img.status === "SUCCESS" && img.kind === "DESIGN" && !img.stylize;
 
   function retry() {
-    // ảnh ghép đúng cỡ (D225) không gọi AI: tạo lại chỉ đổi chỗ cắt trên tấm decal, không tốn lượt
-    if (!img.size && !window.confirm("Tạo lại ảnh này sẽ tốn thêm một lượt. Tiếp tục?")) return;
+    if (!window.confirm("Tạo lại ảnh này sẽ tốn thêm một lượt. Tiếp tục?")) return;
     startTransition(async () => {
       const r = await retryImageAction(img.id);
       if (r.error) return void toast.error(r.error);
@@ -659,7 +658,7 @@ function ImageCard({
             {img.label}
           </p>
           {img.size && (
-            <Badge variant="secondary" title="Logo đặt đúng cỡ thật lên ảnh các tấm decal. Bấm Tạo lại để lấy chỗ cắt khác trên tấm, không tốn lượt.">
+            <Badge variant="secondary" title="Logo vẽ đúng cỡ thật, họa tiết decal giữ đúng cỡ. Bấm Tạo lại để lấy chỗ cắt khác trên tấm (tốn một lượt).">
               Logo {img.size}
             </Badge>
           )}
@@ -787,7 +786,7 @@ function ImageCard({
                 className={img.status === "FAILED" ? "h-8" : "size-8"}
                 onClick={retry}
                 disabled={pending}
-                title={img.size ? "Lấy chỗ cắt khác trên tấm decal (không tốn lượt)" : "Tạo lại trang này (tốn một lượt)"}
+                title={img.size ? "Tạo lại, lấy chỗ cắt khác trên tấm decal (tốn một lượt)" : "Tạo lại trang này (tốn một lượt)"}
                 aria-label={`Tạo lại ${img.label}`}
               >
                 {pending ? <Loader2Icon className="animate-spin" /> : <RefreshCwIcon />}

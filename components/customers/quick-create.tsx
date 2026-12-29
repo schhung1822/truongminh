@@ -61,16 +61,16 @@ export function QuickCreate({
   const [running, setRunning] = useState<"ai" | "all" | null>(null);
   const { quota, showCost, imageModel, auto, allMaterials: all } = data;
   const [quality, setQuality] = useState(data.qualityDefault);
-  // có cỡ logo thì ảnh ghép từ ảnh decal, không tốn lượt (D225); logo không ghép được thì máy chủ tự làm cách thường và tự kiểm tra lượt
+  // có cỡ logo thì AI vẽ theo bản ghép đúng cỡ từ ảnh decal, tính lượt như thường (D227); logo không làm đúng cỡ được thì máy chủ tự làm cách thường
   const [width, setWidth] = useState("");
   const { wish: size, bad: badSize } = readWidth(width);
   // số lượt = số tác vụ AI: thường mỗi ảnh một lượt, chất lượng cao thì mỗi mảnh 4 chất liệu một lượt (D120)
-  const autoTasks = quality ? auto.qualityTasks : auto.images;
-  const allTasks = quality ? all.qualityTasks : all.images;
-  const autoOverQuota = !size && quota !== null && autoTasks > quota.left;
-  const allOverQuota = !size && quota !== null && allTasks > quota.left;
+  const autoTasks = quality && !size ? auto.qualityTasks : auto.images;
+  const allTasks = quality && !size ? all.qualityTasks : all.images;
+  const autoOverQuota = quota !== null && autoTasks > quota.left;
+  const allOverQuota = quota !== null && allTasks > quota.left;
   const noQuota = `Không đủ lượt hôm nay (còn ${quota?.left ?? 0})`;
-  const hint = (e: CreateEstimate, tasks: number, lead: string) => `${lead} · ${e.images} ảnh${size ? ", đúng cỡ" : tasks !== e.images ? `, tính ${tasks} lượt` : ""}`;
+  const hint = (e: CreateEstimate, tasks: number, lead: string) => `${lead} · ${e.images} ảnh${size ? ", logo đúng cỡ" : tasks !== e.images ? `, tính ${tasks} lượt` : ""}`;
 
   function startAuto() {
     setError(null);
@@ -91,7 +91,7 @@ export function QuickCreate({
   function startAll() {
     // nhiều ảnh, nhiều lượt: hỏi lại trước khi tạo
     const left = quota ? ` Bạn còn ${quota.left} lượt hôm nay.` : "";
-    const cost = size ? `Đặt logo đúng cỡ lên ảnh decal thật thì không tốn lượt; logo nào không ghép được thì tạo như thường, tính ${allTasks} lượt.` : `Tính ${allTasks} lượt.`;
+    const cost = `${size ? "Logo vẽ đúng cỡ thật. " : ""}Tính ${allTasks} lượt.`;
     if (!window.confirm(`Tạo ảnh với tất cả ${all.count} chất liệu: ${all.images} ảnh. ${cost}${left}\n\nTiếp tục?`)) return;
     setError(null);
     setRunning("all");
@@ -149,7 +149,7 @@ export function QuickCreate({
       {!size && <QualityToggle compact checked={quality} onChange={setQuality} disabled={pending} />}
 
       {/* Chi phí ước tính của hai nút tạo ngay (chỉ hiện khi dùng kie.ai thật) */}
-      {showCost && !size && (auto.count > 0 || all.count > 0) && (
+      {showCost && (auto.count > 0 || all.count > 0) && (
         <p className="text-xs text-muted-foreground">
           Chi phí ước tính:
           {auto.count > 0 && <> AI chọn chất liệu {formatCostLabel(estimateCost(imageModel, Array<string>(autoTasks).fill(auto.resolution)))}</>}

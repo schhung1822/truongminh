@@ -430,7 +430,7 @@ export function BotInGroup({ n }: { n: number }) {
               Xem logo <B>đúng cỡ thật</B> trên tấm decal
             </>,
             <>
-              Nói thêm chiều rộng của logo: <Cmd>@Bot làm các chất liệu decal cho logo này rộng 3cm</Cmd> <span className="text-neutral-500">(bot tự tính chiều cao, đặt logo đúng cỡ lên ảnh từng tấm decal để thấy đúng phần caro, dải màu, họa tiết sẽ cắt; không tốn lượt. Không nói cỡ thì làm như bình thường)</span>
+              Nói thêm chiều rộng của logo: <Cmd>@Bot làm các chất liệu decal cho logo này rộng 3cm</Cmd> <span className="text-neutral-500">(bot tự tính chiều cao, vẽ logo đúng cỡ đó trên từng chất liệu để thấy đúng phần caro, dải màu, họa tiết sẽ cắt; tính lượt như catalog thường. Không nói cỡ thì làm như bình thường)</span>
             </>,
           ],
           [
@@ -688,7 +688,7 @@ export function WebTasks({ n }: { n: number }) {
           Dòng <B>Chi phí ước tính</B> cho biết mỗi cách tốn bao nhiêu. Tick <B>Chất lượng cao</B> khi cần logo to, nét hơn (tốn gấp đôi lượt).
         </li>
         <li>
-          Decal có <B>caro, dải màu, đường chéo hay nhiều họa tiết</B>: nhập chiều rộng thật vào ô <B>Logo rộng ... cm</B>. Hệ thống tính chiều còn lại, đặt logo đúng cỡ lên ảnh từng tấm decal và lấy đúng phần sẽ cắt; không tốn lượt. Logo là ảnh chụp, hoặc lớn hơn tấm decal mẫu 5 x 11 cm, thì ảnh vẫn làm theo cách thường.
+          Decal có <B>caro, dải màu, đường chéo hay nhiều họa tiết</B>: nhập chiều rộng thật vào ô <B>Logo rộng ... cm</B>. Hệ thống tính chiều còn lại, lấy đúng phần sẽ cắt trên ảnh từng tấm decal rồi để AI vẽ theo đúng cỡ đó; tính lượt như ảnh thường. Logo là ảnh chụp, hoặc lớn hơn tấm decal mẫu 5 x 11 cm, thì ảnh vẫn làm theo cách thường.
         </li>
         <li>Hệ thống chuyển sang trang phiên và bắt đầu tạo ảnh. Để trang mở, trang tự cập nhật khi xong.</li>
         <li>
@@ -795,7 +795,7 @@ export function Notes({ n }: { n: number }) {
             </li>
             <li>Việc tốn từ 12 lượt trở lên, bot luôn hỏi xác nhận trước.</li>
             <li>
-              Tính giá, lưu báo giá, gửi lại ảnh cũ, làm catalog có nói cỡ logo <B>không tốn lượt</B>.
+              Tính giá, lưu báo giá, gửi lại ảnh cũ <B>không tốn lượt</B>.
             </li>
             <li>
               Mỗi bot gửi tối đa <B>{vn(ZALO_BASIC_LIMITS.messagesPerMonth)} tin mỗi tháng</B> (ảnh cũng tính 1 tin). Hết thì bot ngừng gửi.

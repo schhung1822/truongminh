@@ -5,7 +5,7 @@ import { opaqueAiImage } from "@/lib/imaging/opaque";
 import { getSettings } from "@/lib/settings";
 import { compareSessionImages } from "./order";
 import { sizeText } from "@/lib/design/logo-size";
-import { sizedOf, type LayoutSnapshot } from "./snapshot";
+import { SIZED_MODEL, sizedOf, type LayoutSnapshot } from "./snapshot";
 
 /** Số thứ tự ảnh trong phiên (1, 2, 3...) theo đúng thứ tự hiển thị; dùng cho ảnh cũ chưa lưu số thứ tự. */
 export async function fallbackImageNumber(sessionId: string, imageId: string): Promise<number | undefined> {
@@ -19,11 +19,22 @@ export async function fallbackImageNumber(sessionId: string, imageId: string): P
 }
 
 /**
+ * Câu ở chân ảnh. Ảnh đúng cỡ do AI vẽ theo bản ghép (D227): giữ câu "Hình do AI tạo" của Cấu hình và ghi thêm cỡ logo, để người xem
+ * biết họa tiết đang ở đúng cỡ đó. Ảnh đúng cỡ kiểu cũ (D225, máy chủ tự ghép, không qua AI): ghi là ghép từ ảnh decal thật.
+ */
+export function sizedFooter(size: string | null, composite: boolean, disclaimer: string): string {
+  if (!size) return disclaimer;
+  if (composite) return `Ghép từ ảnh decal thật, logo khoảng ${size}`;
+  return [disclaimer.trim(), `Logo khoảng ${size}`].filter(Boolean).join(" • ");
+}
+
+/**
  * Vẽ ảnh hoàn thiện (đầu trang, nhãn, chân trang) từ ảnh gốc AI theo cấu hình hiện tại.
  * Dùng khi ảnh vừa tạo xong và khi vẽ lại ảnh cũ theo giao diện mới (không gọi AI, không tốn token).
  */
 export async function renderFinal(
-  img: { id: string; sessionId: string; layoutSnapshot: unknown },
+  /** model: ảnh đúng cỡ kiểu cũ (SIZED_MODEL, máy chủ tự ghép) có câu chân trang riêng; bỏ trống = ảnh AI vẽ */
+  img: { id: string; sessionId: string; layoutSnapshot: unknown; model?: string },
   /** tên thương hiệu và tên khách hàng in ở đầu ảnh (số điện thoại lẫn trong tên được bỏ lúc vẽ) */
   owner: { brand: string; customer?: string | null },
   original: Buffer,
@@ -62,8 +73,7 @@ export async function renderFinal(
     labelPos: snapshot.labelPos ?? settings.labelPos,
     workshopName: settings.workshopName,
     footerNote: settings.footerNote,
-    // ảnh ghép đúng cỡ (D225) không phải do AI vẽ: ghi cỡ logo thay cho câu "Hình do AI tạo"
-    footerDisclaimer: size ? `Ghép từ ảnh decal thật, logo khoảng ${sizeText(size)}` : settings.footerDisclaimer,
+    footerDisclaimer: sizedFooter(size ? sizeText(size) : null, img.model === SIZED_MODEL, settings.footerDisclaimer),
     format: "webp", // ảnh lưu trên kho là WebP; nơi cần JPEG (tải về, ZIP, PDF, Zalo) tự đổi bằng toJpeg
   });
 }

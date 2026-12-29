@@ -19,8 +19,8 @@ import { ensurePinterestPinUrl, PinterestReferenceError } from "./pinterest-refe
 import { finishKindOf } from "@/lib/prompts/finish";
 import { ensureLogoUrl, ensureMaterialUrl, ensureTaggedMaterialUrl, MissingReferenceFileError, missingReferenceMessage, NoReferenceError } from "./references";
 import { refLogoBrandLabel } from "./ref-logo";
-import { composeSizedImage } from "./sized";
-import { getRefLogoOwnIds, getStyleRefPinIds, MAX_ATTEMPTS, sizedOf, type LayoutSnapshot } from "./snapshot";
+import { composeSizedImage, sizedGuide } from "./sized";
+import { getRefLogoOwnIds, getStyleRefPinIds, MAX_ATTEMPTS, SIZED_MODEL, sizedOf, type LayoutSnapshot } from "./snapshot";
 import { ensureStylizeAnalysis } from "./stylize";
 import { readTiles, TILE_ASPECT, type ImageTile } from "./tiles";
 import { MAX_REFERENCE_IMAGES } from "@/lib/image-options";
@@ -102,7 +102,7 @@ async function deferImage(id: string, waitMs: number, reason: string) {
 async function submitGate(): Promise<number> {
   // đếm theo TÁC VỤ: ảnh chất lượng cao (D120) chạy nhiều tác vụ cùng lúc, mỗi mảnh chưa xong là một tác vụ
   const rows = await db.generatedImage.findMany({ where: { status: "PROCESSING" }, select: { tiles: true, taskId: true } });
-  // ảnh máy chủ tự ghép (D225) không có mã tác vụ nào ở nhà cung cấp nên không chiếm chỗ
+  // ảnh máy chủ tự ghép (ảnh đúng cỡ cũ, trước D227) không có mã tác vụ nào ở nhà cung cấp nên không chiếm chỗ
   const active = rows.reduce((n, r) => n + (readTiles(r.tiles)?.filter((t) => !t.path).length ?? (r.taskId ? 1 : 0)), 0);
   if (active >= MAX_ACTIVE_TASKS) return ACTIVE_CAP_WAIT_MS;
   return reserveSubmitSlot(shared().throttle);
@@ -238,8 +238,9 @@ export async function submitImage(imageId: string): Promise<void> {
   });
   if (!img) return;
 
-  // Ảnh catalog đúng cỡ (D225): máy chủ tự ghép ngay tại đây, không gửi cho nhà cung cấp nào nên không phải chờ tới lượt gửi
-  if (sizedOf(img.layoutSnapshot)) {
+  // Ảnh đúng cỡ kiểu cũ (D225, trước D227 bản ghép được gửi thẳng cho khách): máy chủ tự ghép ngay tại đây, không gửi cho nhà cung cấp
+  // nào nên không phải chờ tới lượt gửi. Ảnh đúng cỡ tạo từ D227 mang model thật và đi đường thường ở dưới.
+  if (img.model === SIZED_MODEL) {
     await db.generatedImage.updateMany({ where: { id: imageId, status: "PENDING" }, data: { status: "PROCESSING", taskId: null, lastPolledAt: new Date(Date.now() + FINALIZE_LOCK_MS) } });
     clearDeferred(shared().throttle, imageId);
     await shared().finalizeLimit(() => finalizeSized(imageId));
@@ -259,11 +260,14 @@ export async function submitImage(imageId: string): Promise<void> {
     const stylized = img.kind === "DESIGN" ? await ensureStylizeAnalysis(img) : null;
     const snapshot = stylized?.layoutSnapshot ?? (img.layoutSnapshot as unknown as LayoutSnapshot);
     const promptUsed = stylized?.promptUsed ?? img.promptUsed;
-    /** Gửi một tác vụ thường (không chia mảnh) với đúng các ảnh tham chiếu đã chuẩn bị, rồi chuyển ảnh sang PROCESSING. */
-    const send = async (inputUrls: string[]) => {
+    /**
+     * Gửi một tác vụ thường (không chia mảnh) với đúng các ảnh tham chiếu đã chuẩn bị, rồi chuyển ảnh sang PROCESSING.
+     * `prompt` = lời dặn chỉ dựng được lúc gửi (ảnh đúng cỡ, D227): gửi lời dặn đó và ghi vào dòng ảnh thay cho câu giữ chỗ.
+     */
+    const send = async (inputUrls: string[], prompt = promptUsed) => {
       const { taskId } = await getProvider().createTask({
         model: img.model,
-        prompt: promptUsed,
+        prompt,
         inputUrls,
         aspectRatio: img.aspectRatio,
         resolution: img.resolution,
@@ -271,7 +275,7 @@ export async function submitImage(imageId: string): Promise<void> {
       });
       await db.generatedImage.updateMany({
         where: { id: imageId, status: "PENDING" },
-        data: { status: "PROCESSING", taskId, lastPolledAt: null },
+        data: { status: "PROCESSING", taskId, lastPolledAt: null, ...(prompt !== img.promptUsed ? { promptUsed: prompt } : {}) },
       });
       clearDeferred(shared().throttle, imageId);
     };
@@ -304,7 +308,9 @@ export async function submitImage(imageId: string): Promise<void> {
     const distinctMaterials = new Set(snapshot.cells.map((c) => c.materialId)).size; // biến thể của một chất liệu dùng chung một ảnh
     // ảnh ghép nhiều kiểu (D193) gửi các mẫu đã cắt thay cho cả tấm mẫu
     const samplePaths = sampleRef ? (sampleRef.styles?.length ? sampleRef.styles : [sampleRef.samplePath]) : [];
-    if ((groupLogoIds?.length ?? 1) + samplePaths.length + distinctMaterials + pinterestPinIds.length > MAX_REFERENCE_IMAGES) {
+    // ảnh catalog đúng cỡ (D227) gửi thêm một ảnh dẫn bố cục
+    const guided = img.kind === "SHEET" && !readTiles(img.tiles) && sizedOf(snapshot) !== null;
+    if ((groupLogoIds?.length ?? 1) + samplePaths.length + distinctMaterials + pinterestPinIds.length + (guided ? 1 : 0) > MAX_REFERENCE_IMAGES) {
       throw new NoReferenceError(`(quá giới hạn ${MAX_REFERENCE_IMAGES} ảnh tham chiếu)`);
     }
     const materials = await db.material.findMany({ where: { id: { in: snapshot.cells.map((c) => c.materialId) } } });
@@ -367,6 +373,16 @@ export async function submitImage(imageId: string): Promise<void> {
       return;
     }
 
+    // Ảnh catalog đúng cỡ (D227): máy chủ ghép bản đúng cỡ từ ảnh chụp tấm decal rồi gửi nó làm ẢNH DẪN BỐ CỤC, là ảnh số 2 ngay
+    // sau logo, kèm lời dặn riêng (lib/prompts/sized.ts). Ghép tốn CPU nên xếp chung hàng với việc hoàn thiện ảnh.
+    if (guided) {
+      const { guide, prompt } = await shared().finalizeLimit(() => sizedGuide(img));
+      const provider = getProvider();
+      const up = await shared().uploadLimit(() => provider.uploadReference({ buffer: guide, fileName: `guide-${imageId}.jpg`, contentType: "image/jpeg" }));
+      await send([logoUrl, up.url, ...refUrls(materialUrls, 0, materialUrls.length)], prompt);
+      return;
+    }
+
     const sampleUrls = await Promise.all(samplePaths.map((p) => ensureStoredImageUrl(p, "Ảnh mẫu tham chiếu")));
     // ảnh gộp: lời dặn đánh số các logo theo thứ tự này, thiếu một logo (đã bị xóa) thì không gửi được, người dùng bấm Tạo lại để vẽ với các logo còn lại
     let logoUrls = [logoUrl];
@@ -403,7 +419,8 @@ export async function pollImage(img: GeneratedImage): Promise<void> {
     await failOrRetry(img.id, MAX_ATTEMPTS, "Quá thời gian chờ nhà cung cấp tạo ảnh.", false);
     return;
   }
-  const sized = sizedOf(img.layoutSnapshot) !== null;
+  // ảnh đúng cỡ kiểu cũ (trước D227) do máy chủ tự ghép, không có mã tác vụ
+  const sized = img.model === SIZED_MODEL;
   const tiles = readTiles(img.tiles);
   if (!sized && !tiles && !img.taskId) {
     await failOrRetry(img.id, img.attempt, "Thiếu mã tác vụ.", true);

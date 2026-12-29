@@ -65,7 +65,7 @@ const obj = (properties: Record<string, JsonProp>, required: string[] = []): Jso
 
 /** Cỡ thật của logo trên decal (D225), chung cho hai lệnh làm catalog. */
 const LOGO_SIZE = {
-  rong_cm: num('Chiều RỘNG (bề ngang) thật của logo tính bằng cm, CHỈ điền khi họ nói số: "logo này rộng 3cm" → 3, "ngang 30mm" → 3, "cỡ 3x2cm" → rong_cm 3 và cao_cm 2. Có cỡ thì hệ thống tự tính cạnh kia rồi đặt logo đúng cỡ đó lên ảnh các tấm decal thật, để thấy đúng phần caro, dải màu, họa tiết sẽ cắt. Họ KHÔNG nói cỡ thì bỏ trống, không hỏi, không tự đoán. Size áo ("áo size 30", "size L"), số đo của túi, chỗ gắn cách mép mấy cm KHÔNG phải cỡ logo.'),
+  rong_cm: num('Chiều RỘNG (bề ngang) thật của logo tính bằng cm, CHỈ điền khi họ nói số: "logo này rộng 3cm" → 3, "ngang 30mm" → 3, "cỡ 3x2cm" → rong_cm 3 và cao_cm 2. Có cỡ thì hệ thống tự tính cạnh kia rồi vẽ logo đúng cỡ đó trên từng chất liệu, họa tiết giữ đúng cỡ thật, để thấy đúng phần caro, dải màu, họa tiết sẽ cắt. Họ KHÔNG nói cỡ thì bỏ trống, không hỏi, không tự đoán. Size áo ("áo size 30", "size L"), số đo của túi, chỗ gắn cách mép mấy cm KHÔNG phải cỡ logo.'),
   cao_cm: num("Chiều CAO thật của logo (cm), chỉ khi họ nói. Biết một cạnh là đủ."),
   dai_cm: num('Họ nói "dài N cm": cạnh dài hơn của logo, hệ thống tự biết đó là bề ngang hay bề cao. Chỉ khi họ nói.'),
 };
@@ -144,7 +144,7 @@ export const IMAGE_MANIFEST: readonly McpTool[] = [
     annotations: CREATES,
     _meta: {
       nhom: "tao_anh",
-      ton_luot: "Mỗi ảnh catalog một lượt; số ảnh theo số chất liệu (toàn bộ chất liệu, là mặc định: nhiều ảnh; AI chọn: ít ảnh). Họ có nói cỡ logo (rong_cm, cao_cm, dai_cm) thì ảnh được ghép từ ảnh decal thật, không tốn lượt.",
+      ton_luot: "Mỗi ảnh catalog một lượt; số ảnh theo số chất liệu (toàn bộ chất liệu, là mặc định: nhiều ảnh; AI chọn: ít ảnh). Họ có nói cỡ logo (rong_cm, cao_cm, dai_cm) thì số lượt vẫn vậy.",
       can_anh: "Logo mới: MỘT ảnh logo sạch (tệp logo, nền trơn), hệ thống lấy Ảnh 1 (ảnh được reply, không thì ảnh mới nhất của người ra lệnh trong 24 giờ) và dùng NGUYÊN ảnh đó. Logo đã có: không cần ảnh.",
       khi_dung: ['Gửi ảnh logo kèm "làm catalog", "lên mẫu chất liệu", "xem logo này trên các chất liệu", "làm mẫu cho logo này"', "Khách mới, logo mới, chưa có gì để chọn", 'Logo đã có mà muốn xem lại trên bộ chất liệu khác ("làm catalog logo Gió với trang mẫu Da")', 'Trợ lý vừa nêu hay vừa làm NHIỀU logo đã có và họ bảo làm cho tất cả ("làm cả 2 đi", "đúng rồi làm đi" sau khi trợ lý nêu hai logo, "làm hết"): MỘT lời gọi với logos = đủ tên các logo đó'],
       khong_dung: [

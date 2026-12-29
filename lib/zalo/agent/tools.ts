@@ -1474,25 +1474,14 @@ const sizeOf = (a: SizeArgs): { size?: SizeWish } => {
 };
 type LogoFile = { normalizedPath: string; isBadge: boolean };
 const logoFile = (logoId: string): Promise<LogoFile | null> => db.logo.findUnique({ where: { id: logoId }, select: { normalizedPath: true, isBadge: true } });
-/** Số lượt và câu tả của một catalog: ghép đúng cỡ từ ảnh decal thì không tốn lượt, không nói cỡ hoặc không ghép được thì như thường. */
-async function catalogCost(logo: LogoFile | null, tasks: number, what: string, size: SizeWish | undefined): Promise<{ tasks: number; what: string }> {
-  const r = size && logo ? await sizeOptsFor(logo, logo.isBadge, size).catch(() => null) : null;
-  if (!r?.logoSize) return { tasks, what: `${what}.` };
-  return { tasks: 0, what: `${what.replace(/ \(mỗi catalog [^)]*\)/, "")}. Logo khoảng ${sizeText(r.logoSize)}, đặt đúng cỡ lên ảnh decal thật nên không tốn lượt.` };
-}
 /**
- * Lệnh có nói cỡ logo được nhận dù nhóm đã hết lượt cho người chưa ghép nối, vì thường không tốn lượt. Tới lúc làm mới biết logo này
- * không ghép được, phải để AI vẽ, thì xét hạn mức ở đây. Trả về lý do không làm, hoặc null.
+ * Câu tả của một catalog. Có nói cỡ và logo làm đúng cỡ được thì nói luôn cỡ em tính ra. Ảnh đúng cỡ do AI vẽ theo bản ghép từ ảnh
+ * decal thật nên tốn lượt như mọi ảnh (D227; trước đó D225 không tốn lượt).
  */
-async function sizedQuotaError(ctx: ToolCtx, logoId: string, exec: { size?: SizeWish; sizeCost?: number }): Promise<string | null> {
-  if (!exec.size || !ctx.asker?.guest) return null;
-  const { tasks } = await catalogCost(await logoFile(logoId), exec.sizeCost ?? 1, "", exec.size);
-  const error = tasks > 0 ? await guestQuotaFor(ctx, tasks) : null;
-  return error && `Logo này không đặt đúng cỡ lên ảnh decal được nên phải để AI vẽ. ${error}`;
+async function catalogWhat(logo: LogoFile | null, what: string, size: SizeWish | undefined): Promise<string> {
+  const r = size && logo ? await sizeOptsFor(logo, logo.isBadge, size).catch(() => null) : null;
+  return r?.logoSize ? `${what}. Logo khoảng ${sizeText(r.logoSize)}, họa tiết trên ảnh giữ đúng cỡ thật.` : `${what}.`;
 }
-/** Việc có thể không tốn lượt nào: mọi catalog trong đó đều có nói cỡ logo, và không có logo nào phải vẽ lại. */
-const mayBeFree = (exec: PlanExec): boolean =>
-  exec.kind === "many" ? exec.items.every(mayBeFree) : exec.kind === "catalog_photo_logos" ? !!exec.size && exec.items.every((i) => i.clean) : "size" in exec && !!exec.size;
 
 type CatalogArgs = SizeArgs & { logo?: string; logos: string[]; khach?: string; thuong_hieu?: string; kieu?: "ai_chon" | "bo_mac_dinh" | "trang_mau" | "tat_ca"; trang_mau: string[] };
 
@@ -1650,9 +1639,9 @@ const taoCatalogTuAnhChup: ToolDef<PhotoCatalogArgs> = {
     return planOrRun(
       ctx,
       {
-        exec: { kind: "catalog_photo_logos", items, customerName, ...(folder ? { customerId: folder.customerId } : {}), mode, sheetIds, ...(size ? { size, sizeCost: choice.tasks } : {}) },
-        // mỗi logo một catalog; logo nằm trong ảnh chụp tốn thêm một lượt vẽ lại sạch. Có nói cỡ thì catalog thường không tốn lượt (D225)
-        tasks: (size ? 0 : n * choice.tasks) + redraws,
+        exec: { kind: "catalog_photo_logos", items, customerName, ...(folder ? { customerId: folder.customerId } : {}), mode, sheetIds, ...(size ? { size } : {}) },
+        // mỗi logo một catalog; logo nằm trong ảnh chụp tốn thêm một lượt vẽ lại sạch
+        tasks: n * choice.tasks + redraws,
         summary:
           n === 1
             ? `Em thấy logo ${list} trong ảnh (khách ${customerName}). ${redraws ? "Em sẽ vẽ lại sạch logo này, bỏ nền và các vật thừa trong ảnh, rồi" : "Em sẽ"} tạo catalog: ${what}.`
@@ -1722,8 +1711,6 @@ async function runPhotoLogos(ctx: ToolCtx, exec: Extract<PlanExec, { kind: "cata
         return await fail(item.brandName, said, saved.detail);
       }
       const logoId = saved.logoId;
-      const over = await sizedQuotaError(ctx, logoId, exec);
-      if (over) return await fail(item.brandName, `Dạ, em đã lưu logo "${item.brandName}" nhưng chưa tạo được catalog cho logo này: ${over}`, over);
       const r =
         exec.mode === "ai"
           ? await startAutoCatalogSession(user, { logoId, decideBadge: false, size: exec.size })
@@ -2090,7 +2077,7 @@ const taoCatalog: ToolDef<CatalogArgs> = {
     const choice = await catalogChoice(args);
     if ("error" in choice) return choice;
     const { kieu, mode, sheetIds, what, tasks } = choice;
-    const size: { size?: SizeWish; sizeCost?: number } = sizeOf(args).size ? { ...sizeOf(args), sizeCost: tasks } : {};
+    const size = sizeOf(args);
     const execFor = (logoId: string): PlanExec => (mode === "ai" ? { kind: "catalog_ai", logoId, ...size } : mode === "all" ? { kind: "catalog_all", logoId, ...size } : { kind: "catalog_sheets", logoId, sheetIds, ...size });
 
     // NHIỀU logo đã có trong một lệnh (D208): mỗi logo một catalog, một album; cả lệnh kiểm hạn mức và báo nhận việc một lần
@@ -2100,8 +2087,7 @@ const taoCatalog: ToolDef<CatalogArgs> = {
         const l = await resolveLogo(sub, name, { asIs: true }); // họ kể ra nhiều logo: mỗi logo một catalog, không gộp về logo gốc
         if ("error" in l) return { error: l.error };
         const brand = await brandOf(l.id);
-        const cost = await catalogCost(await logoFile(l.id), tasks, what, size.size);
-        return planOrRun(sub, { exec: execFor(l.id), tasks: cost.tasks, summary: `Catalog cho ${brand}: ${cost.what}` }, { inferred: false, label: brand });
+        return planOrRun(sub, { exec: execFor(l.id), tasks, summary: `Catalog cho ${brand}: ${await catalogWhat(await logoFile(l.id), what, size.size)}` }, { inferred: false, label: brand });
       });
     }
     if (!args.logo && many.length === 1) args = { ...args, logo: many[0] };
@@ -2117,8 +2103,7 @@ const taoCatalog: ToolDef<CatalogArgs> = {
         if (!ctx.logoMsg && l.notFound) return { final: ctx.lostImageAt ? lostImageText(ctx.lostImageAt) : noLogoAnywhere(ctx, logoArg) };
         return ctx.logoMsg ? { error: `${l.error} Nếu đây là logo MỚI (ảnh vừa gửi trong cuộc chat) thì bỏ trống "logo", đưa "khach" và "thuong_hieu".` } : l;
       }
-      const cost = await catalogCost(await logoFile(l.id), tasks, what, size.size);
-      return planOrRun(ctx, { exec: execFor(l.id), tasks: cost.tasks, summary: `Em sẽ tạo catalog cho ${l.label}: ${cost.what}` }, { inferred: false });
+      return planOrRun(ctx, { exec: execFor(l.id), tasks, summary: `Em sẽ tạo catalog cho ${l.label}: ${await catalogWhat(await logoFile(l.id), what, size.size)}` }, { inferred: false });
     }
 
     // logo mới: lấy ảnh vừa gửi trong cuộc chat
@@ -2161,14 +2146,14 @@ const taoCatalog: ToolDef<CatalogArgs> = {
       return { final: "Em đang làm catalog cho logo này rồi ạ, xong em gửi ngay." };
     }
     const guess = brandGuess ? brandGuessNotice(brandName) : "";
-    // logo chưa lưu: xem thử ngay trên ảnh vừa gửi; lúc làm xét lại trên logo đã lưu (sizedQuotaError)
-    const cost = await catalogCost({ normalizedPath: ctx.logoMsg.mediaPath, isBadge: false }, tasks, what, size.size);
+    // logo chưa lưu: tính thử cỡ ngay trên ảnh vừa gửi
+    const whatText = await catalogWhat({ normalizedPath: ctx.logoMsg.mediaPath, isBadge: false }, what, size.size);
     return planOrRun(
       ctx,
       {
         exec: { kind: "catalog_new_logo", imageMessageId: ctx.logoMsg.id, customerName, brandName, ...(folder ? { customerId: folder.customerId } : {}), mode, sheetIds, ...size },
-        tasks: cost.tasks,
-        summary: `${guess ? `${guess} ` : ""}Em sẽ lưu ảnh ${imageWhen(ctx.logoMsg.createdAt)} làm logo của "${brandName}" (khách ${customerName}) rồi tạo catalog: ${cost.what}`,
+        tasks,
+        summary: `${guess ? `${guess} ` : ""}Em sẽ lưu ảnh ${imageWhen(ctx.logoMsg.createdAt)} làm logo của "${brandName}" (khách ${customerName}) rồi tạo catalog: ${whatText}`,
       },
       // ảnh gửi từ lâu thì chắc gì là ảnh họ đang nói tới: hỏi lại, câu hỏi ghi rõ giờ gửi (D158)
       { inferred: false, oldImage: !!ctx.logoMsg.createdAt && isStaleImage(ctx.logoMsg.createdAt), notice: guess || undefined },
@@ -2356,13 +2341,11 @@ async function shapeNote(logoId: string): Promise<string> {
   return l?.isBadge ? " Em thấy logo này là dạng nhãn có tấm nền nên các mẫu sẽ giữ nguyên hình tấm." : "";
 }
 
-/** "Đang tạo catalog cho Gió: 8 ảnh, khoảng vài phút." Ghép đúng cỡ (D225) thì nói luôn cỡ bot tính ra, để họ thấy sai thì sửa. */
+/** "Đang tạo catalog cho Gió: 8 ảnh, khoảng vài phút." Ảnh đúng cỡ (D225, D227) thì nói luôn cỡ bot tính ra, để họ thấy sai thì sửa. */
 async function catalogStarted(sessionId: string, brand: string): Promise<string> {
   const images = await db.generatedImage.findMany({ where: { sessionId }, select: { layoutSnapshot: true } });
   const size = sizedOf(images[0]?.layoutSnapshot);
-  return size
-    ? `Em đặt logo ${brand} cỡ khoảng ${sizeText(size)} lên ảnh các tấm decal thật: ${images.length} ảnh, xong trong ít phút.`
-    : `Đang tạo catalog cho ${brand}: ${images.length} ảnh, khoảng vài phút.`;
+  return `Đang tạo catalog cho ${brand}: ${images.length} ảnh${size ? `, logo khoảng ${sizeText(size)}` : ""}, khoảng vài phút.`;
 }
 
 /** Ghi chú của logo do bot lưu từ ảnh gửi trong cuộc chat: dấu hiệu để sua_thuong_hieu chỉ sửa logo bot tự tạo (D174). */
@@ -2410,7 +2393,7 @@ async function storeStyleRefs(messageIds: string[] | undefined, brandId: string 
  */
 export async function executePlan(ctx: ToolCtx, exec: PlanExec): Promise<string> {
   // người đồng ý một việc đang chờ có thể không phải người đã lập việc đó (D199): hạn mức của người chưa ghép nối xét lúc chạy
-  const guestError = await guestQuotaFor(ctx, mayBeFree(exec) ? 0 : null);
+  const guestError = await guestQuotaFor(ctx, null);
   if (guestError) return `Em chưa làm được: ${guestError}`;
   // ghi lại việc vừa chạy để người khác giao đúng việc đó thì em hỏi lại (planOrRun)
   if (ctx.asker) ctx.thread.state.lastRun = { fp: planFingerprint(exec), at: Date.now(), u: ctx.asker.uid, n: ctx.asker.name };
@@ -2437,8 +2420,6 @@ async function runPlan(ctx: ToolCtx, exec: PlanExec): Promise<string> {
       return joinStarted(said, exec.labels);
     }
     case "catalog_ai": {
-      const over = await sizedQuotaError(ctx, exec.logoId, exec);
-      if (over) return over;
       const r = await startAutoCatalogSession(user, { logoId: exec.logoId, decideBadge: true, size: exec.size });
       if (!r.sessionId) return r.error ?? "Em chưa bắt đầu được việc này.";
       await startTask(ctx, "CATALOG", r.sessionId, { logoId: exec.logoId });
@@ -2447,8 +2428,6 @@ async function runPlan(ctx: ToolCtx, exec: PlanExec): Promise<string> {
     }
     case "catalog_sheets":
     case "catalog_all": {
-      const over = await sizedQuotaError(ctx, exec.logoId, exec);
-      if (over) return over;
       const r = exec.kind === "catalog_all" ? await createAllMaterialsSession(user, { logoId: exec.logoId, size: exec.size }) : await createCatalogSession(user, { logoId: exec.logoId, sheetIds: exec.sheetIds, size: exec.size });
       if (!r.sessionId) return r.error ?? "Em chưa tạo được catalog.";
       await startTask(ctx, "CATALOG", r.sessionId, { logoId: exec.logoId });
@@ -2458,8 +2437,6 @@ async function runPlan(ctx: ToolCtx, exec: PlanExec): Promise<string> {
       const made = await logoFromChatImage(ctx, exec);
       if (typeof made === "string") return made;
       const { logoId, brand, customer } = made;
-      const over = await sizedQuotaError(ctx, logoId, exec);
-      if (over) return over;
       const r =
         exec.mode === "ai"
           ? await startAutoCatalogSession(user, { logoId, decideBadge: true, size: exec.size })

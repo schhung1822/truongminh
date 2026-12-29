@@ -33,13 +33,14 @@ export type LayoutSnapshot = {
   /** true = ảnh tạo ở chế độ chất lượng cao (D120): AI vẽ từng mảnh 4 ô rồi ghép; `cols`/`rows` là lưới SAU khi ghép */
   quality?: boolean;
   /**
-   * Cỡ thật của logo (cm) khi người ra lệnh nói cỡ (D225). Có trường này thì ảnh KHÔNG do AI vẽ: máy chủ ghép từ ảnh chụp tấm decal
-   * mẫu, mỗi ô là đúng mẩu decal cỡ đó, không tốn lượt (lib/jobs/sized.ts). Đọc bằng sizedOf().
+   * Cỡ thật của logo (cm) khi người ra lệnh nói cỡ (D225). Có trường này là ảnh ĐÚNG CỠ: máy chủ ghép từ ảnh chụp tấm decal mẫu một
+   * bản mà mỗi ô là đúng mẩu decal cỡ đó. Từ D227 bản ghép là ảnh dẫn bố cục cho AI vẽ lại (tốn lượt như mọi ảnh AI); ảnh tạo trước
+   * D227 là chính bản ghép, không qua AI, cột model ghi SIZED_MODEL (lib/jobs/sized.ts). Đọc bằng sizedOf().
    */
   logoSize?: LogoSize;
-  /** ảnh ghép đúng cỡ được tạo lại lần thứ mấy: mỗi lần cắt ở một chỗ khác trên tấm mẫu */
+  /** ảnh đúng cỡ được tạo lại lần thứ mấy: mỗi lần cắt ở một chỗ khác trên tấm mẫu */
   cutRound?: number;
-  /** họ có nói cỡ nhưng logo này không ghép đúng cỡ được nên ảnh vẫn do AI vẽ; để nói lại lý do */
+  /** họ có nói cỡ nhưng logo này không ghép đúng cỡ được nên AI vẽ như ảnh thường, không theo cỡ; để nói lại lý do */
   sizeSkipped?: SizeSkipped;
   /** các ô theo thứ tự đọc; ảnh thiết kế chỉ có một ô */
   cells: {
@@ -158,10 +159,13 @@ export function cellNumber(snap: Pick<LayoutSnapshot, "firstNumber">, index: num
   return (snap.firstNumber && snap.firstNumber > 0 ? snap.firstNumber : 1) + index;
 }
 
-/** Ghi ở cột model của ảnh ghép đúng cỡ (D225): không phải ảnh AI nên không tính vào hạn mức hay tỉ lệ lỗi của model nào. */
+/**
+ * Cột model của ảnh đúng cỡ KIỂU CŨ (D225, trước D227): máy chủ tự ghép từ ảnh decal rồi gửi thẳng, không phải ảnh AI nên không tính
+ * vào hạn mức hay tỉ lệ lỗi của model nào. Từ D227 không dòng mới nào mang giá trị này: ảnh đúng cỡ do AI vẽ, cột model là model thật.
+ */
 export const SIZED_MODEL = "ghep-anh-decal";
 
-/** Cỡ logo của ảnh ghép đúng cỡ thật (D225); null = ảnh do AI vẽ. */
+/** Cỡ logo của ảnh đúng cỡ thật (D225, D227); null = ảnh thường, AI tự bày họa tiết. */
 export function sizedOf(raw: unknown): LogoSize | null {
   const s = cleanWish((raw as Pick<LayoutSnapshot, "logoSize"> | null | undefined)?.logoSize);
   return s?.w && s.h ? { w: s.w, h: s.h } : null;

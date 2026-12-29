@@ -12,6 +12,7 @@ export async function guestImagesToday(chatId: string, now = new Date()): Promis
   const tz = getEnv().APP_TIMEZONE;
   const since = zonedStartOfDay(dayKey(now, tz), tz) ?? new Date(now.getTime() - 24 * 3600_000);
   return db.generatedImage.count({
+    // ảnh đúng cỡ kiểu cũ (máy chủ tự ghép, trước D227) không tốn lượt nên không đếm
     where: { status: { not: "FAILED" }, model: { not: SIZED_MODEL }, session: { zaloBotTasks: { some: { chatId, askerGuest: true, createdAt: { gte: since } } } } },
   });
 }

@@ -54,6 +54,14 @@ describe("bản khai khớp với lệnh thật ở tools.ts", () => {
     expect(schemaKeys("xac_nhan")).toEqual([]);
   });
 
+  it("catalog có nói cỡ logo vẫn tính lượt như catalog thường (D227): AI vẽ theo bản ghép đúng cỡ, không còn gửi thẳng bản ghép", () => {
+    const catalog = IMAGE_MANIFEST.find((t) => t.name === "tao_catalog")!;
+    expect(catalog._meta.ton_luot).toMatch(/Mỗi ảnh catalog một lượt/);
+    expect(catalog._meta.ton_luot).toMatch(/có nói cỡ logo .* thì số lượt vẫn vậy/);
+    expect(catalog._meta.ton_luot).not.toMatch(/không tốn lượt/);
+    expect(JSON.stringify(catalog.inputSchema.properties.rong_cm)).not.toMatch(/không tốn lượt|ảnh các tấm decal thật/);
+  });
+
   it.each(real.map((t) => [t.name, t] as const))("%s: tên tham số giống hệt lệnh thật (thêm, bớt, đổi tên tham số thì phải sửa cả hai nơi)", (name, tool) => {
     expect(sorted(Object.keys(tool.inputSchema.properties))).toEqual(sorted(schemaKeys(name)));
     for (const r of tool.inputSchema.required ?? []) expect(Object.keys(tool.inputSchema.properties), r).toContain(r);

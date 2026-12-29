@@ -47,7 +47,7 @@ export type ImageView = {
   pick: PickInfo | null;
   /** ảnh tạo ở chế độ chất lượng cao (D120): AI vẽ từng mảnh 4 chất liệu rồi ghép */
   quality: boolean;
-  /** ảnh ghép đúng cỡ thật từ ảnh decal (D225): "3 x 2,1 cm", tạo lại không tốn lượt; null = ảnh AI vẽ */
+  /** ảnh đúng cỡ thật (D225, D227): "3 x 2,1 cm", họa tiết trên ảnh ở đúng cỡ đó; null = ảnh thường, không theo cỡ */
   size: string | null;
   /** người ra lệnh có nói cỡ mà không ghép được: lý do */
   sizeNote: string | null;

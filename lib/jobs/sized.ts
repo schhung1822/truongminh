@@ -6,8 +6,10 @@ import { aspectSize, type Resolution } from "@/lib/image-options";
 import type { LogoMasks } from "@/lib/imaging/logo-masks";
 import { FLAT_SHEET_VERSION, readSheet, type Rgb } from "@/lib/imaging/sample-sheet";
 import { sheetFit } from "@/lib/imaging/sheet-cut";
+import { composeGuide } from "@/lib/imaging/sized-guide";
 import { composeSizedSheet, loadLogoMasks, type SizedCell } from "@/lib/imaging/sized-sheet";
 import { finishKindOf } from "@/lib/prompts/finish";
+import { sizedCatalogPrompt, type SizedPromptCell } from "@/lib/prompts/sized";
 import { getStorage } from "@/lib/storage";
 import { flatSheetKey } from "@/lib/storage/keys";
 import { StorageNotFoundError } from "@/lib/storage/types";
@@ -17,12 +19,19 @@ import type { LayoutSnapshot } from "./snapshot";
 import { once } from "./throttle";
 
 /**
- * Ảnh catalog ĐÚNG CỠ THẬT (docs/DECISIONS.md D225): người ra lệnh nói logo rộng bao nhiêu cm thì máy chủ tự ghép ảnh từ chính ảnh chụp
- * tấm decal mẫu, mỗi ô là đúng mẩu decal cỡ đó. Không gọi AI nên không tốn lượt, không lệch màu, không lệch họa tiết.
+ * Ảnh catalog ĐÚNG CỠ THẬT (docs/DECISIONS.md D225, D227): người ra lệnh nói logo rộng bao nhiêu cm thì máy chủ ghép từ chính ảnh chụp
+ * tấm decal mẫu một bản mà mỗi ô là đúng mẩu decal cỡ đó.
+ *
+ * Từ D227 bản ghép chỉ là ẢNH DẪN BỐ CỤC: nó được gửi cho AI cùng logo và ảnh chất liệu, AI vẽ lại thành ảnh chụp thật (sizedGuide).
+ * Trước đó (D225, D226) bản ghép được gửi thẳng cho khách, không gọi AI, không tốn lượt; chủ dự án chê mờ và phẳng. Các dòng ảnh cũ
+ * kiểu đó mang model SIZED_MODEL và vẫn hoàn thiện lại được bằng composeSizedImage.
  */
 
-/** Ảnh ghép luôn 2K: ảnh chụp tấm mẫu không đủ nét cho cỡ lớn hơn. */
+/** Bản ghép gửi thẳng (ảnh cũ trước D227) luôn 2K: ảnh chụp tấm mẫu không đủ nét cho cỡ lớn hơn. */
 export const SIZED_RESOLUTION: Resolution = "2K";
+
+/** Ghi tạm ở cột promptUsed lúc tạo dòng ảnh: lời dặn thật cần các màu đo trên mẩu cắt nên chỉ dựng được lúc gửi (sizedGuide). */
+export const SIZED_PROMPT_PENDING = "Lời dặn của ảnh đúng cỡ được dựng lúc gửi cho AI (cần đo màu trên mẩu cắt đúng cỡ của từng tấm decal).";
 
 const LOST_LOGO = "Không tách được hình logo khỏi nền nên không ghép đúng cỡ được. Hãy tạo lượt mới không kèm cỡ logo.";
 
@@ -81,9 +90,10 @@ async function frontSheet(photoKey: string, plain: boolean): Promise<Rgb> {
 }
 
 type SheetPair = { front: Rgb; back: Rgb | null };
+type SizedImage = { layoutSnapshot: unknown; aspectRatio: string; session: { logo: { normalizedPath: string; isBadge: boolean } } };
 
-/** Ghép ảnh của một dòng generated_images có ghi cỡ logo. Chất liệu mất ảnh thì ném lỗi nêu đủ mã, như ảnh do AI vẽ. */
-export async function composeSizedImage(img: { layoutSnapshot: unknown; aspectRatio: string; session: { logo: { normalizedPath: string; isBadge: boolean } } }): Promise<Buffer> {
+/** Mọi thứ cần để ghép một dòng generated_images có ghi cỡ logo. Chất liệu mất ảnh thì ném lỗi nêu đủ mã, như ảnh do AI vẽ. */
+async function loadSized(img: SizedImage) {
   const snap = img.layoutSnapshot as LayoutSnapshot;
   const { logo } = img.session;
   const masks = await masksOf(logo, logo.isBadge);
@@ -109,11 +119,42 @@ export async function composeSizedImage(img: { layoutSnapshot: unknown; aspectRa
   });
   if (lost.length > 0) throw lost.length === 1 ? new MissingReferenceFileError(lost[0]) : new NoReferenceError(lost[0], missingReferenceMessage(lost));
 
-  const cells = snap.cells.map((c): SizedCell => {
-    const m = rows.find((r) => r.id === c.materialId)!;
+  const materials = snap.cells.map((c) => rows.find((r) => r.id === c.materialId)!);
+  const cells = snap.cells.map((c, i): SizedCell => {
+    const m = materials[i];
     return { kind: finishKindOf(m), style: m.surfacePattern === "chuyen-mau" ? "transition" : "typical", ...sheets.get(c.materialId)!, variant: c.variant };
   });
   // tỉ lệ luôn lấy theo hình logo hiện tại, để logo không bao giờ bị kéo méo
   const size = sizeFrom({ w: snap.logoSize.w }, masks.width / masks.height);
-  return composeSizedSheet({ masks, size, ...aspectSize(img.aspectRatio, SIZED_RESOLUTION), cols: snap.cols, rows: snap.rows, cells, round: snap.cutRound ?? 0 });
+  return { masks, size, cells, materials, cols: snap.cols, rows: snap.rows, round: snap.cutRound ?? 0 };
+}
+
+/** Bản ghép gửi thẳng cho khách của một ảnh cũ (model SIZED_MODEL, trước D227): dùng khi ảnh đó đang ghép dở. */
+export async function composeSizedImage(img: SizedImage): Promise<Buffer> {
+  const { masks, size, cells, cols, rows, round } = await loadSized(img);
+  return composeSizedSheet({ masks, size, cells, cols, rows, round, ...aspectSize(img.aspectRatio, SIZED_RESOLUTION) });
+}
+
+/**
+ * Ảnh dẫn bố cục và lời dặn của một ảnh đúng cỡ do AI vẽ (D227): ảnh dẫn là ảnh tham chiếu số 2, ngay sau logo. Mỗi lần gửi dựng lại
+ * từ đầu (vài giây), không lưu vào kho: cùng dữ liệu thì ra cùng một ảnh.
+ */
+export async function sizedGuide(img: SizedImage): Promise<{ guide: Buffer; prompt: string }> {
+  const { masks, size, cells, materials, cols, rows, round } = await loadSized(img);
+  const guide = await composeGuide({ masks, size, aspectRatio: img.aspectRatio, cols, rows, cells, round });
+  const promptCells = cells.map((c, i): SizedPromptCell => {
+    const m = materials[i];
+    return {
+      kind: c.kind,
+      plain: m.surfacePattern === "tron",
+      zones: guide.zones[i],
+      variant: c.variant,
+      frontColorName: m.frontColorName,
+      frontColorFamily: m.frontColorFamily,
+      backColorName: m.backColorName,
+      backColorFamily: m.backColorFamily,
+      surfaceFinish: m.surfaceFinish,
+    };
+  });
+  return { guide: guide.image, prompt: sizedCatalogPrompt(promptCells, { cols, rows }, size, { turned: guide.cuts[0]?.turned }) };
 }

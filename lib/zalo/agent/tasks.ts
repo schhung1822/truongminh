@@ -347,13 +347,13 @@ ${task.user.name} có thể mở web để xem và bấm "Tạo lại"${link ? `
 
   // catalog đánh số mẫu liên tục qua mọi ảnh (D155): ảnh chỉ in số, nên dặn luôn cách chọn mẫu
   let catalogNote = "";
-  // cỡ logo họ nói lúc ra lệnh (D225): ghép đúng cỡ thì nhắc lại cỡ, không ghép được thì nói lý do; không nói cỡ thì không có gì
+  // cỡ logo họ nói lúc ra lệnh (D225, D227): làm đúng cỡ thì nhắc lại cỡ, không ghép được thì nói lý do; không nói cỡ thì không có gì
   let sizeNote = "";
   if (task.kind === "CATALOG") {
     const snaps = rows.map((r) => r.layoutSnapshot as LayoutSnapshot | null);
     const size = sizedOf(snaps[0]);
     const skipped = snaps[0]?.sizeSkipped;
-    if (size) sizeNote = ` Logo khoảng ${sizeText(size)}, cắt đúng cỡ từ ảnh decal thật.`;
+    if (size) sizeNote = ` Logo khoảng ${sizeText(size)}, họa tiết trên ảnh giữ đúng cỡ thật.`;
     else if (skipped) sizeNote = ` ${sizeSkippedText(skipped)}`;
     if (snaps.length > 0 && snaps.every((x) => !!x?.firstNumber)) {
       const from = Math.min(...snaps.map((x) => x!.firstNumber!));

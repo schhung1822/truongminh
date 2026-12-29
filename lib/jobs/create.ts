@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { renderCatalogPrompt } from "@/lib/prompts/render";
 import { getSettings } from "@/lib/settings";
 import { ALL_MATERIALS_SHEET_NAME, AUTO_SHEET_LAYOUT, AUTO_SHEET_NAME, autoSheetLayout, MAX_REFERENCE_IMAGES } from "@/lib/image-options";
-import { sizeText, type LogoSize, type SizeSkipped, type SizeWish } from "@/lib/design/logo-size";
+import type { LogoSize, SizeSkipped, SizeWish } from "@/lib/design/logo-size";
 import type { LabelPos, LabelStyle } from "@/lib/imaging/label-pos";
 import { partTitle } from "@/lib/sheets/split";
 import { planImages, type PlannedImage } from "@/lib/sheets/plan";
@@ -18,8 +18,8 @@ import { combinedPrompt, planTiles, stitchedAspect, stitchedGrid, taskCount, TIL
 import { canEditOwned } from "@/lib/permissions";
 import { fallbackImageNumber } from "./finish";
 import { assertQuota, todayKey } from "./limits";
-import { planLogoSize, SIZED_RESOLUTION } from "./sized";
-import { getUsedPinIds, MAX_IMAGES_PER_SESSION, SIZED_MODEL, sizedOf, type LayoutSnapshot } from "./snapshot";
+import { planLogoSize, SIZED_PROMPT_PENDING } from "./sized";
+import { getUsedPinIds, MAX_IMAGES_PER_SESSION, sizedOf, type LayoutSnapshot } from "./snapshot";
 import { ensureLogoShape } from "@/lib/logos/shape";
 
 type SheetRow = NonNullable<Awaited<ReturnType<typeof findSheet>>>;
@@ -101,7 +101,7 @@ const sheetLayout = (sheet: SheetRow): PartLayout => ({
   aspectRatio: sheet.aspectRatio,
 });
 
-/** Cỡ logo người ra lệnh nói (D225): ghép được thì có `logoSize`, không ghép được thì `sizeSkipped` là lý do và ảnh do AI vẽ như thường. */
+/** Cỡ logo người ra lệnh nói (D225, D227): làm đúng cỡ được thì có `logoSize`, không được thì `sizeSkipped` là lý do và ảnh do AI vẽ như thường. */
 export type SizeOpts = { logoSize?: LogoSize; sizeSkipped?: SizeSkipped; cutRound?: number };
 
 /** Lệnh có nói cỡ thì tính cỡ đủ hai cạnh cho logo này; không nói cỡ thì không có gì thay đổi. */
@@ -161,7 +161,8 @@ export function buildPartImage(
   let tiles: ImageTile[] | null = null;
   try {
     if (logoSize) {
-      promptUsed = `Máy chủ ghép từ ảnh chụp tấm decal mẫu, logo cỡ thật ${sizeText(logoSize)}. Không gọi AI.`;
+      // ảnh đúng cỡ (D227): lời dặn riêng, dựng lúc gửi cùng với ảnh dẫn bố cục (lib/jobs/sized.ts), không lấy từ mẫu prompt
+      promptUsed = SIZED_PROMPT_PENDING;
     } else if (quality) {
       // mỗi mảnh có prompt riêng cho lưới 2 x 2 của nó, đánh số ô và ảnh tham chiếu lại từ đầu: ảnh số 1 vẫn là logo, các ảnh sau
       // là chất liệu của mảnh (biến thể của một chất liệu dùng chung một ảnh)
@@ -191,8 +192,8 @@ export function buildPartImage(
       layoutSnapshot: snapshot as unknown as Prisma.InputJsonValue,
       promptUsed,
       ...(logoSize ? {} : { promptTemplateId: template.id, promptVersion: template.version }),
-      model: logoSize ? SIZED_MODEL : model,
-      resolution: logoSize ? SIZED_RESOLUTION : sheet.resolution,
+      model,
+      resolution: sheet.resolution,
       // ảnh chất lượng cao: tỉ lệ của phần ảnh AI SAU khi ghép (mỗi mảnh gửi AI luôn là khung vuông)
       aspectRatio: tiles ? stitchedAspect(materials.length) : sheet.aspectRatio,
       ...(tiles ? { tiles: tiles as unknown as Prisma.InputJsonValue } : {}),
@@ -205,13 +206,13 @@ export function totalTasks(images: BuiltImage[]): number {
   return images.reduce((n, b) => n + tasksOf(b), 0);
 }
 
-/** Số lượt của một ảnh: bằng số tác vụ AI; ảnh ghép đúng cỡ từ ảnh decal (D225) không gọi AI nên không tính lượt. */
-function tasksOf(image: Pick<BuiltImage, "tiles" | "layoutSnapshot">): number {
-  return sizedOf(image.layoutSnapshot) ? 0 : taskCount(image.tiles);
+/** Số lượt của một ảnh: bằng số tác vụ AI. Ảnh đúng cỡ cũng do AI vẽ nên tính lượt như mọi ảnh (D227; trước đó D225 không tính). */
+function tasksOf(image: Pick<BuiltImage, "tiles">): number {
+  return taskCount(image.tiles);
 }
 
 /** Ghi lượt dùng cho một ảnh vừa tạo: mỗi tác vụ AI một dòng (ảnh chất lượng cao có nhiều dòng). */
-export function usageRows(userId: string, imageId: string, kind: "SHEET" | "DESIGN", day: string, image: Pick<BuiltImage, "tiles" | "layoutSnapshot">) {
+export function usageRows(userId: string, imageId: string, kind: "SHEET" | "DESIGN", day: string, image: Pick<BuiltImage, "tiles">) {
   return Array.from({ length: tasksOf(image) }, () => ({ userId, imageId, kind, day }));
 }
 
@@ -363,7 +364,7 @@ export async function createAllMaterialsSession(
   return { sessionId };
 }
 
-/** "Tạo lại": ảnh mới trỏ về ảnh cũ (parentImageId), dựng từ trạng thái hiện tại. Tính 1 lượt (ảnh chất lượng cao: mỗi mảnh 1 lượt; ảnh ghép đúng cỡ: không tính). */
+/** "Tạo lại": ảnh mới trỏ về ảnh cũ (parentImageId), dựng từ trạng thái hiện tại. Tính 1 lượt (ảnh chất lượng cao: mỗi mảnh 1 lượt). Ảnh đúng cỡ kiểu cũ (máy chủ tự ghép, trước D227) tạo lại thành ảnh AI vẽ theo đúng cỡ đó, cũng 1 lượt. */
 export async function retryImage(user: SessionUser, imageId: string): Promise<{ error?: string; sessionId?: string }> {
   const old = await db.generatedImage.findUnique({ where: { id: imageId }, include: { retries: { select: { id: true } } } });
   if (!old) return { error: "Không tìm thấy ảnh." };
@@ -374,7 +375,7 @@ export async function retryImage(user: SessionUser, imageId: string): Promise<{ 
   const settings = await getSettings();
   // ảnh cũ tạo ở chế độ chất lượng cao thì bản tạo lại cũng vậy
   const quality = (old.layoutSnapshot as unknown as LayoutSnapshot).quality === true;
-  /** ảnh ghép đúng cỡ (D225): tạo lại vẫn đúng cỡ đó, cắt ở chỗ khác trên tấm mẫu; ảnh cũ bị lỗi thì giữ nguyên chỗ cắt */
+  /** ảnh đúng cỡ (D225, D227): tạo lại vẫn đúng cỡ đó, cắt ở chỗ khác trên tấm mẫu; ảnh cũ bị lỗi thì giữ nguyên chỗ cắt */
   const resize = async (logoIsBadge: boolean): Promise<SizeOpts> => {
     const snap = old.layoutSnapshot as unknown as LayoutSnapshot;
     const size = sizedOf(snap);

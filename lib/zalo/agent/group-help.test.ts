@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_HELP, agentHelp } from "./group-help";
+import { AGENT_HELP, AGENT_HELP_LINES, agentHelp } from "./group-help";
 
 describe("agentHelp", () => {
   it("nhóm của bot: nguyên văn hướng dẫn cũ", () => {
@@ -32,6 +32,13 @@ describe("agentHelp", () => {
     expect(text).toContain("Kịch bản chăm sóc");
     expect(text).toContain("duyệt B1 B2");
     expect(text).not.toContain("Việc nhắn riêng (kịch bản chăm sóc");
+  });
+
+  it("nói cỡ logo: họa tiết đúng cỡ thật, tính lượt như ảnh thường (D227)", () => {
+    const line = AGENT_HELP_LINES.find((l) => l.includes("rộng 3cm"))!;
+    expect(line).toContain("họa tiết giữ đúng cỡ thật");
+    expect(line).toContain("tính lượt như ảnh thường");
+    expect(line).not.toContain("không tốn lượt");
   });
 
   it("giữ nguyên các ví dụ lệnh còn dùng được trong nhóm", () => {

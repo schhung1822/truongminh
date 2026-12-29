@@ -186,15 +186,15 @@ export function ConfirmStep({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [quality, setQuality] = useState(qualityDefault);
-  // có cỡ logo thì ảnh ghép từ ảnh decal, không tốn lượt (D225); logo không ghép được thì máy chủ tự làm cách thường và tự kiểm tra lượt
+  // có cỡ logo thì AI vẽ theo bản ghép đúng cỡ từ ảnh decal, tính lượt như thường (D227); logo không làm đúng cỡ được thì máy chủ tự làm cách thường
   const [width, setWidth] = useState("");
   const { wish: size, bad: badSize } = readWidth(width);
   // số ảnh = tổng số ảnh của các trang (trang dài chia nhiều ảnh)
   const imageCount = sheets.reduce((n, s) => n + s.images, 0);
   // số lượt = số tác vụ AI: thường mỗi ảnh một lượt, chất lượng cao thì mỗi mảnh 4 chất liệu một lượt (D120)
-  const sheetTasks = (s: SheetOption) => (quality ? s.qualityTasks : s.images);
+  const sheetTasks = (s: SheetOption) => (quality && !size ? s.qualityTasks : s.images);
   const needed = sheets.reduce((n, s) => n + sheetTasks(s), 0);
-  const overQuota = !size && quota !== null && needed > quota.left;
+  const overQuota = quota !== null && needed > quota.left;
   const cost = estimateCost(imageModel, sheets.flatMap((x) => Array<string>(sheetTasks(x)).fill(x.resolution)));
 
   function start() {
@@ -255,9 +255,9 @@ export function ConfirmStep({
             </dd>
             <dt className="text-muted-foreground">Số trang mẫu</dt>
             <dd className="font-medium">
-              {sheets.length} (tạo {imageCount} ảnh{size ? ", đúng cỡ, không tốn lượt" : quality ? `, tính ${needed} lượt` : ""})
+              {sheets.length} (tạo {imageCount} ảnh{size ? ", logo đúng cỡ" : quality ? `, tính ${needed} lượt` : ""})
             </dd>
-            {showCost && !size && (
+            {showCost && (
               <>
                 <dt className="text-muted-foreground">Chi phí ước tính</dt>
                 <dd className="font-medium text-amber-700">
@@ -269,7 +269,7 @@ export function ConfirmStep({
               <>
                 <dt className="text-muted-foreground">Lượt hôm nay</dt>
                 <dd>
-                  Còn {quota.left}/{quota.limit}, sau khi tạo còn {size ? quota.left : Math.max(0, quota.left - needed)}
+                  Còn {quota.left}/{quota.limit}, sau khi tạo còn {Math.max(0, quota.left - needed)}
                 </dd>
               </>
             )}
@@ -293,7 +293,7 @@ export function ConfirmStep({
         {overQuota && (
           <Alert variant="destructive">
             <AlertDescription>
-              Bạn còn {quota!.left} lượt nhưng cần {needed} lượt. Hãy quay lại chọn ít trang hơn{quality ? ", hoặc tắt Chất lượng cao" : ""}.
+              Bạn còn {quota!.left} lượt nhưng cần {needed} lượt. Hãy quay lại chọn ít trang hơn{quality && !size ? ", hoặc tắt Chất lượng cao" : ""}.
             </AlertDescription>
           </Alert>
         )}

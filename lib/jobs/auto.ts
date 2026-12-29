@@ -52,14 +52,14 @@ export type AiPickResult = { analysis: LogoAnalysis; rows: UsableMaterialRow[]; 
  * Các điều kiện kiểm tra được ngay, không cần gọi AI. Trả về số chất liệu sẽ yêu cầu và chế độ chất lượng, hoặc lỗi.
  * `quality` bỏ trống = theo mặc định ở Quản trị > Cấu hình.
  */
-async function precheck(user: Actor, quality?: boolean, /** ảnh sẽ được ghép từ ảnh decal, không tốn lượt (D225) */ free = false): Promise<{ requested: number; quality: boolean } | { error: string }> {
+async function precheck(user: Actor, quality?: boolean): Promise<{ requested: number; quality: boolean } | { error: string }> {
   const [settings, usable] = await Promise.all([getSettings(), db.material.count({ where: USABLE_MATERIAL })]);
   if (usable === 0) return { error: "Chưa có chất liệu nào đang bật và có ảnh tham chiếu." };
   const requested = Math.min(settings.autoMaterialCount, usable);
   const useQuality = quality ?? settings.qualityDefault;
   // kiểm tra hạn mức TRƯỚC khi gọi AI phân tích, để không tốn token phân tích rồi mới báo hết lượt.
   // Số lượt = số tác vụ AI: chế độ chất lượng cao (D120) tốn mỗi mảnh 4 chất liệu một lượt.
-  const quotaError = await assertQuota(user, free ? 0 : countSheetTasks(requested, AUTO_SHEET_LAYOUT.cols, AUTO_SHEET_LAYOUT.rows, useQuality));
+  const quotaError = await assertQuota(user, countSheetTasks(requested, AUTO_SHEET_LAYOUT.cols, AUTO_SHEET_LAYOUT.rows, useQuality));
   if (quotaError) return { error: quotaError };
   try {
     await getActiveTemplate("CATALOG");
@@ -68,9 +68,6 @@ async function precheck(user: Actor, quality?: boolean, /** ảnh sẽ được 
   }
   return { requested, quality: useQuality };
 }
-
-/** Logo này với cỡ đã nói có ghép được từ ảnh decal không. AI chưa xét hình dạng logo thì tạm tính theo dấu hiện có; lúc dựng ảnh tính lại. */
-const isFree = async (logo: { normalizedPath: string; isBadge: boolean }, size?: SizeWish | null) => !!(await sizeOptsFor(logo, logo.isBadge, size)).logoSize;
 
 /**
  * Phiên catalog do AI chọn chất liệu (D115), BƯỚC 1, chạy ngay trong request: kiểm tra nhanh rồi tạo phiên ở trạng thái
@@ -89,7 +86,7 @@ export async function startAutoCatalogSession(
 ): Promise<{ error?: string; sessionId?: string }> {
   const logo = await db.logo.findUnique({ where: { id: input.logoId }, select: { id: true, normalizedPath: true, isBadge: true } });
   if (!logo) return { error: "Không tìm thấy logo." };
-  const pre = await precheck(user, input.quality, await isFree(logo, input.size));
+  const pre = await precheck(user, input.quality);
   if ("error" in pre) return pre;
 
   const pending: SessionAiPending = { status: "ANALYZING", startedAt: new Date().toISOString(), requested: pre.requested, decideBadge: input.decideBadge, quality: pre.quality, ...(input.size ? { size: input.size } : {}) };
@@ -108,7 +105,7 @@ export async function retryAutoCatalogSession(user: SessionUser, sessionId: stri
   const state = readAiState(session.aiAnalysis);
   if (state.kind === "analyzing") return { error: "AI đang phân tích logo này, vui lòng chờ." };
   if (state.kind !== "failed" || session._count.images > 0) return { error: "Phiên này không cần thử lại." };
-  const pre = await precheck(user, state.quality, await isFree(session.logo, state.size));
+  const pre = await precheck(user, state.quality);
   if ("error" in pre) return pre;
 
   const pending: SessionAiPending = { status: "ANALYZING", startedAt: new Date().toISOString(), requested: pre.requested, decideBadge: state.decideBadge, quality: pre.quality, ...(state.size ? { size: state.size } : {}) };

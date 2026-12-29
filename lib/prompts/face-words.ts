@@ -42,6 +42,11 @@ const FINISH_EN: Record<string, string> = {
   "vai-det": "woven fabric",
 };
 
+/** Chất bề mặt bằng tiếng Anh ("matte", "woven fabric"...); không có hoặc mã lạ thì chuỗi rỗng. */
+export function finishWord(finish: string | null | undefined): string {
+  return (finish && FINISH_EN[finish]) || "";
+}
+
 export type FaceInfo = {
   frontColorName?: string | null;
   frontColorFamily?: string | null;
